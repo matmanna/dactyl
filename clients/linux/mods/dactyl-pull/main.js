@@ -69,6 +69,15 @@ export default class DactylPull extends View {
     });
   }
 
+  // the panes move under a drag while the sidebar slides
+  fit(cx) {
+    const now = room();
+    if (!now || JSON.stringify(now) === JSON.stringify(this.room)) return;
+    this.room = now;
+    if (this.tree) this.boxes = boxesOf(this.tree, now.area);
+    if (!this.why) this.floats(cx);
+  }
+
   floats(cx) {
     this.over = floating(this.room, this.shown);
     if (!this.over.length) return;
@@ -179,6 +188,7 @@ export default class DactylPull extends View {
     if (this.phase !== "drag" || this.late) return;
     if (e.pressed_button !== "left") return this.end(cx);
     this.at = e.position;
+    this.fit(cx);
     const { list } = this.target();
     // among the panes the window's own drag goes on
     if (this.grip && !list) return this.end();
@@ -189,6 +199,7 @@ export default class DactylPull extends View {
   drop(cx) {
     if (this.phase !== "drag") return;
     if (!this.room || this.lost()) return this.end();
+    this.fit(cx);
     const to = this.target();
     if (this.loading && !to.list) {
       this.late = true;
@@ -235,6 +246,7 @@ export default class DactylPull extends View {
     }
     if (this.phase === "drag" && seenIn(this.shown) !== this.seen) this.look(cx);
     this.settle(cx);
+    if (this.phase === "drag") this.fit(cx);
     if (this.phase === "drag") this.tell(this.target().list);
     if (!this.rested) {
       this.rested = true;

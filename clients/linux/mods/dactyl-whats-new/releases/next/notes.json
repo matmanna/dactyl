@@ -28,14 +28,20 @@
     "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
     "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running.",
     "Middle-click a tab to close it, double-click to rename it. The mouse's back and forward buttons work too.",
+    "A short Copied shows when you select text with the mouse. Settings > Terminal turns it off.",
     "Text fields have a right-click menu, and Ctrl+Shift+Z redoes.",
+    "Plugins made for Rex that draw pictures through shared memory, such as a Markdown viewer, show them.",
     "Settings and other long lists have a scrollbar, and icon buttons show their name and shortcut.",
     "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
     "In a small window the sidebar folds away and popups fit. The sidebar keeps its width after a restart.",
     "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
     "The command palette puts the row you mean first, uses the same names as menus and settings, and finds settings it could not find before.",
     "Drag a pane by its header or its dots onto the top bar or the sidebar to make it a tab, at the place that shows. Drag a tab onto a pane to put it into the split. The notice after a move has an Undo button.",
+    "The address in a browser pane can be copied: select all or part of it with the mouse or Shift and the arrows, then Ctrl+C. Ctrl+Shift+V pastes one.",
     "Drag a tab or a pane onto another session in the sidebar to move it there with its programs running. Move tab to session and Move pane to session in the menus and the command palette do the same.",
+    "Buttons, text fields and popups look and behave the same everywhere, and a click on Esc in the corner of a popup closes it.",
+    "A session's right-click menu can open, create, rename and delete git worktrees.",
+    "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused.",
     "Dragging tabs and panes also works within another machine and within a Rex server."
   ]
 }

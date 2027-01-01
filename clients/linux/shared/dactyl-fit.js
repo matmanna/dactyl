@@ -1,4 +1,5 @@
 import { div } from "gpui-kit";
+import { sliding } from "./dactyl-motion.js";
 import { layout, run, settings, shared, setShared, checking } from "herdr";
 
 const EDGE = 8;
@@ -33,12 +34,22 @@ export function barRoom(width, buttons = 0) {
   return { names: free >= 440, more: free >= 300, tabs: free >= 180 };
 }
 
+const mostBeside = (width) => Math.max(160, Math.round(width - BUTTON));
+
+// one opened in a narrow window leaves the button that closes it in view
+export function widthToOpen(px) {
+  const { width } = room();
+  if (width >= px + WORK || px <= mostBeside(width)) return px;
+  setShared(WIDE, shared(WIDE) ?? px);
+  return mostBeside(width);
+}
+
 // the sidebar goes when the window gets too narrow for it and comes back with the width, unless it was opened by hand meanwhile
 export class SideFold {
   resized() {
     const { width } = room();
     const side = layout()?.children?.find((n) => n.id === "sidebar");
-    if (checking() || !side || width === Infinity) return;
+    if (checking() || !side || width === Infinity || sliding()) return;
     const px = shared(WIDE) ?? shared(FOLDED) ?? side.size?.px ?? 272;
     const narrow = width < px + WORK;
     const crossed = width !== this.width && narrow !== this.narrow;
@@ -56,8 +67,7 @@ export class SideFold {
         setShared(FOLDED, null);
       }
     }
-    // one opened in a narrow window leaves the button that closes it in view
-    const most = Math.max(160, Math.round(width - BUTTON));
+    const most = mostBeside(width);
     if (narrow && !side.hidden && (side.size?.px ?? 272) > most) {
       setShared(WIDE, px);
       run("layout.resize", { id: "sidebar", px: most });

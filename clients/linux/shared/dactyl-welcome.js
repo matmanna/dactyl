@@ -1,6 +1,7 @@
 // the welcome page is a pane in a tab of its own. setup writes dactyl.first_run into a new app home, so a home that
 // was already in use only shows it when asked
 import { shared, setShared, openOverlay, checking, run, spaces, panes, machines } from "herdr";
+import { drawnPanes } from "./dactyl-once.js";
 
 export const WELCOME = "dactyl-welcome";
 // { at, shrink }: the opening is on screen, and since when its picture shrinks
@@ -134,7 +135,7 @@ export function welcomeOnce(cx) {
 // closing the page's tab, when it is the last one, would leave an empty window. call see from render
 export class WelcomeWatch {
   see(cx) {
-    const open = mine().length > 0;
+    const open = drawnPanes().some((p) => p.mod === WELCOME);
     if (this.open && !open && !checking()) {
       setShared(OPEN, null);
       cx.timer.after(300, () => (spaces().length ? unname() : run("space.new", {})));

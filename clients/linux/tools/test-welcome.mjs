@@ -66,7 +66,7 @@ globalThis.H = {
 const clock = fakeClock();
 const focus = { focused: true, focus() {}, is_focused: () => true };
 const cx = {
-  notify() {}, stop_propagation() {}, bind_keys: () => { bound++; }, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after },
+  notify() {}, stop_propagation() {}, bind_keys: () => { bound++; }, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after, every: clock.every },
   sleep: (ms) => new Promise((done) => clock.after(ms, done)),
 };
 const turn = async () => { for (let i = 0; i < 12; i++) await new Promise((done) => setImmediate(done)); };
@@ -461,7 +461,7 @@ eq("and takes it back after", has, true);
   const Header = (await load("header.js")).default;
   globalThis.H.props = () => ({ pane: world.panes[0].pane });
   let stopped = 0;
-  new Header().render().calls.find((c) => c[0] === "on_mouse_down")[2](null, { stop_propagation() { stopped++; } });
+  new Header().render({ spawn() {} }).calls.find((c) => c[0] === "on_mouse_down")[2](null, { stop_propagation() { stopped++; } });
   globalThis.H.props = () => ({});
   eq("a press on the empty header leaves the keyboard on the page", stopped, 1);
 }

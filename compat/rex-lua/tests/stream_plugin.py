@@ -3,6 +3,7 @@
 
 echo      says its size, then every key it reads. d ends it, s stops it, f fails it, h hangs up without a word
 picture   sends one kitty picture and says what the terminal answered
+memory    sends pictures in shared memory: one in parts, one at an offset, and one whose memory is not there
 gallery   draws its picture when paint is called, and again only when its size changes, as a curses program does
 viewer    claims text files, and says what it was given
 anything  takes any file no other block does. neither takes a file whose name starts with no
@@ -11,11 +12,14 @@ web       has a ui no terminal can show
 import base64
 import json
 import os
+import random
 import re
 import select
 import socket
 import struct
 import sys
+import time
+from multiprocessing import resource_tracker, shared_memory
 
 ins, outs = (int(n) for n in os.environ["REX_PLUGIN_PIPES"].split(","))
 log = open(os.environ["STREAM_LOG"], "a", buffering=1) if os.environ.get("STREAM_LOG") else None
@@ -24,6 +28,7 @@ blocks, streams = {}, {}
 state = {"seq": 0, "endpoint": None}
 NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 PIXEL = base64.b64encode(bytes([200, 40, 40]) * 64).decode()
+MEMORY = random.Random(1).randbytes(8192)
 PICTURE = "\x1b_Ga=T,f=24,s=8,v=8,i=77,c=6,r=3;%s\x1b\\" % PIXEL
 
 
@@ -51,6 +56,7 @@ def welcome(hello):
         "flavors": [flavor("echo", ["terminal"], options_schema={"type": "object", "additionalProperties": False, "properties": {
                         "word": {"type": "string"}}}),
                     flavor("picture", ["terminal"], methods=[]),
+                    flavor("memory", ["terminal"], methods=[]),
                     flavor("gallery", ["terminal"], methods=["paint"]),
                     flavor("viewer", ["terminal"], open=claims, methods=["open", "drop"]),
                     flavor("anything", ["terminal"], open=[{"types": ["*/*"], "rank": "fallback"}], methods=["open"]),
@@ -66,6 +72,15 @@ def welcome(hello):
             "wait": {"input_schema": NO_ARGS},
             "drop": {"input_schema": {"type": "object"}},
             "open": {"input_schema": {"type": "object"}}}, "events": {"said": {}}}}]}
+
+
+def leave(name, data):
+    made = shared_memory.SharedMemory(name, create=True, size=len(data))
+    made.buf[:len(data)] = data
+    made.close()
+    # the one who reads it removes it
+    resource_tracker.unregister(made._name, "shared_memory")
+    return base64.b64encode(made._name.encode()).decode()
 
 
 def draw(block, text):
@@ -103,6 +118,16 @@ def dial(message):
     write(s, "size %dx%d cell %dx%d\r\n" % (size["columns"], size["rows"], size["cell_width"], size["cell_height"]))
     if held["flavor"] == "picture":
         write(s, PICTURE + "\r\n")
+    if held["flavor"] == "memory":
+        pid = os.getpid()
+        write(s, "before\x1b_Ga=t,q=2,f=32,t=s,s=64,v=32,S=8192,i=5;%s\x1b\\between" % leave("dstream-%d-a" % pid, MEMORY))
+        text = "\x1b_Ga=t,f=24,t=s,s=4,v=2,O=16,i=6;%s\x1b\\after" % leave("dstream-%d-b" % pid, bytes(16) + b"abc" * 8)
+        write(s, text[:1])
+        time.sleep(0.1)
+        write(s, text[1:20])
+        time.sleep(0.1)
+        write(s, text[20:])
+        write(s, "\x1b_Ga=t,f=24,t=s,s=1,v=1,i=7;%s\x1b\\last\r\n" % base64.b64encode(b"/dstream-none").decode())
     for item in held["items"]:
         write(s, "opened %s\r\n" % item)
 

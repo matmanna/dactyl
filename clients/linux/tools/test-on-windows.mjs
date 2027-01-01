@@ -120,8 +120,11 @@ globalThis.H = {
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; }, notify: (n) => world.told.push(n), closeOverlay: () => {},
   run: (command, args) => { world.done.push([command, args]); if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14), cx); if (command === "space.close") setTimeout(() => { world.live = ["t1"]; }, 20); }, updates: () => ({ app: { version: "0.1.21" } }),
 };
+const { now } = Date;
+let ahead = 0;
+Date.now = () => now() + ahead;
 let jobs = [];
-const cx = { notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { after() {} }, write_to_clipboard: (t) => { world.clipboard = t; },
+const cx = { notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, write_to_clipboard: (t) => { world.clipboard = t; },
   spawn: (f) => { jobs.push(f({ ...cx, sleep: () => new Promise((r) => setTimeout(r, 1)) })); } };
 const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };
 const at = (cwd) => {
@@ -243,6 +246,7 @@ view = await open(List);
 view.remove(1, cx);
 await settle();
 put(`${three}\\new.txt`);
+ahead += 1000;
 view.remove(1, cx);
 await settle();
 eq("a change made since stops the deletion, and the session stays", [view.problem, world.live, existsSync(here(three))], ["It has changes that are not committed", ["t1", "t2"], true]);
@@ -253,6 +257,7 @@ const refusedFor = async (name, says, before, after) => {
   view.remove(1, cx);
   await settle();
   before();
+  ahead += 1000;
   view.remove(1, cx);
   await settle();
   after();
@@ -273,6 +278,7 @@ await refusedFor("a submodule that is there", SUB, () => {}, () => rmSync(here(`
 view = await open(List);
 view.remove(1, cx);
 await settle();
+ahead += 1000;
 view.remove(1, cx);
 await settle();
 eq("the session is closed before its folder is deleted", [view.problem, world.live, existsSync(here(three))], ["", ["t1"], false]);

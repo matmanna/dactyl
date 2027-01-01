@@ -64,3 +64,6 @@ export function onPopover(t) {
   const selected = standsOut(t.selected, on) < 12 ? wash("17") : t.selected;
   return { ...t, hover, selected, current: standsOut(t.raised, on) < 12 ? selected : t.raised };
 }
+
+// the ground, edge and corners of every popup, dialog and menu
+export const popupCard = (t, el) => el.rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border);

@@ -67,7 +67,7 @@ function load(path) {
   return file;
 }
 
-const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {}, every: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";
@@ -75,11 +75,12 @@ const SETTINGS = "/app/settings.json";
 const session = [{ id: "s1", name: "web", machine: null, tabs: [{ id: "tb1", active: true }] }];
 
 const { FromPointer, lift, menuMove } = await import(load("shared/dactyl-menus.js"));
+const { Held } = await import(load("shared/dactyl-held.js"));
 const { default: Menu } = await import(load("mods/dactyl-menu/main.js"));
 const menu = (props, files = {}, more = {}) => {
   reset({ props, files, spaces: session, ...more });
   const view = new Menu();
-  Object.assign(view, { at: 0, spot: new FromPointer(true), mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
+  Object.assign(view, { at: 0, spot: new FromPointer(true), mode: "menu", keys: new Held(), groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
   return view;
 };
 const pick = async (view, label) => {
@@ -101,6 +102,92 @@ await pick(view, "Move to new group");
 view.finish(cx);
 await settle();
 eq("a new group is saved", json(GROUPS)?.list.map((g) => g.name), ["client work"]);
+
+const WT = (path, branch, more = "") => `worktree ${path}\nHEAD 1234567890\n${branch ? `branch refs/heads/${branch}` : "detached"}\n${more}\n`;
+const TREES = WT("/w/shop", "main") + WT("/w/cart", "cart") + WT("/w/held", "held", "locked\n") + WT("/w/loose", null);
+const sessionMenu = (cwd, { branch = null, active = false, git = { code: 0, stdout: TREES, stderr: "" } } = {}) => {
+  const asked = [];
+  const v = menu(space, {}, { spaces: [{ ...session[0], active }], panes: [{ pane: "p1", tab: "tb1", terminal: "t1", cwd, branch }], exec: (command, args) => { asked.push([command, ...args]); return args.includes("list") ? git : { code: 1, stdout: "", stderr: "" }; } });
+  v.findWorktrees(cx);
+  return Object.assign(v, { asked });
+};
+const labelsOf = (v) => v.items().map((i) => i.label);
+const inside = async (cwd) => {
+  const v = sessionMenu(cwd);
+  await settle();
+  await pick(v, "Worktrees...");
+  return labelsOf(v);
+};
+view = sessionMenu("/tmp", { git: { code: 128, stdout: "", stderr: "fatal: not a git repository" } });
+await settle();
+eq("a session outside a repository has no worktree row", labelsOf(view).includes("Worktrees..."), false);
+view = sessionMenu("/w/cart", { branch: "cart" });
+eq("a known branch shows the row at once", labelsOf(view).slice(-2), ["Worktrees...", "Close session"]);
+await settle();
+view = sessionMenu("/w/loose");
+view.at = view.items().length - 1;
+eq("without one it waits for git", labelsOf(view).includes("Worktrees..."), false);
+await settle();
+eq("and then comes in without moving the choice", [labelsOf(view).at(-2), labelsOf(view)[view.at]], ["Worktrees...", "Close session"]);
+eq("git is asked with the repository's own monitor off", view.asked.filter((a) => a.includes("git")).every((a) => a.includes("core.fsmonitor=false")), true);
+eq("the worktree rows of a linked one", await inside("/w/cart/src"), ["Open worktree", "New worktree", "Rename worktree cart", "Delete worktree cart"]);
+eq("the main and a locked one are not renamed or deleted", [await inside("/w/shop"), await inside("/w/held")], [["Open worktree", "New worktree"], ["Open worktree", "New worktree"]]);
+eq("one without a branch is not renamed", await inside("/w/loose"), ["Open worktree", "New worktree", "Delete worktree detached at 1234567"]);
+view = sessionMenu("/w/cart");
+await settle();
+await pick(view, "Worktrees...");
+eq("the group stays open", app.closed, false);
+await pick(view, "Delete worktree cart");
+eq("delete only opens the list, for that session", [app.closed, app.ran, app.shared["dactyl.worktrees.start"]?.verb, app.shared["dactyl.worktrees.start"]?.space], [true, [["mod.open", { name: "dactyl-worktrees" }]], "delete", "s1"]);
+
+view = sessionMenu("/w/cart");
+await settle();
+await pick(view, "Worktrees...");
+globalThis.window = { mouse_position: () => ({ x: 180, y: 245 }) };
+await pick(view, "Open worktree");
+eq("a second click on the last row meets a guard under the pointer", [app.opened?.props.kind, app.opened?.at, app.ran.length], ["guard", { x: 168, y: 233 }, 1]);
+app.opened = null;
+view.choose(0, cx, "enter");
+eq("the keyboard needs none", app.opened, null);
+delete globalThis.window;
+
+view = sessionMenu("/w/cart", { active: true });
+await settle();
+await pick(view, "Worktrees...");
+eq("the shown session's own worktree has no delete", labelsOf(view), ["Open worktree", "New worktree", "Rename worktree cart"]);
+view = sessionMenu("/w/cart");
+app.panes = [...app.panes, { pane: "p2", tab: "tb1", terminal: "t2", cwd: "/w/loose" }];
+await settle();
+await pick(view, "Worktrees...");
+eq("a session in two worktrees renames and deletes neither", labelsOf(view), ["Open worktree", "New worktree"]);
+view = sessionMenu("/w/cart", { branch: "cart" });
+view.choose(view.items().findIndex((i) => i.label === "Worktrees..."), cx);
+eq("the rows wait for git", labelsOf(view).includes("Worktrees..."), true);
+await settle();
+eq("and open whole", labelsOf(view).length, 4);
+view = sessionMenu("/w/cart", { branch: "cart" });
+const timers = [];
+view.choose(view.items().findIndex((i) => i.label === "Worktrees..."), { ...cx, timer: { after: (_ms, fn) => timers.push(fn) } });
+timers.forEach((fn) => fn(cx));
+const early = labelsOf(view);
+await settle();
+eq("or without it, and then stay as they are", [early, labelsOf(view)], [["Open worktree", "New worktree"], ["Open worktree", "New worktree"]]);
+view = sessionMenu("/w/cart", { branch: "cart" });
+const again = () => view.choose(view.items().findIndex((i) => i.label === "Worktrees..."), { ...cx, timer: { after() {} } });
+again();
+again();
+eq("a second click goes on waiting", [labelsOf(view).includes("Worktrees..."), app.closed], [true, false]);
+await settle();
+eq("and the rows are whole then", labelsOf(view).length, 4);
+view = sessionMenu("/w/cart");
+await settle();
+Object.assign(view, { appear: { on: (el) => el }, at: labelsOf(view).indexOf("Worktrees...") });
+view.render(cx);
+app.keyed({ key: "enter" }, cx);
+view.render(cx);
+app.keyed({ key: "enter", is_held: true }, cx);
+app.keyed({ key: "enter" }, cx);
+eq("a held enter opens the rows and takes none", [labelsOf(view).length, app.closed], [4, false]);
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
 view.ask = function (_mode, _value, done) { this.done = done; this.text = "office"; };

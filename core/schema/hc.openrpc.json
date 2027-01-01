@@ -434,6 +434,20 @@
         ],
         "type": "object"
       },
+      "HoldSizeResult": {
+        "properties": {
+          "held": {
+            "description": "How many terminals keep their grid.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held"
+        ],
+        "type": "object"
+      },
       "HolderInfo": {
         "properties": {
           "current": {
@@ -2498,7 +2512,7 @@
       "name": "Apache-2.0"
     },
     "title": "dactyl-core",
-    "version": "0.1.28"
+    "version": "0.1.29"
   },
   "methods": [
     {
@@ -7053,6 +7067,46 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ViewerListResult"
+        }
+      }
+    },
+    {
+      "description": "For `ms`, sizes from viewers wait and programs keep their grid; then each gets the latest one. For a window that is about to move its panes. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        }
+      ],
+      "name": "viewer.hold_size",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "1 to 1000. A later hold replaces the time that is left.",
+          "name": "ms",
+          "required": true,
+          "schema": {
+            "description": "1 to 1000. A later hold replaces the time that is left.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/HoldSizeResult"
         }
       }
     }

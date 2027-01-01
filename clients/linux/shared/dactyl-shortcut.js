@@ -1,5 +1,6 @@
 // the key bound to a command in the shown layout, spelled for a menu
 import { keys, shared } from "herdr";
+import { once } from "./dactyl-once.js";
 
 const NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc", enter: "Enter", space: "Space" };
 const OURS = { "window.close": "dactyl-topbar.close_window", "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab" };
@@ -22,16 +23,31 @@ function plain(action) {
   }
 }
 
-export function boundChord(bindings, layout, command, args) {
+// each action with its chords, in the order they are listed
+function chordsOf(bindings, layout) {
   const bound = new Map();
   for (const section of ["global", `layout:${layout}`]) {
     for (const b of bindings) if (b.section === section) bound.set(b.keys, plain(b.action));
   }
+  const out = new Map();
+  let at = 0;
+  for (const [chord, action] of bound) {
+    if (!out.has(action)) out.set(action, []);
+    out.get(action).push({ chord, at: at++ });
+  }
+  return out;
+}
+
+function chordFor(chords, command, args) {
   const value = command === "pane.split" ? args?.direction : command === "mod.open" ? args?.name : command === "tab.move" ? args?.by : null;
   const wanted = new Set([value ? `${command}:${value}` : command, OURS[command]]);
-  const found = [...bound].filter(([, action]) => wanted.has(action)).map(([chord]) => chord);
+  const found = [...wanted].flatMap((action) => chords.get(action) ?? []).sort((a, b) => a.at - b.at).map((x) => x.chord);
   return found.find((c) => c.startsWith("ctrl-shift-")) ?? found[0] ?? "";
 }
+
+export const boundChord = (bindings, layout, command, args) => chordFor(chordsOf(bindings, layout), command, args);
+
+const drawnChords = once(() => chordsOf(keys(), shared("layout")));
 
 // a button's tooltip: its name, and the key that does the same
 export function tip(name, command, args) {
@@ -39,4 +55,4 @@ export function tip(name, command, args) {
   return key ? `${name} (${key})` : name;
 }
 
-export const shortcut = (command, args) => formatChord(boundChord(keys(), shared("layout"), command, args));
+export const shortcut = (command, args) => formatChord(chordFor(drawnChords(), command, args));

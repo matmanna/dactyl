@@ -4,7 +4,7 @@ import { run, panes, shared, checking } from "herdr";
 import { dactylWith, onCore, lastLine } from "./dactyl-command.js";
 import { newField } from "./dactyl-field.js";
 import { answer, promptOf, replyTo } from "./dactyl-prompt.js";
-import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { bindTabs, keepBound, onTab } from "./dactyl-tabs.js";
 
 export const ASKED = "dactyl.activity.keys";
 const CONTEXT = "DactylReply";
@@ -43,7 +43,7 @@ export class Replies {
     if (checking()) return;
     bindTabs(cx);
     // without a binding of its own, escape in the field closes the popup it is in
-    cx.bind_keys([{ keystroke: "enter", action: SEND, context: FIELD }, { keystroke: "escape", action: CANCEL, context: FIELD }]);
+    keepBound(cx, [{ keystroke: "enter", action: SEND, context: FIELD }, { keystroke: "escape", action: CANCEL, context: FIELD }]);
     cx.spawn(async (cx) => {
       this.can = await onCore().catch(() => false);
       cx.notify();

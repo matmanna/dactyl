@@ -122,6 +122,17 @@ a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-ope
 | <Keys>alt-,</Keys>, <Keys>alt-.</Keys> | back, forward |
 | <Keys>alt-pageup</Keys>, <Keys>alt-pagedown</Keys> | previous, next tab |
 
+while you type an address:
+
+| keys | does |
+| --- | --- |
+| <Keys>ctrl-c</Keys>, <Keys>ctrl-x</Keys> | copy or cut what is selected |
+| <Keys>ctrl-shift-v</Keys> | paste. line breaks are left out, and <Keys>enter</Keys> opens it |
+| <Keys>shift-left</Keys>, <Keys>shift-right</Keys>, <Keys>shift-home</Keys>, <Keys>shift-end</Keys> | select. <Keys>alt-shift-left</Keys> and <Keys>alt-shift-right</Keys> go by word |
+| <Keys>ctrl-a</Keys> | select all |
+| <Keys>ctrl-w</Keys>, <Keys>ctrl-backspace</Keys> | delete a word, or what is selected |
+
+- a click selects the whole address, the next one places the cursor. drag to select, double-click for a word, triple-click for all
 - the window's own [shortcuts](/keys) come first
   - <Keys>alt-left</Keys> and <Keys>alt-right</Keys> move between panes, <Keys>ctrl-pageup</Keys> and <Keys>ctrl-pagedown</Keys> between the window's tabs, so the browser has its own keys for those
   - remove them in settings > keyboard and the browser takes them as well: back, forward, previous and next tab

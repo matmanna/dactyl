@@ -11,7 +11,8 @@ import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { escButton } from "./dactyl-button.js";
 import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
@@ -246,7 +247,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return onTab(this.appear.on(v_flex().id("dactyl-go")), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-go"))), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -267,7 +268,7 @@ export default class DactylGo extends View {
         h_flex().id("dg-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-go/search.svg").size(16).text_color(t.dim))
           .child(field(t, this.input, 15))
-          .child(div().text_size(11).text_color(t.dim).child("Esc"))
+          .child(escButton(t, "dg-close", () => this.close()).mr(-8))
       )
       .when(Boolean(under), (x) => x.child(
         h_flex().id("dg-under").h(22).px(16).items_center().flex_none()

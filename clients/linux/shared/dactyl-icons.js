@@ -1,10 +1,11 @@
 // shared by every dactyl mod: install.sh copies this file and the generated data modules into each mod folder
 import { div, image, svg } from "gpui-kit";
-import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
+import { appHome, readTextFile, checking, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
+import { drawnTerminals } from "./dactyl-once.js";
 import { WELCOME } from "./dactyl-welcome.js";
 
 const BASE = "dactyl/icons";
@@ -91,7 +92,7 @@ let SEEN = { at: 0, map: new Map() };
 function terminalOf(address) {
   const now = Date.now();
   // a terminal made a moment ago may not be in the copy
-  if (now - SEEN.at > 100 || !SEEN.map.has(address)) SEEN = { at: now, map: new Map(terminals().map((t) => [t.address, t])) };
+  if (now - SEEN.at > 100 || !SEEN.map.has(address)) SEEN = { at: now, map: new Map(drawnTerminals().map((t) => [t.address, t])) };
   return SEEN.map.get(address) ?? null;
 }
 
@@ -298,7 +299,13 @@ const URGENT = { blocked: 0, failed: 1, done: 2 };
 const DECK = [[0, 0, -5, 1.0], [52, 3, 3, 0.94], [94, 5, 8, 0.89], [130, 7, 12, 0.85]];
 const CW = 104, CH = 92;
 
+const laidOut = new Map();
 function deckLayout(n) {
+  if (!laidOut.has(n)) laidOut.set(n, layDeck(n));
+  return laidOut.get(n);
+}
+
+function layDeck(n) {
   const layers = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < n; i++) {

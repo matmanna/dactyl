@@ -31,7 +31,7 @@ world.props = { pane: "p-one" };
 const view = new (await load("header.js")).default();
 view.init();
 view.hovered = true;
-const header = view.render();
+const header = view.render({ spawn() {} });
 eq("pane header: no icon button without a name", nameless(header), []);
 eq("with its key", tips(header, ["dh-r-p-one"]), ["Split right (Ctrl+Shift+D)"]);
 

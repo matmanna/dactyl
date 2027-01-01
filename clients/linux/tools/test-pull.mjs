@@ -138,6 +138,18 @@ for (const [name, at] of [["the sidebar", { x: 100, y: 300 }], ["the bar", { x: 
   eq(`a pane let go on ${name} becomes a tab`, jobs(), [{ pane: "p9", shown: "a", back: "p1", after: "a" }]);
 }
 
+reset();
+v = view({ tab: "b", at: { x: 200, y: 480 } });
+await tick();
+eq("over the sidebar a tab has no target", v.target(), {});
+tree.children[0].hidden = true;
+v.render(cx);
+eq("where the sidebar was there are panes once it is gone", [v.target().over, v.boxes.t1.x], ["t1", room().area.x]);
+v.drop(cx);
+eq("and a release there counts", jobs().length, 1);
+tree.children[0].hidden = false;
+app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
+
 // where a pane lands
 const held = () => heldPane()?.after;
 const row = (x, y, button = "left") => ({ pressed_button: button, local_position: { x, y }, bounds: { width: 250, height: 90 } });

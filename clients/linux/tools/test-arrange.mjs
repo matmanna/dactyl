@@ -1,16 +1,9 @@
 // run: node clients/linux/tools/test-arrange.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { fakeHost } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "arrange-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-for (const f of ["dactyl-arrange.js", "dactyl-save.js"]) {
-  writeFileSync(join(out, f), readFileSync(`${here}shared/${f}`, "utf8").replace(/^import (.*) from "herdr";$/m,
-    (_m, names) => names.slice(1, -1).split(",").map((n) => `const ${n.trim()} = (...a) => globalThis.H.${n.trim()}(...a);`).join("\n")));
-}
-const { arranged, followOptions, LAYOUTS } = await import(join(out, "dactyl-arrange.js"));
+const { arranged, followOptions, LAYOUTS } = await fakeHost({})("dactyl-arrange.js");
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
@@ -51,4 +44,19 @@ const updated = (state) => {
 check("an open sidebar stays open after an update", updated({ hidden: false, px: 272 }) === false);
 check("a sidebar shut by hand stays shut", updated({ hidden: true, px: 272 }) === true);
 check("with nothing remembered the shipped state stands", updated(undefined) === true);
+{
+  const tree = arranged(JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8")), { side: "right", bar: "top" });
+  node(tree, "sidebar").size = { px: 31 };
+  node(tree, "sheet").size = { px: 900 };
+  const set = [];
+  Object.assign(globalThis.H, {
+    layout: () => tree, layoutOptions: () => ({ sidebar: "left", bar: "top" }),
+    shared: (k) => ({ layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.sidebar.state": { hidden: false, px: 310 } })[k],
+    run: (name, args) => { if (name === "layout.set") set.push(args.layout); },
+  });
+  followOptions();
+  check("a move while the sidebar slides keeps the widths it will have", node(set[0], "sidebar").size.px === 310 && !node(set[0], "sheet").size);
+  node(tree, "sheet-left-margin").hidden = undefined;
+  check("a part that is not hidden needs no word for it", arranged(tree, { side: "right", bar: "top" }) === null);
+}
 process.exit(bad ? 1 : 0);

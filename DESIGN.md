@@ -105,7 +105,7 @@ The world is a neutral dark window with one accent for selection and status colo
 
 **Key Characteristics:**
 - Dark neutral ground (`window #1E1F23`), recessed `well #17181B` for terminal panes/sidebar, raised `menu #2A2C31` for menus and selected rows, `hairline #34363C` for 1px separators.
-- One accent per look, used for selection and primary actions only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`), none in Charcoal (near-white `#EDEDED`, near-black `#1F1F1F` in its light half); status color reserved for meaning (`needs`, `done`, and pending `failed`).
+- One accent per look, used for selection and the welcome page's button only: blue in Dark and Light (`select #2F6FD6`), cyan in Night (`#58BBD8`), lavender in Mocha (`#B4BEFE`), none in Charcoal (near-white `#EDEDED`, near-black `#1F1F1F` in its light half); status color reserved for meaning (`needs`, `done`, and pending `failed`).
 - Inter for UI text, JetBrains Mono for terminal text only.
 - Flat tonal layering, 1px hairlines, rounded native controls and pills; no shadows in the v1 dark UI.
 - One vocabulary across desktop and phone: Studio, Activity, Machines, Blocked, Working, Done, Failed, Resuming, Offline.
@@ -124,7 +124,7 @@ The world is a neutral dark window with one accent for selection and status colo
 - **Ink 3** (`--color-ink-3`, `#8A8E96`): tertiary detail, status detail, muted placeholders.
 
 ### Primary
-- **Select** (`--color-select`, `#2F6FD6`): selected rows, active tab pills, primary action fills, focus accents. Never decorative; selection is the only place the accent appears on chrome.
+- **Select** (`--color-select`, `#2F6FD6`): selected rows, active tab pills, focus accents, switches, and the one button of a welcome page. Never decorative; selection is the only place the accent appears on chrome.
 
 ### Tertiary / Status
 - **Needs** (`--color-needs`, `#FF7A59`): blocked agent, permission prompts, orange outline on the permission card and "Blocked" labels.
@@ -134,7 +134,7 @@ The world is a neutral dark window with one accent for selection and status colo
 - Working is three neutral/ink dots with brightness steps; Resuming is a teal spinner/ring; Offline is a gray dot.
 
 ### Named Rules
-**The One Accent Rule.** Each look has one accent, for selection and primary actions only. Blue is Dactyl's own; a named palette brings its own. If it is not clickable or selected, it is neutral.
+**The One Accent Rule.** Each look has one accent, for selection and the welcome page's button only. Blue is Dactyl's own; a named palette brings its own. If it is not clickable or selected, it is neutral.
 
 **The Status Earns Its Color Rule.** Orange, green and red appear only on the specific agent, row or label that carries that state. No colored dots on rows that are fine.
 
@@ -201,7 +201,19 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 
 **Settings window**: 920×640 in mockups with a 208px `well` navigation rail (General, Appearance, Resume, Agents, Machines, Phone, Extensions, Keyboard) and `window` content column. Toggles use `select`; rows have a title, `small` `ink-3` description and a control on the right (toggle, value field, chevron). Resume page groups: Restore sessions after a restart, Relaunch programs, Ask before relaunching on a remote machine, Scrollback kept per pane (10,000 lines), Rules list with Add rule and per-row action menu.
 
-**Dialogs** (`dactyl-confirm`, the telemetry question, block options, the core picker, a menu's own rename and delete): `menu` ground, 1px `hairline`, `radius-menu`. A question that needs one answer is 320px wide with 12px padding, a 13px medium title and a 12px `ink-2` line under it; a dialog with content of its own uses the 15px lead for its title and 16px padding. Buttons are 28px tall and come from `clients/linux/shared/dactyl-button.js`: the one Enter takes is a wash of `ink` with its key beside the label, the other is plain `ink-2` text with `Esc`. No accent fill: in a dialog the key marks the default, and blue stays with selection.
+**Dialogs** (`dactyl-confirm`, the telemetry question, block options, the core picker, a menu's own rename and delete): `menu` ground, 1px `hairline`, `radius-menu`. A question that needs one answer is 320px wide with 12px padding, a 13px medium title and a 12px `ink-2` line under it; a dialog with content of its own uses the 15px lead for its title and 16px padding. Cancel comes first and the button that does it is last, also inside Settings. The card is `popupCard` in `clients/linux/shared/dactyl-look.js`.
+
+**Buttons**: all from `clients/linux/shared/dactyl-button.js`; `clients/linux/tools/test-buttons.mjs` is a reminder: it catches the usual copies, and a button written another way gets past it.
+- `dialogButton`, 28px: the one Enter takes is a wash of `ink` (16%, 22% under the pointer) with an edge of `ink` and its key beside the label, so that it leads over the "on" choice of a set; the other is plain `ink-2` text with `Esc`. This wash is the primary button everywhere but on the welcome page. No accent fill: the same popups mark the selected row with the accent, and some themes have a red one.
+- `outlineButton`, 28px: does one thing at the end of a Settings row or beside a field. Beside a field whose Enter does the same it is the wash, without the key.
+- `rowButton`, 24px: one of several in a list's row, plain `ink-2` text.
+- `segment`, 28px: one of a set where one is on.
+- `escButton`: closes a popup, top right.
+- A button that deletes looks like any other. Once it asks, it is the wash, and a second press right after the first does nothing. The question above it says what goes, and red stays with what failed.
+- The main button fades only while its work runs. In a form that is not ready it goes to the field that needs a value.
+- Esc in the corner does what the Esc key does at that moment, such as clearing a search first.
+- A field in a popup is `fieldBox` in `clients/linux/shared/dactyl-field.js`: 30px, the theme's `background`, hairline edge, accent edge while it has the keyboard, `failed` edge and text when it is wrong. That ground is darker than the popup in the dark themes, the same white or cream in most light ones and clear in glass and frost, so the edge has to show the field.
+- The selected row of a list has the accent, in quick look too. In the core picker the accent is the dot of the chosen core, so the row the keyboard is on is `selected` grey.
 
 **Pane header**: small icon + program name + dim `ink-2` path, overflow "..." button; active/inactive states quiet; a divider line marks "Resumed after restart, 9:12 AM".
 
@@ -212,6 +224,8 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 **Phone terminal**: nav with back button, title and machine/session subtitle, overflow menu; JetBrains Mono terminal content; permission card; key row (esc, tab, ctrl, spacer, up, down); input bar with "Message or command" and round `select` send button.
 
 **Welcome** (`dactyl-welcome`, `dactyl-opening`): the first start of a new install, once. It is a page in a tab of its own, so the tab bar, the sidebar and every choice on it are the real window. An opening leads to it: the app icon's sky fills the window, the mascot rises and opens its eye, and the whole picture shrinks into the icon on the page. It waits until its pictures are loaded, takes under two seconds, and any key or click ends it. With reduced motion it is a fade. "Bring your setup" comes first when Rex, Herdr or Ghostty is found: one row for each with a tick, a plain summary and Choose, which lists its items. A row shows its own progress, or why it failed. Plugins and machines start without a tick. "Make it yours" has theme cards, the last place on the row for adding one, then the sidebar, the tab bar and the window, each a label with a segmented control. The same choices are in Settings. A page is a title, rows with dividers and one accent button, 716px wide at most, and scrolls in a small window. Text of two pages is never on screen together: one leaves in 50 ms, the next comes in over 100 ms. Done closes the tab and shows the first session that came over, or a new terminal. Nothing else asks for attention during that start: the telemetry question waits for the second one. The opening, this page and the empty sidebar are the only places the mascot appears in the window.
+
+**Copied** (`dactyl-copied`): a 132 by 30 card on the header of the pane that was copied from, in its middle and left of its buttons, for 1.2 seconds. A header too narrow for that has it underneath. It says `Copied`, and the number of lines when there are several, never the text itself. A new one replaces it, it leaves when the pointer reaches it, and it has no icon, sound or motion. A button that copies says `Copied` itself and shows no card.
 
 **What's new** (`dactyl-whats-new`): an offer, not an interruption, because whoever opens the window after an update came to work. A 300px card sits under the pane header at the right, away from prompts at the bottom and toasts in the corner below. It has a still picture, one sentence and two buttons, never takes the keyboard, and stays until it is answered. Each version offers itself once. The larger view is a dialog, 880 by 540: titles on the left, a 16:9 clip with a title and one or two sentences on the right. A clip plays twice, then rests on its last picture with a play button, because the window redraws for as long as it moves. With reduced motion only the still shows. A change that can be turned off or set up has a link under its text that names the setting: 12px `ink-2`, underlined, `ink` under the pointer. `S` opens it when it is the only one on the page. Earlier versions are text.
 

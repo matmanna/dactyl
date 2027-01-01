@@ -1,12 +1,13 @@
 import { run, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking, appHome, readTextFile } from "herdr";
+import { drawnSpaces, drawnPanes, drawnTerminals } from "./dactyl-once.js";
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { placeAt } from "./dactyl-status.js";
 import { readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
-import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
-import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
+import { JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
+import { removeWorktree, renameWorktree, openWorktrees } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 import { layerOf, asFloats } from "./dactyl-layers.js";
 import { setLayer } from "./dactyl-rexkeys.js";
@@ -36,8 +37,8 @@ export class ExtraCommands {
 
   observe() {
     if (checking()) return;
-    const list = spaces();
-    const snap = snapshot(list, panes(), terminals(), machines());
+    const list = drawnSpaces();
+    const snap = snapshot(list, drawnPanes(), drawnTerminals(), machines());
     const parked = new Set((shared(FLOATS) ?? []).map((f) => f.terminal));
     const gone = withoutTerminals(diffClosed(this.last, snap), parked);
     this.last = snap;
@@ -47,7 +48,7 @@ export class ExtraCommands {
     if (next !== flags) setShared(UNREAD, next);
     const floats = shared(FLOATS) ?? [];
     if (floats.length && snap.ready) {
-      const live = new Set(terminals().map((t) => t.address));
+      const live = new Set(drawnTerminals().map((t) => t.address));
       const kept = floats.filter((f) => live.has(f.terminal));
       if (kept.length !== floats.length) setShared(FLOATS, kept);
     }
@@ -221,11 +222,6 @@ export class ExtraCommands {
     for (const t of plan.restore) layer(t) ? setLayer(layer(t), "normal", cx) : this.openFloat(t);
   }
 
-  worktrees(verb) {
-    setShared(START, verb ? { verb, at: Date.now() } : null);
-    run("mod.open", { name: "dactyl-worktrees" });
-  }
-
   async worktreeGo(cx) {
     const job = shared(JOB);
     setShared(JOB, null);
@@ -258,10 +254,10 @@ export class ExtraCommands {
     else if (command === "refresh") guard(this.refresh());
     else if (command === "reveal_bar") reveal("bar");
     else if (command === "reveal_headers") reveal("headers");
-    else if (command === "worktrees") this.worktrees();
-    else if (command === "worktree_new") this.worktrees("new");
-    else if (command === "worktree_rename") this.worktrees("rename");
-    else if (command === "worktree_delete") this.worktrees("delete");
+    else if (command === "worktrees") openWorktrees();
+    else if (command === "worktree_new") openWorktrees("new");
+    else if (command === "worktree_rename") openWorktrees("rename");
+    else if (command === "worktree_delete") openWorktrees("delete");
     else if (command === "worktree_go") cx.spawn((cx) => this.worktreeGo(cx));
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimize(onePlan, cx);

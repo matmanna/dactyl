@@ -39,7 +39,7 @@ const { default: Settings } = await load("main.js");
 const { parseBlocks } = await load("dactyl-blocks.js");
 
 const jobs = [];
-const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after() {} }, spawn: (fn) => jobs.push(fn(cx)), sleep: () => new Promise(() => {}), bind_keys() {} };
+const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after() {}, every() {} }, spawn: (fn) => jobs.push(fn(cx)), sleep: () => new Promise(() => {}), bind_keys() {} };
 const types = JSON.parse(spawnSync(python, ["-B", rex, "block", "types", "--json"], { env, encoding: "utf8" }).stdout);
 types.block_types.push({ flavor: "example.demo.clock", title: "Clock", description: "the time", state: "available" });
 world.shared["dactyl.blocks"] = parseBlocks(JSON.stringify(types));

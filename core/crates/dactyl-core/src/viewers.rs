@@ -522,10 +522,17 @@ impl Core {
         self.unsubscribe(&mut st, conn, channel);
         let mut touched = Vec::new();
         let mut vacated = Vec::new();
+        let leaves = |v: &Viewer| Arc::ptr_eq(&v.conn, conn) && channel.is_none_or(|c| c == v.channel);
+        let held: Vec<u32> = st.size_holds.keys().copied().collect();
+        for id in held {
+            if st.viewers.get(&id).into_iter().flatten().any(|v| v.leads && leaves(v)) {
+                self.apply_held(&mut st, id);
+            }
+        }
         for (id, vs) in st.viewers.iter_mut() {
             let mut answering_left = false;
             vs.retain(|v| {
-                let leaves = Arc::ptr_eq(&v.conn, conn) && channel.is_none_or(|c| c == v.channel);
+                let leaves = leaves(v);
                 if leaves && v.leads {
                     vacated.push(*id);
                 }
@@ -552,15 +559,19 @@ impl Core {
 
     /// Apply the claiming viewer's grid and display facts.
     fn apply_size(&self, st: &mut State, id: u32, leader: usize) {
+        let held = st.size_holds.get(&id).is_some_and(|&until| tokio::time::Instant::now() < until);
         let Some(screen) = st.screens.get_mut(&id) else { return };
         let viewers = st.viewers.get_mut(&id).expect("claiming viewer is attached");
         let (cols, rows) = viewers[leader].size;
         // Invalid requested dimensions must not change the actual grid.
         let valid_size = cols > 0 && rows > 0;
-        let (cols, rows) = if valid_size { (cols, rows) } else { screen.size() };
+        let (cols, rows) = if valid_size && !held { (cols, rows) } else { screen.size() };
         let resized = screen.size() != (cols, rows);
         let old_cell = screen.cell_size();
-        viewers[leader].display.apply(screen);
+        let mut display = viewers[leader].display.clone();
+        // a cell of the new size with the old grid is a window that never was
+        display.cell = display.cell.filter(|_| !held);
+        display.apply(screen);
         let cell_changed = old_cell != screen.cell_size();
         if resized {
             screen.resize(cols, rows);
@@ -609,6 +620,52 @@ impl Core {
             self.save(st);
         }
         self.answer_display_change(st, id, report_geometry);
+    }
+
+    /// Sized terminals keep their grid until `ms` have passed, then take their leader's latest size.
+    pub(crate) fn hold_sizes(self: &Arc<Self>, ms: u32) -> usize {
+        let until = tokio::time::Instant::now() + std::time::Duration::from_millis(ms.into());
+        let mut st = self.lock();
+        let State { viewers, reg, size_holds, .. } = &mut *st;
+        let ids: Vec<u32> = viewers
+            .iter()
+            .filter(|(id, vs)| vs.iter().any(|v| v.leads) && reg.terminals.get(id).is_some_and(|t| t.sized))
+            .map(|(&id, _)| id)
+            .collect();
+        size_holds.extend(ids.iter().map(|&id| (id, until)));
+        drop(st);
+        let (held, core) = (ids.len(), self.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            let mut st = core.lock();
+            for id in ids {
+                // a later hold has its own end
+                if st.size_holds.get(&id) != Some(&until) {
+                    continue;
+                }
+                core.apply_held(&mut st, id);
+                st.size_holds.remove(&id);
+            }
+        });
+        held
+    }
+
+    /// The leader's latest size now, whatever is left of a hold.
+    fn apply_held(&self, st: &mut State, id: u32) {
+        let hold = st.size_holds.remove(&id);
+        if let Some(leader) = st.viewers.get(&id).and_then(|vs| vs.iter().position(|v| v.leads)) {
+            self.apply_size(st, id, leader);
+        }
+        st.size_holds.extend(hold.map(|until| (id, until)));
+    }
+
+    /// Before this core ends: the next one knows only the grid.
+    pub(crate) fn end_holds(&self) {
+        let mut st = self.lock();
+        for id in st.size_holds.keys().copied().collect::<Vec<_>>() {
+            self.apply_held(&mut st, id);
+            st.size_holds.remove(&id);
+        }
     }
 
     /// Writes the core's own bytes (never a program's) to the screen and every viewer.
