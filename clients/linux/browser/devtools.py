@@ -195,8 +195,8 @@ class Devtools:
         """a devtools pane came. False when there is one"""
         if self.on:
             return False
-        self.conn, self.out, self.buf, self.told = conn, b"", b"", None
         conn.sendall(b'{"ok": true}\n')
+        self.conn, self.out, self.buf, self.told = conn, b"", b"", None
         conn.setblocking(False)
         self.browser.sel.register(conn, selectors.EVENT_READ, self.ready)
         self.browser.hide(False)
@@ -209,6 +209,7 @@ class Devtools:
         conn, self.conn = self.conn, None
         if not conn:
             return
+        self.out = self.buf = b""
         self.browser.sel.unregister(conn)
         conn.close()
         for session in self.sessions:
@@ -297,6 +298,8 @@ class Devtools:
 
     def flush(self):
         """the page must not wait for the devtools pane, so what does not fit now goes later"""
+        if not self.conn:
+            return
         waited = bool(self.out)
         try:
             while self.out:
@@ -309,7 +312,8 @@ class Devtools:
             self.browser.sel.modify(self.conn, selectors.EVENT_READ | (selectors.EVENT_WRITE if self.out else 0), self.ready)
 
     def ready(self):
-        if self.out:
+        # the pane can be closed between the turn's look at its connection and this
+        if self.conn and self.out:
             self.flush()
         if not self.conn:
             return
@@ -326,7 +330,9 @@ class Devtools:
         try:
             for raw in whole:
                 self.asked(json.loads(raw))
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            self.close()
+        if len(self.buf) > BEHIND:
             self.close()
 
     def asked(self, message):

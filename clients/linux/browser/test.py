@@ -427,6 +427,7 @@ import json  # noqa: E402
 import random  # noqa: E402
 import socket  # noqa: E402
 from urllib.parse import quote  # noqa: E402
+import selectors  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../compat/rex-cli"))
@@ -798,6 +799,46 @@ late = set(tools.failed)
 answers[-1](None, {"message": "not yet"})
 answers.pop()({"targetId": "FRONT3"}, None)
 check("an answer from before they were closed is not about these", (late, tools.failed, [m["method"] for m in told(old)]), (set(), set(), ["Dactyl.show"]))
+
+
+def leaving(say, *, meanwhile=b""):
+    """the devtools pane goes while the page's program is at it. what that raised, whether a pane is there, and what is left to send"""
+    loop = selectors.DefaultSelector()
+    page = SimpleNamespace(sel=loop, chrome=SimpleNamespace(handed={}, send=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False, send=lambda *a, **k: None)
+    page.devtools = devtools.Devtools(page)
+    ours, theirs = socket.socketpair()
+    try:
+        page.devtools.join(ours)
+        say(page.devtools, theirs)
+        theirs.close()
+        turn = [key for key, _ in loop.select(1)]
+        if meanwhile:
+            page.devtools.pass_on(meanwhile)
+        for key in turn:
+            key.data()
+        return None, page.devtools.on, page.devtools.out
+    except Exception as e:
+        return repr(e), page.devtools.on, page.devtools.out
+
+
+gone = (None, False, b"")
+check("a pane that goes with pictures on their way to it", leaving(lambda tools, pane: tools.pass_on(b"x" * (4 << 20)), meanwhile=b"y"), gone)
+check("with nothing on its way", leaving(lambda tools, pane: None), gone)
+check("after something that is no request", leaving(lambda tools, pane: pane.sendall(b"[" * 100000 + b"\0")), gone)
+near, far = socket.socketpair()
+far.close()
+early_pane = devtools.Devtools(SimpleNamespace(sel=selectors.DefaultSelector(), hide=lambda on: None, tab=None))
+try:
+    early_pane.join(near)
+except OSError:
+    near.close()
+check("and one that is gone before it has joined", (early_pane.on, early_pane.close()), (False, None))
+near, far = socket.socketpair()
+waiting = browser(sel=selectors.DefaultSelector())
+waiting.sel.register(near, selectors.EVENT_READ, "waits")
+waiting.reply(near, {"ok": True})
+waiting.stopped(near)
+check("a command that leaves in the turn its answer goes out", near.fileno(), -1)
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)

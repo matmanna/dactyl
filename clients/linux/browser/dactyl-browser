@@ -1472,7 +1472,7 @@ class Browser:
         """a command that waited for an answer is gone"""
         if self.tools.now and self.tools.now.conn is conn:
             self.tools.cancel()
-        else:
+        elif conn.fileno() >= 0:
             self.sel.unregister(conn)
             conn.close()
 
