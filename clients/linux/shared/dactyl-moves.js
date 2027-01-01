@@ -7,6 +7,8 @@ export const UNDO_MOVE = "dactyl-topbar.undo_move";
 const GO = "move_go:";
 const WAY = { left: "left", right: "right", up: "above", down: "below" };
 const KEPT = 5;
+// looked up when its turn comes, so two quick presses take back two moves
+const LAST = "last";
 
 // a view that closes drops what it waits for, so the bar does the work
 export const move = (job) => run(`dactyl-topbar.${GO}${JSON.stringify(job)}`);
@@ -108,7 +110,7 @@ export class Moves {
   }
 
   async back(n) {
-    const it = this.undos.find((u) => u.n === n);
+    const it = n === LAST ? this.undos.at(-1) : this.undos.find((u) => u.n === n);
     if (!it) return say("Not undone", "That move is too long ago", "warning");
     const r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
     const changed = r.code !== 0 && /changed since/.test(r.stderr);
@@ -116,7 +118,7 @@ export class Moves {
     // a later move can be what changed them, and it can be undone first
     if (changed && this.undos.at(-1) !== it) return;
     this.undos = this.undos.filter((u) => u !== it);
-    setShared("dactyl.move.undone", n);
+    setShared("dactyl.move.undone", it.n);
   }
 
   run(command, cx) {
@@ -124,7 +126,7 @@ export class Moves {
     const way = /^tab_split_(left|right|up|down)$/.exec(name)?.[1];
     if (way) this.splitTab(way, id);
     else if (name === "pane_to_tab") this.partPane(id);
-    else if (name === "undo_move") cx.spawn((cx) => this.add({ undo: Number(id) || this.undos.at(-1)?.n || -1 }, cx));
+    else if (name === "undo_move") cx.spawn((cx) => this.add({ undo: Number(id) || LAST }, cx));
     else if (command.startsWith(GO)) cx.spawn((cx) => this.add(JSON.parse(command.slice(GO.length)), cx));
     else return false;
     return true;

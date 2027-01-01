@@ -372,6 +372,18 @@ await undo();
 refuse = false;
 eq("one that nothing later can free is not in the way", [await undo(), await undo()], [[], ["That move is too long ago"]]);
 
+reset();
+moves = new Moves(nav);
+app.answer = (args) => (args.includes("restore") ? { code: 0, stdout: "", stderr: "" } : joined(String(args.at(-4)).slice(7), "a")(args));
+await moves.add({ tab: "b", way: "right", beside: "t1", shown: "a" }, cx);
+await moves.add({ tab: "c", way: "down", beside: "t2", shown: "a" }, cx);
+app.notes = [];
+app.calls = [];
+moves.run("undo_move", cx);
+moves.run("undo_move", cx);
+await moves.line;
+eq("two quick presses of undo take back two moves", [app.calls.filter((a) => a.includes("restore")).length, app.notes, moves.undos], [2, [], []]);
+
 // presses on a header and in the sidebar
 Object.assign(H, { keys: () => [], layouts: () => [], themes: () => [], agents: () => [], machines: () => [], window: () => ({ visible: true, active: true, platform: "linux" }), updates: () => null, nextCommand: () => new Promise(() => {}), fetch: async () => null });
 const all = (node) => [node, ...(node?.kids ?? []).flatMap((k) => (k?.calls ? all(k) : []))];
