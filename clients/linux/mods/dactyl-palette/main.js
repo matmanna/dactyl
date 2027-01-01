@@ -3,11 +3,11 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, terminals, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
-  notify, checking,
+  notify, checking, agents, updates,
 } from "herdr";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
-import { eachOnce, folderName, paneLabel } from "./dactyl-bar.js";
+import { eachOnce, folderName, paneLabel, pageState } from "./dactyl-bar.js";
 import { onWindows, listFolder } from "./dactyl-host.js";
 import { native } from "./dactyl-paths.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -19,13 +19,15 @@ import { wear, shownTheme } from "./dactyl-wear.js";
 import { formatChord } from "./dactyl-shortcut.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
-import { REVEALS } from "./dactyl-reveal.js";
-import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { REVEALS, canReveal } from "./dactyl-reveal.js";
+import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, SETTING_ROWS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
-import { layersOf } from "./dactyl-layers.js";
+import { layersOf, asFloats } from "./dactyl-layers.js";
+import { FLOATS } from "./dactyl-float.js";
+import { UNDO } from "./dactyl-extra.js";
 import { listed, placeOf, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
 import { plugins, loadPlugins } from "./dactyl-plugins.js";
 
@@ -47,7 +49,7 @@ const settingsFile = () => `${appHome()}/settings.json`;
 const resumeConfig = () => `${home()}/.config/dactyl-core/config.toml`;
 
 // what one open read from disk, kept so the next open draws at once
-const cache = { mods: null, modNames: null, person: null, recent: [], recentRaw: null, layoutTitles: {}, hasResume: false };
+const cache = { mods: null, modNames: null, person: null, recent: [], recentRaw: null, layoutTitles: {}, hasResume: false, grouped: {} };
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const sorted = (value) => JSON.stringify(value, (_k, v) => (isObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
@@ -112,6 +114,7 @@ async function loadDisk() {
     } catch {}
   }
   cache.layoutTitles = layoutTitles;
+  try { cache.grouped = JSON.parse((await readTextFile(`${root}/dactyl/groups.json`)) ?? "{}").of ?? {}; } catch { cache.grouped = {}; }
   try { cache.hasResume = (await readTextFile(resumeConfig())) !== null; } catch { cache.hasResume = false; }
 }
 
@@ -152,8 +155,9 @@ async function remember(id) {
 
 function boundKeys() {
   const out = new Map();
-  for (const { section, keys: chord, action } of keys()) {
-    if (section !== "global" || typeof action !== "string") continue;
+  const all = keys();
+  for (const { keys: chord, action } of [...all.filter((k) => k.section === "global"), ...all.filter((k) => k.section === "terminal")]) {
+    if (typeof action !== "string") continue;
     let id = action;
     if (action.startsWith("{")) {
       try {
@@ -188,6 +192,28 @@ function setAppearance(value) {
     if (value) p.appearance = value;
     else delete p.appearance;
   });
+}
+
+const hasTopbar = () => JSON.stringify(layout() ?? {}).includes('"dactyl-topbar"');
+
+// commands with nothing to act on now, by the start of their names
+function idle() {
+  const space = spaces().find((s) => s.active);
+  const tab = space?.tabs?.find((t) => t.active)?.id;
+  const inTab = new Set(panes().filter((p) => p.tab === tab).map((p) => p.terminal));
+  const options = layoutOptions() ?? {};
+  const out = [];
+  if (!hasTopbar()) out.push("dactyl-topbar.");
+  if (!terminals().some((t) => inTab.has(t.address) && pageState(t))) out.push("dactyl-topbar.page_");
+  if (!(shared(FLOATS) ?? []).length && !asFloats(terminals(), tab).length) out.push("dactyl-topbar.float_min");
+  if (!updates()?.app?.ready) out.push("dactyl-topbar.relaunch_idle");
+  if (!canReveal("bar", options)) out.push("dactyl-topbar.reveal_bar");
+  if (!canReveal("headers", options)) out.push("dactyl-topbar.reveal_headers");
+  if (!shared(UNDO)?.length) out.push("dactyl-topbar.undo_close");
+  if (!cache.grouped[space?.id]) out.push("dactyl-topbar.group_menu");
+  if (!agents().length) out.push("agent.");
+  if (!listed().actions.length) out.push("mod.open:dactyl-scripts");
+  return out;
 }
 
 function placeEntries(list) {
@@ -342,11 +368,14 @@ function settingEntries(list, bound) {
       list.push({ ...base, value: current?.label ?? "", option: { layout: name, key, values, current: active[key] } });
     }
   }
-  const activity = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
   list.push({
     id: "set:dactyl.sidebar.mode", scope: "setting", group: "Settings", title: "Agent activity", where: "Agents",
-    topics: ["sidebar"], words: ["agents", "status", "studio", "sidebar activity view"], value: activity ? "on" : "off", key: bound.get("dactyl-topbar.activity") ?? "",
-    fn: () => { setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"); },
+    topics: ["sidebar"], words: ["agents", "status", "studio", "sidebar activity view"], key: bound.get("dactyl-topbar.activity") ?? "",
+    steps: [["dactyl-topbar.activity", {}]],
+  });
+  for (const [section, row, title, words] of SETTING_ROWS) list.push({
+    id: `row:${row}`, scope: "setting", group: "Settings", title, where: "Settings", topics: [], words: words.split(","), boost: -15,
+    fn: () => { openSettings(section, undefined, { row }); },
   });
   if (cache.hasResume) {
     list.push({
@@ -401,7 +430,7 @@ function lookEntries(list) {
     });
   }
   // a layout of the person's own that was made from Dactyl's still has its top bar
-  if (have.has("dactyl") && !LOOKS.includes(shownLayout) && !JSON.stringify(layout() ?? {}).includes('"dactyl-topbar"')) list.push({
+  if (have.has("dactyl") && !LOOKS.includes(shownLayout) && !hasTopbar()) list.push({
     id: "layout:back", scope: "look", scopes: ["command", "look"], group: "Look", title: "Back to Dactyl's layout", where: "Layout",
     topics: ["layout"], words: ["return", "restore", "next layout"], boost: 40, steps: [["layout.switch", { name: "dactyl" }]],
   });
@@ -481,12 +510,17 @@ function buildIndex() {
   actionEntries(list, bound);
   layerEntries(list);
   pluginEntries(list);
-  for (const e of list) {
+  const dead = idle();
+  const acts = list.filter((e) => {
+    const [name, args] = e.steps?.[0] ?? [];
+    return !name || !dead.some((d) => (name === "mod.open" ? `${name}:${args.name}` : name).startsWith(d));
+  });
+  for (const e of acts) {
     e.aliases = aliasesFor(e.topics, e.words);
     e.leads = LEADS[e.id];
     e.keyLabel = formatChord(e.key);
   }
-  return list;
+  return acts;
 }
 
 function choicesOf(entry) {
