@@ -11,6 +11,7 @@ py launch.py
 py waiting.py
 py connect.py
 py keyevent.py
+py sharedpictures.py
 py plugincheck.py
 py comeback.py
 py installed.py

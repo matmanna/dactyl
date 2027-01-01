@@ -297,6 +297,7 @@ start-up time
 - `sh tests/smoke.sh`
   - checks `rexlayout.py` on documents alone (`tests/layout.py`), what `dactyl-block` draws (`tests/draw.py`), and which way `coreconn.py` takes to a core (`tests/connect.py`)
   - checks rex's key names (`tests/keyevent.py`), the plugin reader (`tests/plugincheck.py`) and that setup installs every module (`tests/installed.py`)
+  - checks how pictures in shared memory are read, and which are refused (`tests/sharedpictures.py`)
   - checks how a command is waited for, with and without `pidfd_open` (`tests/waiting.py`)
   - checks `ext.lua` (`tests/ext/run.sh`, which also runs without a dactyl-core)
   - starts its own dactyl-core in a temporary folder, runs `tests/api.lua`, `tests/events.lua`, `tests/more.lua`, `tests/calls.lua`, `tests/askers.py`, `tests/window.lua`, `tests/layers.lua`, `tests/clients.lua`, `tests/cli.py`, `tests/asks.py`, `examples/checks.lua`, `tests/blocks.py`, `tests/rex_blocks.py`, `tests/plugin_state.py`, `tests/sandbox.py` and `tests/plugin_blocks.py`, then stops that server by pid
@@ -311,6 +312,7 @@ start-up time
 - `rexplugin.py`: starts a `command` plugin written for rex and reads the block types it offers
 - `pluginhost.py`: the one process that runs such a plugin and serves its blocks
 - `pluginpane.py`: what runs in the pane of each of those blocks
+- `sharedpictures.py`: puts pictures that a program left in shared memory into its terminal stream
 - `openclaims.py`: opens files in the block types that claim them
 - `ext.lua`: what rex's lua has on top of 5.1
 - `helpers.lua`: `rex.text`, `rex.time`, `rex.lock` and the width of text
