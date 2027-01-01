@@ -20,6 +20,9 @@ from urllib.parse import quote
 
 BACKOFF = (1, 2, 4, 8, 15, 30)
 POLL, SLOW_POLL = 1.5, 15
+# a terminal on its way to another session is in none for a moment
+ON_ITS_WAY, AGAIN = 1.0, 0.03
+GONE = "not_found", "block_not_found", "session_not_found"
 PORT_EVENTS_REVISION = 16  # an older server tells of programs but not of ports
 STATES = ("idle", "working", "done", "blocked", "error")
 KINDS = ("permission", "question", "auth")
@@ -128,7 +131,11 @@ class Lost(Exception):
 
 
 class Closed(Exception):
-    """the terminal is gone from the server"""
+    """the terminal is gone from its session. final: its program ended, so it is in no other one"""
+
+    def __init__(self, final=False):
+        super().__init__()
+        self.final = final
 
 
 class Pane:
@@ -328,7 +335,7 @@ class Pane:
             if body.get("block_id") != self.block:
                 continue
             if what == "block_closed":
-                raise Closed()
+                raise Closed(body.get("reason") == "exit")
             if what == "block_owner_changed":
                 self.owner = body.get("owner")
                 # whoever had the size is gone: this pane's size applies now
@@ -439,14 +446,57 @@ class Pane:
                     pass
         self.data = self.ctl = None
 
-    def moved(self):
+    def exited(self):
+        """whether the program's end is what closed the stream. an older server gives no reason with block_closed"""
+        end = time.monotonic() + 0.05
+        while self.data and not self.data.closed and time.monotonic() < end:
+            if not select.select([self.data], [], [], max(0, end - time.monotonic()))[0]:
+                break
+            for _, raw in self.data.pump():
+                out, notes = self.stream.feed(raw)
+                if out:
+                    self.out(self.filter.feed(out))
+                for n in notes:
+                    if n.get("type") == "child_exited":
+                        self.code = int(n.get("exit_code") or 0)
+                        return True
+        return False
+
+    def moved(self, closed):
         """whether the terminal went to another session, where the pane goes after it"""
+        if closed.final or self.exited():
+            return False
+        end = time.monotonic() + ON_ITS_WAY
+        while True:
+            try:
+                if self.rx.locate(self.ctl, self.want):
+                    self.drop()
+                    return True
+            except (self.rx.Fail, OSError) as e:
+                if self.ctl.ws.closed or isinstance(e, OSError):
+                    raise Lost()
+            if time.monotonic() >= end:
+                return False
+            # what is typed meanwhile waits for the terminal
+            if select.select([self.wake_r], [], [], AGAIN)[0]:
+                got = os.read(self.wake_r, 64)
+                self.sized = self.sized or b"w" in got
+                if b"q" in got:
+                    self.quit = True
+                    return False
+
+    def follow(self):
+        """one connection. True when the terminal is somewhere else by now"""
         try:
-            hit = self.rx.locate(self.ctl, self.want)
-        except (self.rx.Fail, OSError):
-            hit = None
-        self.drop()
-        return bool(hit)
+            self.connect()
+            self.run_connected()
+        except Closed as e:
+            return self.moved(e)
+        except self.rx.Fail as e:
+            if e.code not in GONE or not self.ctl or self.ctl.ws.closed:
+                raise
+            return self.moved(Closed())
+        return False
 
     def banner(self, text):
         """on the last row, over the kept screen. the next full paint removes it"""
@@ -486,7 +536,7 @@ class Pane:
         saved = termios.tcgetattr(self.fd_in) if os.isatty(self.fd_in) else None
         for number, byte in ((signal.SIGWINCH, b"w"), (signal.SIGTERM, b"q"), (signal.SIGHUP, b"q"), (signal.SIGUSR1, b"r")):
             signal.signal(number, lambda *_, b=byte: os.write(self.wake_w, b))
-        failures = 0
+        failures = hops = 0
         try:
             if saved:
                 tty.setraw(self.fd_in)
@@ -496,10 +546,12 @@ class Pane:
             while self.code is None:
                 began = time.monotonic()
                 try:
-                    self.connect()
-                    self.run_connected()
-                except Closed:
-                    if not self.moved():
+                    if self.follow():
+                        # a terminal that is there and still refuses must not be asked without a pause
+                        hops = hops + 1 if time.monotonic() - began < 1 else 0
+                        if hops > 5 and not self.wait(1):
+                            self.code = 0
+                    elif self.code is None:
                         self.code = 0
                 except (Lost, self.rx.Fail, OSError) as e:
                     reason = str(e) if isinstance(e, self.rx.Fail) else "Lost the connection to %s." % self.rx.host_of(self.args.server)

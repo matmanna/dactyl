@@ -32,6 +32,8 @@ BACKOFF = (1, 2, 4, 8, 15, 30)
 SHELLS = ("sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "tcsh")
 L_SERVER, L_SESSION, L_WINDOW, L_BLOCK = "rex.server", "rex.session", "rex.window", "rex.block"
 NEAR = 0.015
+# pauses before the sessions are read again, when a block that was there is missing
+LOOKS = 0.03, 0.06, 0.12
 # what a move puts in a new window until the pane is there, see rexmove.py
 STANDIN = "dactyl-stand-in"
 
@@ -402,6 +404,19 @@ class Link:
                 windows.append({"id": w["window_id"], "label": label, "tree": flatten(tree), "layout": w["layers"][0].get("layout")})
             out[sid] = {"label": self.rx.clean(view.get("label") or ""), "windows": windows}
         return out
+
+    def settled(self):
+        """the sessions, read again while a block with a pane is in none or in two, as it is for a moment on its way"""
+        last = {b for s in (self.known.get("remote") or {}).values() for w in s["windows"] for b in leaves(w["tree"])}
+        for wait in (*LOOKS, None):
+            remote = self.remote()
+            there = [b for s in remote.values() for w in s["windows"] for b in leaves(w["tree"])]
+            away = last - set(there)
+            if away:
+                away &= {t["labels"].get(L_BLOCK) for t in self.mine(self.records()).values() if t.get("state") == "live"}
+            if wait is None or not away and len(there) == len(set(there)):
+                return remote
+            time.sleep(wait)
 
     def rex(self, method, payload):
         """a change asked of the server. a refusal is logged and the server's state wins"""
@@ -841,7 +856,7 @@ class Link:
                             pass
 
     def sync(self):
-        remote = self.remote()
+        remote = self.settled()
         records = self.records()
         doc = self.document()
         panes = {a: t["labels"][L_BLOCK] for a, t in self.mine(records).items() if t.get("state") == "live"}
@@ -850,7 +865,7 @@ class Link:
             sent = self.push_edits(remote, doc, panes)
         sent |= self.push_new(remote, doc, records)
         if sent:
-            remote = self.remote()
+            remote = self.settled()
         made = self.apply(remote)
         if self.entry.get("show") and self.known.get("spaces"):
             first = next(iter(self.known["spaces"].values()))

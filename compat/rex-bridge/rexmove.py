@@ -22,6 +22,9 @@ PATIENCE = {"FIRST_WAIT": 12, "QUIET_WAIT": 8, "ANSWER_WAIT": 10}
 SIDES = {"left": ("horizontal", "before"), "right": ("horizontal", "after"), "above": ("vertical", "before"), "below": ("vertical", "after")}
 NEEDS = {"session": "session.transfer_window", "split": "session.move_block"}
 CHANGED = "the panes have changed since"
+TORN = "its panes changed meanwhile, and the tab is in two parts now"
+PLAIN = {"conflict": "the Rex server is busy with it, or the session is full", "not_found": "it was closed meanwhile",
+         "block_not_found": "it was closed meanwhile", "window_not_found": "it was closed meanwhile", "session_not_found": "that session is closed"}
 
 
 class Refused(Exception):
@@ -32,8 +35,18 @@ class Unsure(Exception):
     """the connection is gone, and with it the answer"""
 
 
+def plain(rx, e):
+    """for a person. the server's own words go to the log"""
+    if not e.code:
+        return rx.clean(e)
+    sys.stderr.write("%s\n" % rx.clean(e))
+    return PLAIN.get(e.code, "the Rex server did not allow it")
+
+
 def abilities(rx, ctl):
-    """which moves this server has a call for"""
+    """which moves this server has a call for, asked once for each connection"""
+    if getattr(ctl, "moves", None) is not None:
+        return ctl.moves
     out = []
     for name, method in NEEDS.items():
         try:
@@ -44,6 +57,7 @@ def abilities(rx, ctl):
             if e.code == "method_not_found":
                 continue
         out.append(name)
+    ctl.moves = out
     return out
 
 
@@ -82,6 +96,13 @@ def without(node, block):
         return None if node["block_id"] == block else node
     before, after = without(node["split"]["before"], block), without(node["split"]["after"], block)
     return {"split": dict(node["split"], before=before, after=after)} if before and after else before or after
+
+
+def only(node, blocks):
+    """a layout without the blocks that are gone, or None"""
+    for block in leaves(node):
+        node = node and (node if block in blocks else without(node, block))
+    return node
 
 
 def beside(sid, block, anchor, direction, side, ratio):
@@ -160,7 +181,8 @@ class Mover:
         end = None
         while True:
             try:
-                answers = self.ctl.together(calls())
+                left = calls()
+                answers = self.ctl.together(left) if left else []
                 wrong = next((a for a in answers if isinstance(a, self.rx.Fail)), None)
                 self.look()
                 if wrong and not done():
@@ -185,8 +207,36 @@ class Mover:
         raise Unsure("the connection was lost, so it is not known whether this was done")
 
     def refused(self, e):
-        return Refused(self.rx.clean(e) if not e.code else {"conflict": "the Rex server is busy with it, or the session is full",
-                       "not_found": "it was closed meanwhile", "session_not_found": "that session is closed"}.get(e.code, self.rx.clean(e)))
+        return Refused(plain(self.rx, e))
+
+    def ours(self, wid, blocks):
+        """the blocks among these that are in this window"""
+        w = self.window(wid)[2]
+        here = {b["block_id"] for layer in w.get("layers") or [] for b in layer.get("blocks") or []} if w else set()
+        return [b for b in blocks if b in here]
+
+    def alone(self, block):
+        w = self.holder(block)[1]
+        return bool(w) and leaves(self.tiled(w) or {"block_id": ""}) == [block]
+
+    def alive(self, home, blocks):
+        return [b for b in blocks if self.holder(b)[0] == home]
+
+    def gather(self, home, layout, wid):
+        """what could not move as a whole stands in one window again. False when that failed too"""
+        for _ in range(3):
+            live = self.alive(home, leaves(layout))
+            stayed = self.ours(wid, live)
+            if not stayed or len(stayed) == len(live):
+                return True
+            tree = only(layout, live)
+            first = leaves(tree)[0]
+            try:
+                self.ctl.together([*([] if first in stayed else [beside(home, first, stayed[0], "horizontal", "before", 0.5)]), *built(home, tree)])
+                self.look()
+            except (self.rx.Fail, OSError):
+                return False
+        return False
 
     # the moves. each returns what undo() needs
 
@@ -204,7 +254,10 @@ class Mover:
 
     def carry(self, wid, to, before):
         def calls():
-            return [("session.transfer_window", {"session_id": self.window(wid)[0], "window_id": wid, "to_session_id": to, **self.at(to, before)})]
+            now = self.window(wid)[0]
+            if not now:
+                raise Refused("that tab is closed")
+            return [] if now == to else [("session.transfer_window", {"session_id": now, "window_id": wid, "to_session_id": to, **self.at(to, before)})]
         try:
             self.make(calls, lambda: self.window(wid)[0] == to)
         except self.rx.Fail as e:
@@ -228,55 +281,100 @@ class Mover:
         undo = {"kind": "join", "was": wid, "session": home, "window": target, "moved": blocks, "label": w.get("label") or "", "before": self.next_to(wid)}
 
         def calls():
-            return [beside(home, blocks[0], anchor, direction, side, ratio if side == "before" else 1 - ratio), *built(home, moved)]
+            live = self.alive(home, blocks)
+            if not live:
+                raise Refused("that tab is closed")
+            if self.holder(anchor)[0] != home or self.holder(anchor)[1]["window_id"] != target:
+                raise Refused("that pane is closed")
+            layout = only(moved, live)
+            return [beside(home, leaves(layout)[0], anchor, direction, side, ratio if side == "before" else 1 - ratio), *built(home, layout)]
 
         def done():
-            left = [b for b in blocks if self.holder(b)[1]]
-            return bool(left) and all(self.holder(b)[1]["window_id"] == target for b in left)
+            live = self.alive(home, blocks)
+            return bool(live) and len(self.ours(target, live)) == len(live)
 
-        try:
-            self.make(calls, done)
-        except self.rx.Fail as e:
-            raise self.refused(e)
-        now = self.window(target)[2]
-        undo["after"] = shape(self.tiled(now))
-        return {"window": target, "session": home, "undo": undo}
+        for turn in range(3):
+            try:
+                self.make(calls, done)
+                break
+            except (self.rx.Fail, Refused) as e:
+                self.look()
+                # a pane that closed meanwhile is left out of the next try
+                if turn < 2 and isinstance(e, self.rx.Fail) and e.code == "not_found":
+                    continue
+                if not self.gather(home, moved, wid):
+                    raise Refused(TORN)
+                raise e if isinstance(e, Refused) else self.refused(e)
+        blocks = [b for b in blocks if self.holder(b)[1]]
+        if not blocks:
+            raise Refused("that tab is closed")
+        # someone else can have moved or closed it since
+        sid, now, _ = self.holder(blocks[0])
+        undo.update(moved=blocks, after=shape(self.tiled(now)) if now["window_id"] == target and self.tiled(now) else None)
+        return {"window": now["window_id"], "session": sid, "undo": undo}
 
-    def own_window(self, home, blocks, layout, label, then):
+    def own_window(self, home, layout, label, then):
         """a window for blocks that share one now. then(window) gives the calls that put it in its place"""
+        blocks = leaves(layout)
         was = self.holder(blocks[0])[1]["window_id"]
         lasts = [max(1, min(5, math.ceil(self.took * 3)))]
         mark = STANDIN + "-" + os.urandom(4).hex()
 
+        def held(w):
+            return [b for layer in w.get("layers") or [] for b in layer.get("blocks") or []]
+
         def found():
-            w = self.holder(blocks[0])[1]
-            return w["window_id"] if w and w["window_id"] != was else None
+            """the new one holds nothing but these blocks and the stand-in"""
+            for view in self.views.values():
+                for w in view.get("windows") or []:
+                    ids = [b["block_id"] for b in held(w) if b.get("label") != mark]
+                    if w["window_id"] != was and ids and set(ids) <= set(blocks):
+                        return w["window_id"]
+            return None
+
+        def standin():
+            return next(((b["block_id"], w["window_id"]) for w, _, b in self.rx.blocks_of(self.session(home)) if b.get("label") == mark), (None, None))
 
         def calls():
-            if found():
-                return [*built(home, layout), *then(found())]
+            live = [b for b in blocks if self.holder(b)[1]]
+            new = found()
+            extra, window = standin()
+            away = [("block.close", {"session_id": home, "block_id": extra})] if extra else []
+            if new and self.window(new)[0] != home:
+                return then(new)
+            live = self.alive(home, live)
+            if not live:
+                raise Refused("that pane is closed")
+            tree = only(layout, live)
+            first = leaves(tree)[0]
+            if new:
+                near = self.ours(new, live)
+                return [*([] if first in near else [beside(home, first, near[0], "horizontal", "before", 0.5)]), *away, *built(home, tree), *then(new)]
             # the answer to an earlier try can have been lost
-            extra, window = next(((b["block_id"], w["window_id"]) for w, _, b in self.rx.blocks_of(self.session(home)) if b.get("label") == mark), (None, None))
             if not extra:
                 block = {"flavor": self.rx.SHELL_FLAVOR, "label": mark, "options": {"shell": "none", "command": ["sleep", str(lasts[0])]}}
                 lasts[0] = 5
                 made = self.ctl.call("session.new_window", {"session_id": home, "layout": {"block": block}, "focus": False,
                                                             **({"window_label": label[:128]} if label else {})})
                 extra, window = made["block_ids"][0], made["window_id"]
-            return [beside(home, blocks[0], extra, "horizontal", "after", 0.5), ("block.close", {"session_id": home, "block_id": extra}),
-                    *built(home, layout), *then(window)]
+            return [beside(home, first, extra, "horizontal", "after", 0.5), ("block.close", {"session_id": home, "block_id": extra}),
+                    *built(home, tree), *then(window)]
 
         def done():
-            return bool(found()) and then(found()) == []
+            new, live = found(), [b for b in blocks if self.holder(b)[1]]
+            return bool(new) and len(self.ours(new, live)) == len(live) and then(new) == []
 
         for turn in range(3):
             try:
                 self.make(calls, done)
-                return found()
+                new = found()
+                if new:
+                    return new
+                raise Refused(CHANGED)
             except self.rx.Fail as e:
                 self.look()
-                # a slow line can outlast the stand-in
-                if turn < 2 and not found() and e.code == "not_found" and self.holder(blocks[0])[1]:
+                # a slow line can outlast the stand-in, and a block can close meanwhile
+                if turn < 2 and e.code == "not_found" and any(self.holder(b)[1] for b in blocks):
                     continue
                 raise
 
@@ -306,10 +404,14 @@ class Mover:
             return [("session.move_window", {"session_id": home, "window_id": wid, **place})]
 
         try:
-            made = self.own_window(home, [block], {"block_id": block}, label, then)
-        except self.rx.Fail as e:
+            made = self.own_window(home, {"block_id": block}, label, then)
+        except (self.rx.Fail, Refused) as e:
+            self.look()
+            sid, mine, _ = self.holder(block)
+            if sid == to and mine["window_id"] != w["window_id"] and self.alone(block):
+                return {"window": mine["window_id"], "session": to, "undo": undo}
             self.back(undo)
-            raise self.refused(e)
+            raise e if isinstance(e, Refused) else self.refused(e)
         return {"window": made, "session": to, "undo": undo}
 
     def back(self, undo):
@@ -318,7 +420,8 @@ class Mover:
             try:
                 self.undo(undo)
             except (Refused, self.rx.Fail):
-                pass
+                if self.alone(undo["block"]):
+                    raise Refused("it stays in a tab of its own, as its old tab has changed")
 
     def undo(self, was):
         return {"transfer": self.undo_transfer, "join": self.undo_join, "part": self.undo_part}[was["kind"]](was)
@@ -345,33 +448,49 @@ class Mover:
             return [] if at else [("session.move_window", {"session_id": sid, "window_id": wid, **place})]
 
         try:
-            return {was["was"]: self.own_window(sid, leaves(layout), layout, was["label"], then)}
-        except self.rx.Fail as e:
-            raise self.refused(e)
+            return {was["was"]: self.own_window(sid, layout, was["label"], then)}
+        except (self.rx.Fail, Refused) as e:
+            self.look()
+            if not self.gather(sid, layout, was["window"]):
+                raise Refused(TORN)
+            raise e if isinstance(e, Refused) else self.refused(e)
 
     def undo_part(self, was):
         block, home = was["block"], was["session"]
         sid, mine, _ = self.holder(block)
         there, _, w = self.window(was["window"])
         tree = w and self.tiled(w)
-        if not mine or len([1 for x in mine["layers"] for _ in x.get("blocks") or []]) != 1 or there != home or not tree \
-                or shape(tree) != shape(without(was["layout"], block)):
+        if not mine or [b for layer in mine["layers"] for b in layer.get("blocks") or [] if b["block_id"] != block and not (b.get("label") or "").startswith(STANDIN)] \
+                or there != home or not tree or shape(tree) != shape(without(was["layout"], block)):
             raise Refused(CHANGED)
-        split = over(was["layout"], block)
-        first = split["before"].get("block_id") == block
-        near = part_of(tree, set(leaves(split["after" if first else "before"])))
-        wid = mine["window_id"]
+        wid, before = mine["window_id"], self.next_to(mine["window_id"])
 
         def calls():
-            away = self.holder(block)[0] != home
-            return [*([("session.transfer_window", {"session_id": sid, "window_id": wid, "to_session_id": home})] if away else []),
+            """beside what is left of its neighbors"""
+            tree = self.tiled(self.window(was["window"])[2] or {})
+            now = self.holder(block)[0]
+            if not now:
+                raise Refused("that pane is closed")
+            layout = tree and only(was["layout"], [*leaves(tree), block])
+            split = layout and over(layout, block)
+            first = split and split["before"].get("block_id") == block
+            near = split and part_of(tree, set(leaves(split["after" if first else "before"])))
+            if not near:
+                raise Refused(CHANGED)
+            return [*([("session.transfer_window", {"session_id": now, "window_id": wid, "to_session_id": home})] if now != home else []),
                     beside(home, block, leaves(near)[0], split.get("direction") or "horizontal", "before" if first else "after", split.get("ratio") or 0.5),
                     *built(home, near)]
 
-        try:
-            self.make(calls, lambda: (self.holder(block)[1] or {}).get("window_id") == was["window"])
-        except self.rx.Fail as e:
-            raise self.refused(e)
+        for turn in range(3):
+            try:
+                return self.make(calls, lambda: (self.holder(block)[1] or {}).get("window_id") == was["window"]) and None
+            except (self.rx.Fail, Refused) as e:
+                self.look()
+                if turn < 2 and isinstance(e, self.rx.Fail) and e.code == "not_found":
+                    continue
+                if sid != home and self.window(wid)[0] == home:
+                    self.carry(wid, sid, before)
+                raise e if isinstance(e, Refused) else self.refused(e)
 
 
 # ---- the window's side: its own ids, which the bridge of the server remembers
@@ -434,6 +553,8 @@ def main(rx, args):
         return 0
     except Refused as e:
         raise rx.Fail(str(e))
+    except rx.Fail as e:
+        raise rx.Fail(plain(rx, e))
     except OSError:
         raise rx.Fail("the connection was lost before anything changed")
     except Unsure as e:
@@ -450,7 +571,8 @@ def carry_out(job, mover, names, link, core):
         for address, was in (job["undo"].get("notes") or {}).items():
             note(core, address, was)
         # a tab that comes back out of a split is a new window there, and older undos name the old one
-        return {"renamed": renamed or {}}
+        renamed = renamed or {}
+        return {"renamed": renamed, "tabs": {link.tab_id(a): link.tab_id(b) for a, b in renamed.items()}}
     if do == "move":
         got = mover.transfer(names.window(job["tab"]), names.session(job["to"]))
     elif do == "join":

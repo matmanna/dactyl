@@ -154,5 +154,40 @@ app.notes = [];
 moves.run(`undo_move:${n}`, cx);
 moves.run(`undo_move:${n}`, cx);
 await moves.line;
-eq("it can be tried again, and is made once", [said(), moves.undos], [[["Not undone", "That move is too long ago"]], []]);
+moves.run(`undo_move:${n}`, cx);
+await moves.line;
+eq("it can be tried again, is made once, and a second press does nothing", [said(), moves.undos, app.calls.length], [[], [], 3]);
+
+moves = start(() => ({ code: -1, stdout: "", stderr: "" }));
+await moves.add({ tab: "q2", into: "rx01234567-1" }, cx);
+eq("a command that its time limit ended says nothing of the move", said(), [["Not known if q2 moved", "The connection to mini was lost"]]);
+
+let asks = 0;
+moves = start(() => {
+  asks += 1;
+  if (asks === 2) throw new Error("timed out");
+  if (asks === 1) put("q2", "rx01234567-1");
+  return ok({ window_id: "window:q2", undo: {} });
+});
+await moves.add({ tab: "q2", into: "rx01234567-1" }, cx);
+await moves.add({ undo: "last" }, cx);
+app.notes = [];
+await moves.add({ undo: "last" }, cx);
+eq("an undo that broke off can be asked for again", [asks, said(), moves.undos], [3, [], []]);
+
+// the tab in view goes to another session and into a split there, and both are taken back
+moves = start(({ text }) => {
+  if (text.do === "move") put("r", "rx01234567-2");
+  if (text.do === "join") { app.panes.find((p) => p.terminal === "t5").tab = "q"; put("r", "nowhere"); }
+  if (text.undo?.kind === "join") { app.panes.find((p) => p.terminal === "t5").tab = "r-new"; put("r-new", "rx01234567-2"); return ok({ renamed: { "window:one": "window:two" }, tabs: { r: "r-new" } }); }
+  if (text.undo?.kind === "move") { app.spaces.push({ id: "rx01234567-1", name: "beta", tabs: [] }); put("r-new", "rx01234567-1"); return ok({}); }
+  return ok({ window_id: text.do === "join" ? "window:q" : "window:r", undo: { kind: text.do, window: "window:one" } });
+});
+app.spaces.forEach((s) => { s.active = s.id === "rx01234567-1"; s.tabs[0].active = true; });
+await moves.add({ tab: "r", into: "rx01234567-2" }, cx);
+await moves.add({ tab: "r", way: "left", beside: "t6", shown: "q" }, cx);
+await moves.add({ undo: "last" }, cx);
+app.ran = [];
+await moves.add({ undo: "last" }, cx);
+eq("the view goes back with the tab, by the name it has now", app.ran, [["space.select", { id: "rx01234567-1" }], ["tab.select", { id: "r-new" }]]);
 finish();

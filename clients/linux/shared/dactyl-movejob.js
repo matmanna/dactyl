@@ -17,7 +17,12 @@ const COMMAND = {
 };
 
 // job.do is move, join, part or undo. beside and terminal are addresses, the rest the window's ids
-export function ask(on, job) {
+export async function ask(on, job) {
+  const r = await asked(on, job);
+  return { ...r, ended: Boolean(on) && r.code < 0 };
+}
+
+function asked(on, job) {
   const rex = serverOfRex(on);
   if (rex) {
     const block = (address) => terminals().find((t) => t.address === address)?.labels?.["rex.block"];
@@ -34,5 +39,5 @@ export function tabIn(on, { window_id }) {
   return on && !serverOfRex(on) ? `${on}/${id}` : id;
 }
 
-// whether the connection went before it was told what became of the move
-export const unknown = (r) => r.code === 4 && /not known/.test(r.stderr);
+// whether the connection or the time limit ended it before it was told what became of the move
+export const unknown = (r) => r.ended || (r.code === 4 && /not known/.test(r.stderr));

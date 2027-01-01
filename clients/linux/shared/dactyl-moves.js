@@ -32,6 +32,7 @@ export class Moves {
     // the moves that can be taken back, and those still to come, in the order they were asked for
     this.undos = [];
     this.due = [];
+    this.undone = [];
     this.count = 0;
     // one for each server: a slow one holds up no other
     this.lines = {};
@@ -71,6 +72,7 @@ export class Moves {
 
   add(job, cx) {
     // an undo waits for the move it takes back, which can still be on its way
+    if (this.undone.includes(job.undo) || this.undos.some((u) => u.taken && u.n === job.undo)) return Promise.resolve();
     const it = job.undo ? this.take(job.undo) : { on: serverOn(homeOf(job.tab ?? panes().find((p) => p.pane === job.pane)?.tab)) };
     if (!it) return Promise.resolve(say("Not undone", "That move is too long ago", "warning"));
     if (!job.undo) this.due.push(it);
@@ -205,8 +207,12 @@ export class Moves {
     // it was not made after all, and that has been told
     if (!it.n) return;
     if (!this.undos.includes(it)) return say("Not undone", "That move is too long ago", "warning");
-    const r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await ask(it.on, { do: "undo", undo: it.undo });
-    it.taken = false;
+    let r;
+    try {
+      r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await ask(it.on, { do: "undo", undo: it.undo });
+    } finally {
+      it.taken = false;
+    }
     if (unknown(r)) return this.took(r, "Not known if the move was undone", it.on);
     const gone = r.code !== 0 && /session is closed/.test(r.stderr);
     const changed = gone || (r.code !== 0 && /changed since/.test(r.stderr));
@@ -216,8 +222,12 @@ export class Moves {
     this.undos = this.undos.filter((u) => u !== it);
     setShared("dactyl.move.undone", it.n);
     if (r.code !== 0) return;
-    const { closed_sessions: [left] = [], renamed = {} } = JSON.parse(r.stdout || "{}");
-    for (const u of this.undos) for (const [was, now] of Object.entries(renamed)) if (u.undo) u.undo = JSON.parse(JSON.stringify(u.undo).replaceAll(was, now));
+    this.undone = [...this.undone, it.n].slice(-9);
+    const { closed_sessions: [left] = [], renamed = {}, tabs = {} } = JSON.parse(r.stdout || "{}");
+    for (const u of this.undos) {
+      for (const [was, now] of Object.entries(renamed)) if (u.undo) u.undo = JSON.parse(JSON.stringify(u.undo).replaceAll(was, now));
+      u.show = tabs[u.show] ?? u.show;
+    }
     if (left !== undefined) say("Move undone", closing(left));
     if (!it.show) return;
     await this.until(cx, it.on, () => homeOf(it.show) && homeOf(it.show).id !== it.into);

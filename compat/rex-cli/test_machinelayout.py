@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """a machine's layout changed over a connection that drops, stalls or is shared with another writer"""
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import signal
@@ -138,5 +140,27 @@ with tempfile.TemporaryDirectory() as run:
     machinelayout.TURN, began = 30, time.monotonic()
     got = change(Core(rival=10))
     check("one that is killed gives it back", got == 11 and time.monotonic() - began < 2, got)
+
+loader = importlib.machinery.SourceFileLoader("rexcli", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rex"))
+rexcli = importlib.util.module_from_spec(importlib.util.spec_from_loader("rexcli", loader))
+loader.exec_module(rexcli)
+
+
+def labelled(answers):
+    asked = []
+
+    def call(method, params, **how):
+        asked.append(params["terminal"])
+        code = answers.get(params["terminal"])
+        if code:
+            raise rexcli.Fail(code, "no")
+    ctx = type("Ctx", (), {"core": type("Core", (), {"call": staticmethod(call)}), "there": "box", "mute": False})()
+    for some in (["t1", "t2"], ["t3", "t4"]):
+        rexcli.settle_labels(ctx, {addr: {} for addr in some})
+    return asked
+
+
+check("after one label without an answer no other is waited for", labelled({"t1": rexcli.UNREACHABLE}) == ["t1"], labelled({"t1": rexcli.UNREACHABLE}))
+check("a terminal that is gone does not stop the labels", labelled({"t1": rexcli.NOT_FOUND}) == ["t1", "t2", "t3", "t4"])
 print(f"passed: {passed}, failed: {failed}")
 sys.exit(1 if failed else 0)

@@ -367,7 +367,7 @@ class Ctx:
         self.server = opts.get("server") or os.environ.get("REX_SERVER") or ""
         self.machine = None
         # the machine whose own layout this command works on, see machinelayout.py
-        self.there = None
+        self.there, self.mute = None, False
         self.socket = None
         if self.server:
             s = self.server
@@ -1254,11 +1254,14 @@ def relocate(ctx, sessions, move, moved):
         for space, tab in tabs:
             where = {SPACE: space["id"], L_SESSION: space.get("name") or ""}
             settle_labels(ctx, {addr: {TAB: tab["id"], **where} for addr in rexlayout.leaves(tab["root"])})
+            if ctx.mute:
+                break
             settle_labels(ctx, {addr: {rexlayout.L_DETACHED: space["id"]} for addr in layers_on(ctx, tab["id"])})
     except Fail:
         # a machine that is lost by now has moved it all the same
         if not ctx.there:
             raise
+        ctx.mute = True
     return result
 
 
@@ -2176,13 +2179,19 @@ def cmd_move(ctx, opts, pos, command):
     set_labels(ctx, [block], TAB, anchor["window"]["raw"])
 
 
+LABEL_WAIT = 5
+
+
 def settle_labels(ctx, labels):
     """after the layout is written, which decides. a label only stands in for a terminal the layout does not list"""
     for addr, values in labels.items():
+        if ctx.mute:
+            return
         try:
-            ctx.core.call("terminal.label", {"terminal": addr, "labels": values})
-        except Fail:
-            pass
+            ctx.core.call("terminal.label", {"terminal": addr, "labels": values}, limit=LABEL_WAIT)
+        except Fail as e:
+            # the move is done, and each further one would be waited for too
+            ctx.mute = e.code == UNREACHABLE or getattr(e, "kind", "") == "unavailable"
 
 
 def was_labels(blocks):

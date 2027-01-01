@@ -318,9 +318,10 @@ moves.run(`undo_move:${n1}`, cx);
 await moves.line;
 eq("its notice hears of it", app.shared["dactyl.move.undone"], n1);
 eq("undo hands the layout its old tabs", [last().slice(-3), JSON.parse(app.files["/run/x/text"]).of, app.notes.length], [["window", "restore", "--json"], "b", 1]);
+const notes = app.notes.length;
 moves.run(`undo_move:${n1}`, cx);
 await moves.line;
-eq("only once", app.notes.at(-1).body, "That move is too long ago");
+eq("only once, and pressed again it says nothing", app.notes.length, notes);
 
 reset();
 moves = new Moves(nav);

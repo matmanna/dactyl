@@ -88,6 +88,8 @@ a plugin can add a machine (`rex hosts add NAME ssh://HOST`, `hosts.put`) and op
 - a window to another session is `session.transfer_window`, a window into a split one `session.move_block` for each of its blocks
 - Rex has no call that gives a block its own window. a new window opens with a stand-in, the block goes beside it, the stand-in closes
   - the stand-in is a `sleep` of 1 to 5 seconds, so it ends by itself if the connection drops. Dactyl never lists it. an open Rex window shows the new tab, under its final name, for the round trip before the block is in it
+- a block is in no session for a moment while its window changes sessions. a pane asks for it again for up to a second, and the layout for about 0.2 seconds, before either takes it as closed. a program that ended closes its pane at once
+- a pane that closes while its tab moves is left out, and the rest moves as a whole
 - what a server has no call for is refused before anything changes. `moves` in the status file names what it can do
 
 ## what does not map
