@@ -20,7 +20,7 @@ MOD = "dactyl-block-file"
 MAX_BYTES = 1 << 20
 MAX_PARTS, MAX_DEPTH, MAX_ITEMS, MAX_PROBLEMS = 200, 4, 2000, 50
 # the window ends a draw that takes 50 ms. a list or numbers with more rows than LONG scrolls in a box that shows IN_VIEW of them
-LONG, IN_VIEW, MAX_DRAWN = 60, 15, 300
+LONG, IN_VIEW, MAX_DRAWN = 60, 15, 200
 # a picture takes 4 bytes a pixel, for each frame, in the window while it is drawn
 MAX_PIXELS, GRID_PIXELS, MAX_PICTURE, MAX_SHAPES = 50_000_000, 9_000_000, 64 << 20, 20_000
 LINK, LINK_DAYS = re.compile(r"[0-9a-f]{32}\.\w+"), 30
