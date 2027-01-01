@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { exec, props, theme, settings, panes, spaces, focused, run, notify, home, appHome, readTextFile, writeTextFile, nextCommand, checking } from "herdr";
 import { dialogButton } from "./dactyl-button.js";
@@ -22,9 +22,16 @@ const SAID = 5000;
 const SAID_LONG = 30000;
 // a picture that is missing or cut off may still be written
 const WRITING = 12;
-// a window that ends within this time of a new drawing may have ended because of it
-const PROVEN = 20000;
 const GUARD = 300;
+// how many pictures are drawn at a time: of those that take long, where a big one counts as two, and of the others
+const AT_ONCE = [2, 40];
+// one that could not be drawn never says so
+const LATE = 60000;
+// the note is taken away this long after the last picture came
+const SETTLED = 2000;
+// a window that draws says so this often. one that has not for GONE has ended
+const BEAT = 1500;
+const GONE = 6000;
 const REDRAWS = 20;
 // how long a pane that opened without the keyboard leaves it alone
 const QUIET = 3000;
@@ -39,7 +46,7 @@ export default class DactylBlockFile extends View {
   init(_props, cx) {
     Object.assign(this, {
       file: props()?.file, quiet: Boolean(props()?.quiet), since: Date.now(), block: null, problems: null, text: undefined,
-      answers: null, written: null, again: Infinity, looks: 0, saves: true, held: null, begun: 0, drawing: false, redraws: 0, kept: model.keptFrom(null), ops: [], keys: new model.Keys(), handing: null, measured: { lines: new Map() },
+      answers: null, written: null, again: Infinity, looks: 0, saves: true, held: null, noted: 0, there: new Set(), asked: new Map(), coming: new Map(), drawing: false, redraws: 0, kept: model.keptFrom(null), ops: [], keys: new model.Keys(), handing: null, measured: { lines: new Map() },
       fields: new Map(), field: null, scrolls: new Map(), columns: new Map(), cursors: {}, filters: {}, stops: [], at: null, typing: null, size: null, said: null,
     });
     if (checking() || typeof this.file !== "string") return;
@@ -56,14 +63,72 @@ export default class DactylBlockFile extends View {
   }
 
   close() {
+    this.closed = true;
     this.save();
-    this.drew();
+    this.note(false);
   }
 
-  drew() {
-    if (!this.begun) return;
-    this.begun = 0;
-    writeTextFile(this.note, "", RUN).catch(() => {});
+  // a picture can take the window down while it is drawn, and the pane comes back at the next start. so a note says that
+  // it is being drawn until it is there
+  note(on) {
+    if (on ? Date.now() - this.noted < BEAT : !this.noted) return this.noting;
+    this.noted = on ? Date.now() : 0;
+    const file = this.noteFile;
+    const text = on ? `${RUN} ${Date.now()}` : "";
+    this.noting = (this.noting ?? Promise.resolve()).then(async () => {
+      const now = await readTextFile(file);
+      if (on || now?.startsWith(RUN)) await writeTextFile(file, text, now);
+    }).catch(() => {});
+    return this.noting;
+  }
+
+  // false when another window that is gone left its note. one that is still drawing is waited for
+  async mayDraw(cx, title) {
+    for (;;) {
+      const [run, at] = (await readTextFile(this.noteFile).catch(() => null))?.split(" ") ?? [];
+      if (!run || run === RUN) return true;
+      if (!(Date.now() - Number(at) < GONE)) return false;
+      this.held = { title, waits: true };
+      cx.notify();
+      await cx.sleep(GUARD);
+    }
+  }
+
+  // the window says nothing when a picture is there, but an image without a size of its own takes the picture's size then.
+  // true when others are drawn now
+  turns() {
+    const now = Date.now();
+    for (const [src, since] of this.coming) if (now - since > LATE) this.came(src);
+    const before = this.coming.size;
+    const room = [...AT_ONCE];
+    for (const src of this.coming.keys()) {
+      const slow = this.asked.get(src);
+      room[slow ? 0 : 1] -= slow || 1;
+    }
+    for (const [src, slow] of this.asked) {
+      if (this.there.has(src) || this.coming.has(src) || room[slow ? 0 : 1] < (slow || 1)) continue;
+      room[slow ? 0 : 1] -= slow || 1;
+      this.coming.set(src, now);
+    }
+    if (this.coming.size) this.note(true);
+    else if (now - Math.max(this.noted, this.last ?? 0) > SETTLED) this.note(false);
+    return this.coming.size > before;
+  }
+
+  came(src) {
+    this.coming.delete(src);
+    this.there.add(src);
+    this.last = Date.now();
+  }
+
+  arrivals() {
+    return div().absolute().top(0).left(0).size(1).overflow_hidden().children([...this.coming.keys()].map((src) => div().id(src).absolute().flex_none()
+      .on_size_change((size, cx) => {
+        if (!size.width || !size.height || !this.coming.has(src)) return;
+        this.came(src);
+        this.turns();
+        cx.notify();
+      }).child(image(`${PICTURES}/${src}`))));
   }
 
   // the header shows the title as the pane's name, unless the person gave it another one
@@ -105,6 +170,8 @@ export default class DactylBlockFile extends View {
     let had = false;
     for (;;) {
       await cx.sleep(GUARD);
+      if (this.closed) return;
+      if (this.block && this.turns()) cx.notify();
       // the window ends a draw that takes too long, and leaves the pane empty. a busy computer has time later
       if (this.drawing && this.redraws < REDRAWS) {
         this.redraws++;
@@ -135,6 +202,7 @@ export default class DactylBlockFile extends View {
   }
 
   async look(cx) {
+    if (this.closed) return;
     try {
       await this.read(cx);
     } catch (e) {
@@ -186,8 +254,10 @@ export default class DactylBlockFile extends View {
     const first = !this.block;
     const gone = first ? 0 : model.cleared(this.block, said.block, this.kept);
     if (gone) this.tell(gone === 1 ? "1 answer cleared, its words changed" : `${gone} answers cleared, their words changed`, cx, SAID_LONG);
+    if (this.held) this.note(true);
     this.held = null;
     this.block = said.block;
+    this.asked = new Map();
     this.measured = { lines: new Map() };
     const focused = this.own(said.panes ?? []);
     this.fit(cx);
@@ -195,21 +265,19 @@ export default class DactylBlockFile extends View {
     if (first && focused && !this.quiet) cx.timer.after(30, () => { if (!this.typing) this.back(); });
   }
 
-  // a picture can take the window down while it is drawn, and the pane comes back at the next start. so a note of it is
-  // written first and taken away when all went well. false when the note of another window is still there
   async begin(block, first, cx) {
-    this.note = this.answers.replace(/\.json$/, ".drawing");
-    const before = await readTextFile(this.note).catch(() => null);
-    if (first && before && before !== RUN) {
+    this.noteFile = this.answers.replace(/\.json$/, ".drawing");
+    if (first && !(await this.mayDraw(cx, block.title))) {
       this.held = { title: block.title };
       this.again = Infinity;
       return false;
     }
-    if (this.held && !this.agreed) return false;
+    if (!first && this.held && !this.agreed) {
+      this.held = { title: block.title };
+      return false;
+    }
     this.agreed = false;
-    const turn = this.begun = Date.now();
-    if (before !== RUN) await writeTextFile(this.note, RUN, before).catch(() => {});
-    cx.timer.after(PROVEN, () => { if (turn === this.begun) this.drew(); });
+    await this.note(true);
     return true;
   }
 
@@ -271,7 +339,11 @@ export default class DactylBlockFile extends View {
     state.on("blur", (_e, cx) => { if (this.typing === id) this.typing = null; cx.timer.after(0, (cx) => { if (this.block) this.fit(cx); }); cx.notify(); });
     state.on("change", (_e, cx) => {
       const p = part();
-      const text = state.value();
+      const text = state.value().slice(0, model.FIELD);
+      if (own && text !== state.value()) {
+        state.set_value(text);
+        this.tell("No more text fits here", cx);
+      }
       if (own && p?.part === "field" && text !== model.fieldText(p, this.kept)) this.change((kept) => model.setText(p, kept, text), cx, SAVE);
     });
     state.on("submit", (_e, cx) => {
@@ -322,7 +394,11 @@ export default class DactylBlockFile extends View {
   }
 
   // what parts.js asks of the view
-  art(picture) { return `${PICTURES}/${picture.src}`; }
+  // null for a picture that takes long and is not there yet
+  art(picture) {
+    this.asked.set(picture.src, picture.slow ?? 0);
+    return !picture.slow || this.there.has(picture.src) ? `${PICTURES}/${picture.src}` : null;
+  }
 
   ring(p) { return this.at !== null && this.at === (p.id ?? this.nth(p)) && !this.typing && this.keyed && this.handle.is_focused(); }
 
@@ -552,6 +628,7 @@ export default class DactylBlockFile extends View {
     const t = theme();
     if (typeof this.file !== "string") return this.wrong(t, "No block file was named");
     if (this.held && !this.block) {
+      if (this.held.waits) return this.wrong(t, this.held.title);
       return this.wrong(t, this.held.title, ["The window closed the last time this was drawn."])
         .child(h_flex().pt(6).child(dialogButton(t, "bf-draw", "Draw it", { strong: true }).on_click((_e, cx) => this.agree(cx))));
     }
@@ -566,13 +643,13 @@ export default class DactylBlockFile extends View {
       body = [this.wrong(t, "This block could not be drawn", [String(e?.message ?? e)])];
     }
     const hints = this.high >= 300 || this.said ? this.hints(t) : null;
-    return onTab(v_flex().id("block-file"), (by, cx) => this.step(by, cx)).size_full().bg(t.background).track_focus(this.handle)
+    return onTab(v_flex().id("block-file"), (by, cx) => this.step(by, cx)).size_full().relative().bg(t.background).track_focus(this.handle)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .on_mouse_down("left", (_e, cx) => this.take(null, cx))
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e) => this.keys.up(e.key, Date.now()))
       .when(Boolean(this.problems), (e) => e.child(v_flex().flex_none().px(PAD).py(7).gap(2).text_size(12).border_b(1).border_color(t.border).text_color(t.failed)
         .child(div().font_medium().child("The file has a mistake. This is what it said before.")).child(div().truncate().text_color(t.muted).child(this.problems?.[0] ?? ""))))
-      .children(body).when(Boolean(hints), (e) => e.child(hints));
+      .children(body).when(Boolean(hints), (e) => e.child(hints)).when(this.coming.size > 0, (e) => e.child(this.arrivals()));
   }
 }

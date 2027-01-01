@@ -493,5 +493,105 @@
     ]
    }
   }
+ },
+ {
+  "name": "items that got another id",
+  "block": {
+   "title": "T",
+   "parts": [
+    {
+     "part": "list",
+     "id": "l",
+     "ticks": true,
+     "items": [
+      {
+       "id": "x",
+       "text": "One"
+      },
+      {
+       "id": "y",
+       "text": "Two",
+       "ticked": true
+      },
+      {
+       "id": "v",
+       "text": "Twice"
+      },
+      {
+       "id": "w",
+       "text": "Twice"
+      },
+      {
+       "id": "2",
+       "text": "Three"
+      }
+     ]
+    },
+    {
+     "part": "grid",
+     "id": "g",
+     "states": [
+      {
+       "id": "yes"
+      }
+     ],
+     "items": [
+      {
+       "id": "n",
+       "name": "N",
+       "file": "n.png",
+       "picture": {
+        "src": "1.png"
+       }
+      },
+      {
+       "id": "m",
+       "name": "M",
+       "file": "m.png",
+       "picture": {
+        "src": "3.png"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "kept": {
+   "ticks": {
+    "l": {
+     "\nOne": true,
+     "old\nTwo": false,
+     "\nTwice": true,
+     "1\nThree": false,
+     "3\nThree": true
+    }
+   },
+   "marks": {
+    "g": {
+     "\nN\n1.png": {
+      "as": "yes",
+      "label": "yes"
+     },
+     "old\nM\n2.png": {
+      "as": "yes",
+      "label": "yes"
+     }
+    }
+   }
+  },
+  "answers": {
+   "l": {
+    "ticked": [
+     "x",
+     "2"
+    ],
+    "added": []
+   },
+   "g": {
+    "yes": [
+     "n"
+    ]
+   }
+  }
  }
 ]

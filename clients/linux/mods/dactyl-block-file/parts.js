@@ -29,7 +29,7 @@ function text(t, p, on) {
 
 const fitted = (src, size, width, height) => {
   const [w, h] = model.contain(size, width, height);
-  return image(src).w(w).h(h).flex_none();
+  return (src ? image(src) : div()).w(w).h(h).flex_none();
 };
 const noPicture = (t, why) => div().size_full().flex().items_center().justify_center().px(6).text_size(12).text_center().text_color(t.muted).child(why);
 

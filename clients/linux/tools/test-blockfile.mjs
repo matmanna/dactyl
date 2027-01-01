@@ -44,12 +44,34 @@ const now = (change) => ({ title: "T", parts: [{ ...before.parts[0], ...change.l
 eq("answers that are cleared are counted", [{ list: { items: [{ id: "a", text: "Other" }, { id: "New", text: "New" }] } }, { list: { items: [{ id: "a", text: "First" }] } }, { check: { label: "Delete" } },
   { grid: { states: [{ id: "yes", label: "Delete" }, { id: "no" }] } }, { grid: { items: [{ ...icons.items[0], picture: { src: "9.png" } }] } }].map((c) => m.cleared(before, now(c), given)), [2, 0, 1, 1, 0]);
 
+const pick = (...items) => ({ title: "T", parts: [{ part: "list", id: "l", ticks: true, items }] });
+const told = (was, on, then) => m.cleared(was, then, m.setTick(was.parts[0], {}, was.parts[0].items[0], on));
+const ready = { id: "a", text: "One", ticked: true };
+eq("so is one that the person took the tick from", [told(pick(ready), false, pick({ ...ready, text: "Other" })), told(pick(ready), false, pick({ id: "a", text: "Other" })),
+  told(pick({ id: "One", text: "One", ticked: true }), false, pick({ id: "Other", text: "Other", ticked: true })), told(pick(ready), true, pick({ id: "a", text: "Other" })), told(pick({ id: "a", text: "One" }), true, pick({ id: "a", text: "One", done: true }))], [1, 0, 1, 1, 0]);
+const two = pick({ id: "One", text: "One" }, { id: "Two", text: "Two" });
+const first = m.setTick(two.parts[0], {}, two.parts[0].items[0], true);
+const later = pick({ id: "1", text: "Zero" }, { id: "2", text: "One" }, { id: "3", text: "Two" });
+eq("a tick stays with its words when the item gets an id", [m.answers(later, first).l.ticked, m.cleared(two, later, first)], [["2"], 0]);
+eq("and not when two items have them", m.answers(pick({ id: "1", text: "One" }, { id: "2", text: "One" }), first).l.ticked, []);
+eq("it can be taken away there", m.answers(later, m.setTick(later.parts[0], first, later.parts[0].items[1], false)).l.ticked, []);
+const shown = (src, state) => ({ title: "T", parts: [{ ...icons, items: [{ ...icons.items[1], state, picture: { src } }] }] });
+const unmarked = shown("2.png", "no");
+eq("a mark that was taken away and is back is counted", m.cleared(unmarked, shown("9.png", "no"), m.setMark(unmarked.parts[0], {}, unmarked.parts[0].items[0], null)), 1);
+
 let many = {};
 for (let i = 0; i < 400; i++) many = m.setTick({ ...ideas, items: [{ id: "a", text: `v${i}` }] }, many, { id: "a", text: `v${i}` }, true);
 eq("answers to old words are kept up to a limit", [Object.keys(many.ticks.ideas).length, Object.keys(many.ticks.ideas).at(-1)], [202, "a\nv399"]);
 const huge = { ...given, text: { note: "kept", gone: "\u4e2d".repeat(400000) } };
 const small = m.written("/f", block, huge);
 eq("a file that would be too long keeps the answers to what is there now", [small.length < 9000, m.answers(block, m.keptFrom(small))], [true, m.answers(block, huge)]);
+eq("a field holds as much as fits", m.fieldText(note, m.setText(note, {}, "x".repeat(m.FIELD + 9))).length, m.FIELD);
+const fields = Array.from({ length: 12 }, (_, i) => ({ part: "field", id: `f${i}` }));
+let full = {};
+for (const f of fields) full = m.setText(f, full, "x".repeat(m.FIELD));
+let why = null;
+try { m.written("/f", { parts: fields }, full); } catch (e) { why = e.message; }
+eq("answers that the window could not read again are not written", why, "They are too long");
 const builtIn = { part: "list", id: "toString", ticks: true, items: [{ id: "constructor", text: "constructor" }, { id: "valueOf", text: "valueOf" }] };
 eq("names that every object has are only names", [m.answers({ parts: [builtIn] }, {}), m.fieldText({ part: "field", id: "constructor" }, {}), m.about("{constructor}", { name: "x" }, icons, {})],
   [{ toString: { ticked: [], added: [] } }, "", "{constructor}"]);

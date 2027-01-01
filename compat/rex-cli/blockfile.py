@@ -1,5 +1,6 @@
 """block files: reads a NAME.block.json, says what is wrong with it, and gets it ready for the window to draw"""
 
+import collections
 import contextlib
 import difflib
 import fcntl
@@ -12,7 +13,8 @@ import stat
 import struct
 import sys
 import time
-from xml.parsers import expat
+
+import blocksvg
 
 ENDING = ".block.json"
 FLAVOR = "dactyl.file."
@@ -22,15 +24,12 @@ MAX_PARTS, MAX_DEPTH, MAX_ITEMS, MAX_PROBLEMS = 200, 4, 2000, 50
 # the window ends a draw that takes 50 ms. a list or numbers with more rows than LONG scrolls in a box that shows IN_VIEW of them
 LONG, IN_VIEW, MAX_DRAWN = 60, 15, 200
 # a picture takes 4 bytes a pixel, for each frame, in the window while it is drawn
-MAX_PIXELS, GRID_PIXELS, MAX_PICTURE, MAX_SHAPES = 50_000_000, 9_000_000, 64 << 20, 20_000
+MAX_PIXELS, GRID_PIXELS, MAX_PICTURE = 50_000_000, 9_000_000, 64 << 20
 GRID_TOTAL = 150_000_000
-# a layer of an svg can reach 25 times the size of the picture: 840 MB for these inside each other
-MAX_LAYERS, MAX_LAYERED = 1000, 8_400_000
-LAYER = re.compile(r"(?<![-\w])(?:opacity|mask|clip-path|filter|mix-blend-mode|isolation)\s*:(?!\s*url|\s*(?:1|1\.0+|none|auto|normal)\s*(?:!|;|\}|$))", re.I)
-# blur(4) and the like, which stand for a filter of a few steps
-FILTER = re.compile(r"(?<![-\w])filter\s*:(?!\s*(?:url|none))", re.I)
-REMARK = re.compile(r"/\*.*?\*/", re.S)
-UNDRAWN = ("defs", "symbol", "mask", "clipPath", "filter", "marker", "linearGradient", "radialGradient", "style")
+# an svg also takes time, and more memory than its pixels. those that take more than this are drawn two at a time, and BIG ones alone
+# the svgs of a file share SVG_PIXELS: the more there are, the smaller the largest is drawn
+SVG_PIXELS = 16_000_000
+MAX_WORK, MAX_MEMORY, SLOW, MUCH, BIG = 1_400_000_000, 420_000_000, 20_000_000, 40_000_000, 115_000_000
 LINK, LINK_DAYS = re.compile(r"[0-9a-f]{32}\.\w+"), 30
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 # and characters that show nothing. emoji and some scripts need the joiners and one variation selector
@@ -308,118 +307,6 @@ def jpeg_size(data):
     return None
 
 
-UNITS = {"": 1, "px": 1, "pt": 4 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4}
-
-
-def svg(data):
-    """((width, height, what drawing it takes), None) of an svg, or (None, why it is not drawn). it counts no more than
-    icons and logos need: a mask, a clip path, a filter or opacity is a layer as large as the picture, or larger"""
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return None, "Not a picture"
-    # one that is declared and not used does nothing
-    if "<!ENTITY" in text and re.search(r"&(?!(?:lt|gt|amp|quot|apos|#\w+);)|<!ENTITY\s+(?:%|(?:lt|gt|amp|quot|apos)\b)", text):
-        return None, "Uses XML entities"
-    much = ValueError("Too much to draw")
-    root, stack, ids, css = {}, [], {}, []
-
-    def start(name, attrs):
-        kind = name.rpartition("}")[2]
-        if not stack:
-            if root or kind != "svg":
-                raise ValueError("Not a picture")
-            root.update(attrs)
-        if kind in ("image", "feImage"):
-            raise ValueError("Holds another picture")
-        if kind in ("pattern", "feMorphology", "feConvolveMatrix", "feTurbulence") or len(stack) > 200:
-            raise much
-        refs, style = [], REMARK.sub("", attrs.get("style", ""))
-        if "\\" in style or re.search(r"marker(?:-mid)?\s*:[^;]*url", style + ";marker-mid:" + attrs.get("marker-mid", ""), re.I):
-            raise much
-        for name, value in attrs.items():
-            if name.rpartition("}")[2] == "href" and value.strip().startswith("#"):
-                refs.append((value.strip()[1:], False))
-            if re.search(r"url\s*\(", value, re.I):
-                refs += [(i, "marker" in name + value) for i in re.findall(r"url\s*\(\s*[\"']?\s*#([^\"')\s]+)", value, re.I)]
-        own = bool(LAYER.search(";".join([style, *(f"{k}:{attrs[k]}" for k in ("mask", "clip-path", "filter", "opacity", "mix-blend-mode", "isolation") if k in attrs)])))
-        steps = 3 if FILTER.search(f"{style};filter:{attrs.get('filter', 'none')}") else 0
-        node = {"kind": kind, "own": own + steps, "refs": refs, "kids": []}
-        if "id" in attrs:
-            ids.setdefault(attrs["id"], []).append(node)
-        if stack:
-            stack[-1]["kids"].append(node)
-        stack.append(node)
-
-    def words(text):
-        if stack and stack[-1]["kind"] == "style":
-            css.append(text)
-
-    parser = expat.ParserCreate("utf-8", "}")
-    parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, lambda _: top.append(stack.pop()), words
-    top = []
-    try:
-        parser.Parse(text.encode(), True)
-        rules = REMARK.sub("", "".join(css))
-        if re.search(r"url\s*\(|@import|\\", rules, re.I):
-            return None, "Its style sheet uses url()"
-        count, layers, depth = drawn(top[-1], ids, bool(LAYER.search(rules)) + 3 * bool(FILTER.search(rules)))
-    except ValueError as e:
-        return None, str(e)
-    except expat.ExpatError:
-        return None, "Not a picture"
-    except RecursionError:
-        return None, str(much)
-    box = re.fullmatch(r"[-+\d.e]+[\s,]+[-+\d.e]+[\s,]+([\d.]+)[\s,]+([\d.]+)", root.get("viewBox", "").strip()[:200])
-
-    def side(name, i):
-        at = re.fullmatch(r"([\d.]+)\s*([a-z]*|%)", root.get(name, "100%").strip()[:40])
-        if at and at[2] == "%":
-            return float(at[1]) / 100 * float(box[i])
-        return float(at[1]) * UNITS[at[2]]
-
-    try:
-        size = round(side("width", 1), 2), round(side("height", 2), 2)
-    except (TypeError, ValueError, KeyError):
-        return None, "Has no width and height"
-    if not min(size) > 0:
-        return None, "Has no width and height"
-    # the window draws it at twice its size
-    pixels = size[0] * size[1] * 4
-    if pixels > MAX_PIXELS:
-        return None, "Too large to show"
-    if count > MAX_SHAPES or layers > MAX_LAYERS or pixels * depth > MAX_LAYERED or pixels * layers > MAX_PIXELS:
-        return None, str(much)
-    return (*size, pixels * (1 + depth)), None
-
-
-def drawn(top, ids, styled):
-    """(elements, layers, layers inside each other) once each element that is used again has been copied in"""
-    done = {}
-
-    def cost(node):
-        if id(node) in done:
-            return done[id(node)]
-        done[id(node)] = (0, 0, 0)
-        own = node["own"] + styled
-        count, layers, deep = 1, own, 0
-        for kid in node["kids"]:
-            if kid["kind"] not in UNDRAWN:
-                c, n, d = cost(kid)
-                count, layers, deep = count + c, layers + n, max(deep, d)
-        for name, marker in node["refs"]:
-            # a marker on a group is drawn on everything in it
-            times = count if marker else 1
-            for other in ids.get(name, ()):
-                c, n, d = cost(other)
-                more = {"mask": 2, "clipPath": 1, "filter": 1 + sum(3 if k["kind"] == "feDropShadow" else 1 for k in other["kids"])}.get(other["kind"], 0)
-                count, layers, deep, own = count + c * times, layers + (n + more) * times, max(deep, d), own + more
-        done[id(node)] = min(count, 1 << 40), min(layers, 1 << 40), own + deep
-        return done[id(node)]
-
-    return cost(top)
-
-
 def frames(data, pixels):
     """how many pictures an animation holds. the window keeps each of them. stops when they are too many"""
     most = MAX_PIXELS // max(1, pixels) + 1
@@ -473,13 +360,13 @@ def size_of(data):
     return None
 
 
-def picture(path, into):
+def picture(path, into, most=blocksvg.MOST_PIXELS):
     """{"src", "size"} of a picture the window can draw, or {"missing": why}. the window only draws files of its own folder,
     and keeps the first one it read under a name, so each version of a picture gets a link of its own there"""
     ending = os.path.splitext(path)[1].lower()
     if ending not in PICTURES:
         return {"missing": "Not a picture"}
-    many = 1
+    many, work, memory, smaller = 1, 0, 0, None
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as f:
@@ -489,10 +376,10 @@ def picture(path, into):
             if found.st_size > (MAX_BYTES if ending == ".svg" else MAX_PICTURE):
                 return {"missing": "Too large to show"}
             if ending == ".svg":
-                size, why = svg(f.read(MAX_BYTES))
+                took, why = blocksvg.measure(f.read(MAX_BYTES), most)
                 if why:
                     return {"missing": why, **({"again": True} if why == "Not a picture" else {})}
-                size, pixels = size[:2], size[2]
+                size, pixels, work, memory, smaller = (took[k] for k in ("size", "pixels", "work", "bytes", "data"))
             else:
                 head = f.read(1 << 18)
                 size = size_of(head)
@@ -509,20 +396,33 @@ def picture(path, into):
         return {"missing": "Could not be read", "again": True}
     if pixels > MAX_PIXELS:
         return {"missing": "Too large to show"}
-    out = {"size": list(size), "src": version(path, found, ending), "pixels": pixels}
+    out = {"size": list(size), "src": version(path, found, ending, most if smaller else ""), "pixels": pixels, "work": work, "memory": memory}
+    if work > SLOW or memory > MUCH:
+        out["slow"] = 2 if memory > BIG else 1
     if pixels > GRID_PIXELS:
         out["heavy"] = True
     if into:
-        link = os.path.join(into, out["src"])
-        try:
-            os.symlink(path, link)
-        except FileExistsError:
-            os.utime(link, follow_symlinks=False)
+        place(path, os.path.join(into, out["src"]), smaller)
     return out
 
 
-def version(path, found, ending):
-    return hashlib.sha256(f"{path}\0{found.st_mtime_ns}\0{found.st_size}".encode("utf-8", "surrogateescape")).hexdigest()[:32] + ending
+def place(path, link, data):
+    """a link to the picture for the window, or a file with the data that it gets instead"""
+    if data is None or not os.path.islink(link):
+        with contextlib.suppress(FileNotFoundError):
+            return os.utime(link, follow_symlinks=False)
+    if data is None:
+        with contextlib.suppress(FileExistsError):
+            os.symlink(path, link)
+        return
+    made = os.path.join(os.path.dirname(link), os.urandom(16).hex() + ".svg")
+    with open(os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+        f.write(data)
+    os.replace(made, link)
+
+
+def version(path, found, ending, most=""):
+    return hashlib.sha256(f"{path}\0{found.st_mtime_ns}\0{found.st_size}{most and f'{chr(0)}{most}'}".encode("utf-8", "surrogateescape")).hexdigest()[:32] + ending
 
 
 def pictures(block, folder, into):
@@ -530,27 +430,41 @@ def pictures(block, folder, into):
         os.makedirs(into, mode=0o700, exist_ok=True)
         trim(into)
     # the window keeps every picture that it has drawn
-    single, small, counted = MAX_PIXELS, GRID_TOTAL, set()
-    for at, entry in shown_files(block):
-        found = picture(os.path.join(folder, os.path.expanduser(entry["file"])), into)
-        pixels = found.pop("pixels", 0)
-        if found.get("src") not in counted and not (found.get("heavy") and "items" in at):
-            left = (small if "items" in at else single) - pixels
-            if left < 0:
+    left, work, memory, counted = {True: GRID_TOTAL, False: MAX_PIXELS}, MAX_WORK, MAX_MEMORY, set()
+    files = [(os.path.join(folder, os.path.expanduser(entry["file"])), "items" in at, entry) for at, entry in shown_files(block)]
+    svgs = len({path for path, _, _ in files if path.lower().endswith(".svg")})
+    # in steps, so that one more picture seldom changes the others
+    most = min(blocksvg.MOST_PIXELS, SVG_PIXELS >> max(0, svgs - 1).bit_length())
+    seen = {}
+    for path, grid, entry in files:
+        if path not in seen:
+            seen[path] = picture(path, into, most)
+        found = dict(seen[path])
+        pixels, takes, holds = (found.pop(k, 0) for k in ("pixels", "work", "memory"))
+        if "src" in found and found["src"] not in counted:
+            if found.get("heavy") and grid:
+                pixels = 0
+            if pixels > left[grid]:
                 found = {"missing": "Too large to show with the others"}
-            elif "items" in at:
-                small = left
+            elif takes > work or holds > memory:
+                found = {"missing": "Too much to draw with the others"}
             else:
-                single = left
-            counted.add(found.get("src"))
+                left[grid] -= pixels
+                work -= takes
+                memory -= holds
+                counted.add(found["src"])
         entry["picture"] = found
 
 
 def trim(into):
-    """takes away links to old versions of pictures. one that is still right may be on screen"""
+    """takes away old versions of pictures. a link that is still right may be on screen"""
     before = time.time() - LINK_DAYS * 86400
     for e in os.scandir(into):
-        if not e.is_symlink() or not LINK.fullmatch(e.name) or e.stat(follow_symlinks=False).st_mtime > before:
+        if not LINK.fullmatch(e.name) or e.stat(follow_symlinks=False).st_mtime > before:
+            continue
+        if not e.is_symlink():
+            if e.is_file(follow_symlinks=False):
+                os.unlink(e.path)
             continue
         path = os.readlink(e.path)
         try:
@@ -569,10 +483,13 @@ def answers_file(path):
 
 
 def kept_in(path):
-    """what the window saved for a block file, by the id of the part. ValueError when it is damaged"""
+    """what the window saved for a block file, by the id of the part. ValueError when it is damaged, or longer than the window reads"""
     try:
-        with open(answers_file(path), encoding="utf-8") as f:
-            kept = json.load(f)["kept"]
+        with open(answers_file(path), "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("longer than 1 MB")
+        kept = json.loads(data.decode())["kept"]
     except FileNotFoundError:
         return {}
     except (KeyError, TypeError, RecursionError) as e:
@@ -585,6 +502,19 @@ def kept_in(path):
 def words_of(name, text, *more):
     """the key of an answer: the item and the words it was given to"""
     return "\n".join(["" if name == text else name, text, *more])
+
+
+def after_id(words):
+    return words.partition("\n")[2]
+
+
+def answers_to(said, items, words):
+    """the answer to each item, by its words, or None. an item may have got another id, and is known by its text when no other has that"""
+    keys = [words(item) for item in items]
+    rest = [after_id(key) for key in keys]
+    once = collections.Counter(rest)
+    by_words = {after_id(key): answer for key, answer in said.items()}
+    return [said[key] if key in said else by_words.get(r) if once[r] == 1 else None for key, r in zip(keys, rest)]
 
 
 def answers(block, kept):
@@ -607,8 +537,7 @@ def answers(block, kept):
             added = [t for t in sub("added", part, list) if isinstance(t, str)]
             ticks = sub("ticks", part, dict)
             ticked = []
-            for item in items:
-                on = ticks.get(words_of(item["id"], item["text"]))
+            for item, on in zip(items, answers_to(ticks, items, lambda i: words_of(i["id"], i["text"]))):
                 if not isinstance(on, bool):
                     on = item["text"] in added or bool(item.get("ticked"))
                 if on and not item.get("done"):
@@ -619,8 +548,8 @@ def answers(block, kept):
         elif kind == "grid":
             marks, labels = sub("marks", part, dict), {s["id"]: s.get("label") or s["id"] for s in part.get("states") or []}
             found = {state: [] for state in labels}
-            for item in items:
-                mark, state = marks.get(words_of(item["id"], item["name"], item["picture"].get("src") or item["file"])), item.get("state")
+            for item, mark in zip(items, answers_to(marks, items, lambda i: words_of(i["id"], i["name"], i["picture"].get("src") or i["file"]))):
+                state = item.get("state")
                 if isinstance(mark, dict) and mark.get("label") == labels.get(mark.get("as")):
                     state = mark.get("as")
                 if state in found:
@@ -771,6 +700,7 @@ def open_file(rex, ctx, opts, path):
     with alone(path):
         there = opened(ctx, path)
         pane = there[0] if there else split(rex, ctx, opts, path, block, side)
+    shows = bool(ctx.app_status())
     # a pane that has the focus loses the keyboard when it gets it again
     if there and opts.get("focus") and (ctx.app_status() or {}).get("focused_pane") != pane:
         ctx.app_do("pane.focus", {"pane": pane})
@@ -778,7 +708,7 @@ def open_file(rex, ctx, opts, path):
         sys.stderr.write(f"rex: answers to this block cannot be saved in {rex.shown(os.path.dirname(answers_file(path)))}\n")
     if opts.get("json"):
         return rex.emit_json({"pane": pane, "file": path, "new": not there})
-    rex.emit(f"{'already open' if there else 'opened'}: {rex.shown(block['title'])}")
+    rex.emit(f"{'already open' if there else 'opened'}: {rex.shown(block['title'])}" + ("" if shows else ", and shows when the window starts"))
 
 
 def split(rex, ctx, opts, path, block, side):
@@ -793,7 +723,7 @@ def split(rex, ctx, opts, path, block, side):
         if stay:
             ctx.app_do("pane.focus", {"pane": before})
     # a window takes a moment to show a pane that came from the document
-    end = time.monotonic() + 3
+    end = time.monotonic() + (3 if ctx.app_status() else 0)
     while time.monotonic() < end:
         try:
             ctx.app_do("pane.rename", {"pane": pane, "name": block["title"]})

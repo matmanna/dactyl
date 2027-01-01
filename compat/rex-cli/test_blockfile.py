@@ -14,6 +14,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, HERE + "/../rex-lua"]
 import blockfile
+import blocksvg
 import rexlayout
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" %s></svg>'
@@ -199,9 +200,8 @@ class Files(unittest.TestCase):
         def why(name, data):
             return blockfile.picture(self.write(name, data), None).get("missing")
         for data, said in [
-            (SVG % b'width="90000" height="90000"', "Too large to show"),
-            (b'<!-- <svg width="9" height="9"> -->' + SVG % b'width="90000" height="90000"', "Too large to show"),
-            (SVG % b'width="900in" height="900in"', "Too large to show"),
+            (SVG % b'width="900000" height="2"', "Too large to show"),
+            (b'<!-- <svg width="9" height="9"> -->' + SVG % b'width="900000" height="2"', "Too large to show"),
             (SVG % b"", "Has no width and height"), (b"<svg " * 50000, "Not a picture"), (b"<html/>", "Not a picture"),
             (SVG.replace(b"></svg>", b">" + b"".join(b'<g id="a%d"><use href="#a%d"/><use href="#a%d"/></g>' % (i, i - 1, i - 1) for i in range(1, 40)) + b'<use href="#a39"/></svg>') % b'width="9" height="9"', "Too much to draw"),
             (b'<!DOCTYPE svg [<!ENTITY a "b">]>' + SVG % b'width="9" height="9"', None),
@@ -231,27 +231,86 @@ class Files(unittest.TestCase):
         blockfile.pictures(block, self.dir, None)
         self.assertEqual([sum("src" in i["picture"] for i in p["items"]) for p in block["parts"]], [16, 3])
 
-    def test_layers_of_an_svg(self):
-        def why(body, size=b'width="200" height="200"', more=b""):
-            return blockfile.picture(self.write("l.svg", SVG.replace(b"></svg>", b">" + body + b"</svg>") % size), None).get("missing")
-        gradient = b'<defs><linearGradient id="a"><stop/></linearGradient><linearGradient id="b" href="#a"/></defs><path fill="url(#b)" stroke="url(#a)"/>'
-        clip = b'<defs><clipPath id="c"><path/></clipPath><mask id="m"><path fill="#fff"/></mask></defs><g clip-path="url(#c)"><g mask="url(#m)"><path opacity=".5"/></g></g>'
-        shadow = b'<filter id="f"><feOffset/><feGaussianBlur stdDeviation="4"/><feBlend/></filter><g filter="url(#f)"><path/></g>'
-        for body in (gradient, clip, shadow, gradient + clip + shadow, b"<style>.a{fill:#fff;opacity:.5}</style><path class='a'/>", b'<marker id="m"><path/></marker><path marker-end="url(#m)"/>', b'<path style="marker:none;marker-mid:none" marker-mid="none"/>',
-                     b'<g style="opacity: 1;filter: none;mask:none" filter="none">' * 30 + b"</g>" * 30):
-            self.assertIsNone(why(body, b'width="512" height="512"'), body)
-        nested = b"".join(b'<mask id="m%d"><path fill="#fff" mask="url(#m%d)"/></mask>' % (i, i + 1) for i in range(90)) + b'<path mask="url(#m0)"/>'
-        twice = b"".join(b'<mask id="m%d"><path mask="url(#m%d)"/><path mask="url(#m%d)"/></mask>' % (i, i + 1, i + 1) for i in range(20)) + b'<path mask="url(#m0)"/>'
-        for body, said in [
-            (b"<style>.a{mask:url(#m)}</style>", "Its style sheet uses url()"), (b"<style><![CDATA[.a{mask:URL (#m)}]]></style>", "Its style sheet uses url()"),
-            (b"<style>.a{mask:u\\72l(#m)}</style>", "Its style sheet uses url()"), (b"<style>@import 'a.css';</style>", "Its style sheet uses url()"),
-            (nested, "Too much to draw"), (twice, "Too much to draw"), (b'<path opacity=".5"/>' * 1100, "Too much to draw"), (b'<g style="opacity/* */: .5">' * 100 + b"</g>" * 100, "Too much to draw"),
-            (b'<g style="filter: blur(4px)">' * 9 + b"</g>" * 9, "Too much to draw"), (b'<mask id="m"><path/></mask>' + b'<g style="mask: url( \'#m\' )">' * 9 + b"</g>" * 9, "Too much to draw"), (b'<g style="opacity:.5">' * 100 + b"</g>" * 100, "Too much to draw"),
-            (b'<g marker-mid="url(#m)"/>', "Too much to draw"), (b'<g style="fill:red;marker: URL(#m)"/>', "Too much to draw"), (b'<marker id="m">' + b"<path/>" * 200 + b'</marker><g marker-end="url(#m)">' + b"<path/>" * 200 + b"</g>", "Too much to draw"),
-            (b'<pattern id="p"><path/></pattern><path fill="url(#p)"/>', "Too much to draw"), (b"<filter><feTurbulence/></filter>", "Too much to draw"), (b'<image href="a.png"/>', "Holds another picture"),
+    def drawn(self, body, wide=800, high=600):
+        size = b'width="%d" height="%d"' % (wide, high)
+        return blockfile.picture(self.write("l.svg", (SVG % size).replace(b"></svg>", b">" + body.encode() + b"</svg>")), None)
+
+    def test_a_large_drawing_is_drawn_smaller(self):
+        into = os.path.join(self.dir, "pictures")
+        os.mkdir(into)
+        for top, view in ((b"width = '6000'\n height=\"4000\" stroke-width='3'", [0, 0, 6000, 4000]), (b'height="40in" viewBox="1 2 60 40" width="60in" preserveAspectRatio="none"', [1, 2, 60, 40])):
+            path = self.write("big.svg", b'<?xml version="1.0"?><!-- <svg width="9"> -->\n' + (SVG % top).replace(b"></svg>", b"><path d='M0 0H9V9z'/></svg>"))
+            found = blockfile.picture(path, into)
+            self.assertEqual(found["size"], [6000, 4000] if view[0] == 0 else [5760, 3840])
+            with open(os.path.join(into, found["src"]), "rb") as f:
+                top, _, _, _ = blocksvg.parse(f.read())
+            self.assertEqual((blocksvg.numbers(top.attrs["viewBox"]), [k.kind for k in top.kids], "stroke-width" in top.attrs or "preserveAspectRatio" in top.attrs), (view, ["path"], True))
+            self.assertEqual((float(top.attrs["width"]), float(top.attrs["height"])), (1224.74, 816.497))
+        small = blockfile.picture(self.write("small.svg", SVG % b'width="60" height="40"'), into)
+        self.assertTrue(os.path.islink(os.path.join(into, small["src"])))
+        os.utime(os.path.join(into, found["src"]), (1, 1))
+        blockfile.trim(into)
+        self.assertEqual([found["src"] in os.listdir(into), small["src"] in os.listdir(into)], [False, True])
+
+    def test_a_drawing_that_takes_much_memory_is_drawn_smaller(self):
+        steps = "".join(f'<feGaussianBlur stdDeviation="9" result="r{i}"/>' for i in range(6))
+        found = self.drawn(f'<filter id="f">{steps}</filter><g filter="url(#f)"><rect width="1000" height="1000"/></g>', 1000, 1000)
+        self.assertNotIn("missing", found)
+        self.assertEqual(found["pixels"], 2_000_000)
+
+    def test_many_drawings_share_the_room(self):
+        for i in range(100):
+            self.write(f"i{i}.svg", SVG % b'width="1024" height="1024"')
+        into = os.path.join(self.dir, "shared")
+        for many, wide in ((1, 1000), (100, 176.777)):
+            grid = {"part": "grid", "id": "g", "items": [{"name": str(i), "file": f"i{i}.svg"} for i in range(many)]}
+            block, _ = blockfile.check({"title": "T", "parts": [grid]})
+            blockfile.pictures(block, self.dir, into)
+            found = [item["picture"] for item in block["parts"][0]["items"]]
+            self.assertEqual([p for p in found if "missing" in p], [])
+            with open(os.path.join(into, found[0]["src"]), "rb") as f:
+                self.assertEqual(float(blocksvg.parse(f.read())[0].attrs["width"]), wide)
+
+    def test_ordinary_drawings(self):
+        bars = "".join(f'<rect class="bar" x="{i * 7}" y="{i * 3 % 400}" width="5" height="{600 - i * 3 % 400}" opacity=".8"/>' for i in range(100))
+        line = "M0 300L" + " ".join(f"{i / 3:.1f} {300 + i * 37 % 211}" for i in range(2000))
+        clip = '<defs><clipPath id="c"><rect width="100%" height="100%"/></clipPath></defs>'
+        shadow = '<filter id="f" x="-4" y="-2" width="208" height="108" filterUnits="userSpaceOnUse"><feFlood/><feColorMatrix/><feOffset dy="4"/><feGaussianBlur stdDeviation="2"/><feBlend/></filter><g filter="url(#f)"><rect width="200" height="100"/></g>'
+        nodes = "".join(f'<g class="node" transform="translate({i % 20 * 40}, {i // 20 * 30})"><rect width="30" height="20" rx="4"/><text class="label" x="4" y="12">node {i}</text><path marker-end="url(#a)" d="M30 10h10"/></g>' for i in range(300))
+        for name, body, size in [
+            ("bars", bars, ()), ("style sheet", "<style>.bar{fill:#08f;opacity:.9}</style>" + bars, ()), ("page clip", clip + f'<g clip-path="url(#c)">{bars}{shadow}</g>', (1440, 1024)),
+            ("clipped lines", clip + f'<path clip-path="url(#c)" fill="none" stroke="#08f" d="M9 9L90 50L400 90L640 20"/>' * 100, (640, 480)), ("series", f'<path fill="none" stroke="#08f" stroke-width="2" d="{line}"/>' * 4, ()),
+            ("dashes", f'<path fill="none" stroke="#08f" stroke-dasharray="4 2" d="{line}"/>', ()), ("nodes", '<marker id="a" viewBox="0 0 9 9"><path d="M0 0L9 4L0 9z"/></marker>' + nodes, (1000, 700)),
+            ("shadows", shadow * 5, (1200, 800)), ("exported", '<style>.a{clip-path:url(#c);fill:url("#g")}</style><linearGradient id="g"><stop/></linearGradient>' + clip + '<g class="a"><path d="M0 0H90V90z"/></g>', ()),
+            ("nothing but names", '<g style="opacity: 1;filter: none;mask:none;marker:none" filter="none">' * 30 + "</g>" * 30, ()), ("large", '<rect width="100%" height="100%"/>', (3840, 2160)),
+            ("parts that are not drawn", '<metadata><x:RDF xmlns:x="x"><x:image/></x:RDF><image href="a"/></metadata><title>a</title>' + bars, ()),
         ]:
-            self.assertEqual(why(body, b'width="400" height="400"'), said, body[:80])
-        self.assertEqual(why(clip, b'width="3000" height="3000"'), "Too much to draw")
+            self.assertNotIn("missing", self.drawn(body, *size), name)
+
+    def test_what_a_drawing_may_contain(self):
+        much, full = "Too much to draw", '<rect width="100%" height="100%"/>'
+        many = "M0 0L" + " ".join(f"{i * 7919 % 800} {i * 104729 % 600}" for i in range(20000))
+        for body, said in [
+            ('<svg viewBox="0 0 800 600">' * 60 + full + "</svg>" * 60, much), (f'<g opacity=".5">{full}' * 90 + "</g>" * 90, much), (full * 900, much), (f'<path d="{many}"/>', much),
+            (f'<style>.a .b{{opacity:.5}}</style><g class="a">' + f'<g class="b">{full}' * 90 + "</g>" * 90 + "</g>", much), (f'<defs><g id="a">{full * 30}</g></defs>' + '<use href="#a"/>' * 30, much),
+            (f"<text>{'abcdefgh' * 20000}</text>", much), (f'<defs><text id="a">{"abcdefgh" * 200}</text></defs>' + '<use href="#a"/>' * 200, much), ('<path stroke="red" stroke-dasharray=".001" d="M0 9H800"/>', much),
+            ('<path fill="url(#p)"/><pattern id="p"/>', "Uses <pattern>"), ("<filter><feTurbulence/></filter>", "Uses <feTurbulence>"), ('<image href="a.png"/>', "Holds another picture"),
+            ("<style>.a{fill:u\\72l(#m)}</style>", "Its style sheet cannot be read"), ("<style>.a{fill:red</style>", "Its style sheet cannot be read"),
+        ]:
+            self.assertEqual(self.drawn(body).get("missing"), said, body[:80])
+
+    def test_drawings_together(self):
+        one = b'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">' + b'<rect width="1000" height="1000" opacity=".5"/>' * 99 + b"</svg>"
+        block = {"parts": [{"part": "picture", "file": self.write(f"{i}.svg", one + b"\n" * i)} for i in range(9)]}
+        blockfile.pictures(block, self.dir, None)
+        found = [p["picture"] for p in block["parts"]]
+        self.assertEqual(found[0]["slow"], 1)
+        self.assertEqual({p.get("missing") for p in found}, {None, "Too much to draw with the others"})
+        self.assertNotIn("slow", self.drawn("<rect/>"))
+        layers = (SVG % b'width="1000" height="1000"').replace(b"></svg>", b">" + b'<g opacity=".9">' * 25 + b'<rect width="1000" height="1000"/>' + b"</g>" * 25 + b"</svg>")
+        block = {"parts": [{"part": "picture", "file": self.write(f"l{i}.svg", layers + b"\n" * i)} for i in range(9)]}
+        blockfile.pictures(block, self.dir, None)
+        self.assertEqual({p["picture"].get("missing") for p in block["parts"]}, {None, "Too much to draw with the others"})
 
     def test_a_picture_that_is_cut_off(self):
         whole = b"GIF89a" + struct.pack("<HHBBB", 9, 9, 0x80, 0, 0) + b"\0" * 6 + b"\x2c" + struct.pack("<HHHHB", 0, 0, 9, 9, 0) + b"\x02\x02\x4c\x01\x00;"
@@ -296,6 +355,18 @@ class Files(unittest.TestCase):
         self.assertIs(json.loads(ran.stdout)["saves"], False)
         with mock.patch.dict(os.environ, self.env), blockfile.alone(good):
             pass
+
+    def test_answers_longer_than_the_window_reads(self):
+        path = self.write("a.block.json", {"title": "T", "parts": []})
+        with mock.patch.dict(os.environ, self.env):
+            os.makedirs(os.path.dirname(blockfile.answers_file(path)))
+            for size, fits in ((blockfile.MAX_BYTES - 40, True), (blockfile.MAX_BYTES + 1, False)):
+                with open(blockfile.answers_file(path), "w", encoding="utf-8") as f:
+                    json.dump({"kept": {"text": {"n": "x" * size}}}, f)
+                if fits:
+                    self.assertEqual(len(blockfile.kept_in(path)["text"]["n"]), size)
+                else:
+                    self.assertRaises(ValueError, blockfile.kept_in, path)
 
     def test_links_to_pictures(self):
         into = self.dir + "/x/dactyl/pictures"
@@ -373,6 +444,12 @@ class Files(unittest.TestCase):
             window.update(panes={}, focused="agent", closed=True)
             blockfile.open_file(cli, Ctx(), {}, path)
             self.assertEqual((list(window["panes"]), window["focused"]), (["split"], "agent"))
+            said = []
+            cli.emit = said.append
+            with mock.patch.object(Ctx, "app_status", lambda _: None):
+                blockfile.open_file(cli, Ctx(), {}, path)
+            blockfile.open_file(cli, Ctx(), {}, path)
+            self.assertEqual(said, ["already open: One, and shows when the window starts", "already open: One"])
 
 
 if __name__ == "__main__":
