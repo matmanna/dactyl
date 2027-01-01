@@ -339,7 +339,7 @@ world.shared = {};
   world.options = { reduce_motion: "off" };
 }
 
-// the sidebar: what is beside it gets its final width once, then only the sidebar's width changes
+// the sidebar: what is beside it keeps the width it has without one while only the sidebar's width changes
 {
   const file = (right) => {
     const side = { id: "sidebar", size: { px: 272 } };
@@ -388,11 +388,11 @@ world.shared = {};
   check("one width for the terminal, and the edge only goes one way", widths().length === 1 && falls(log.slice(0, -2).map((l) => l.side)));
   log.length = 0;
   toggle();
-  check("showing starts shut, with the terminal at its final width", !side.hidden && side.size.px === 0 && beside() === 919);
+  check("showing starts shut, with the terminal as wide as it was", !side.hidden && side.size.px === 0 && beside() === 1192);
   check("the content comes in without a fade", last(motion.onSide(div()), "opacity") === 1);
   await wait(400);
   check("and ends at the width it had", side.size.px === 272 && !side.hidden && rest() && beside() === 919);
-  check("one width for the terminal again", widths().filter((w) => w !== 1192).join() === "919");
+  check("one new width for the terminal, at the end", widths().join() === "1192,919");
 
   for (const [times, hidden] of [[6, false], [5, true]]) {
     open();
@@ -400,7 +400,7 @@ world.shared = {};
     for (let i = 0; i < times; i++) { toggle(); await wait(30); }
     await wait(400);
     check(`${times} quick toggles end right, at the width it had`, Boolean(side.hidden) === hidden && side.size.px === 310 && rest());
-    check("with one width each", widths().length === times);
+    check("with one new width, and the first one again when it ends open", widths().join() === (hidden ? "1192" : "1192,881"));
   }
   open(true);
   toggle();

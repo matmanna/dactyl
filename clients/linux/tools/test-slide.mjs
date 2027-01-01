@@ -9,7 +9,7 @@ const shipped = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const LATE = 3;
 let size = { width: 1200, height: 700 };
 let zoom = 1;
-let layouts, sent, sheets, answer, live = 0;
+let layouts, sent, sheets, drawn, answer, live = 0;
 globalThis.window = { viewport_size: () => size };
 const seek = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => seek(c, id)).find(Boolean));
 const tree = () => layouts[world.shared.layout];
@@ -30,6 +30,7 @@ function command(name, args) {
     else if (name === "layout.hide" || name === "layout.show") node.hidden = name === "layout.hide";
     else if (name === "layout.toggle") node.hidden = !node.hidden;
     if (sheets.at(-1) !== sheet()) sheets.push(sheet());
+    drawn.push({ left: size.width / zoom - beside(), right: size.width / zoom - beside() + sheet() });
   });
 }
 Object.assign(globalThis.H, {
@@ -51,7 +52,7 @@ const Sidebar = (await load("sidebar.js")).default;
 let view;
 const draw = () => {
   const el = view.render(cxFor(live));
-  calls(el, "on_size_change").at(-1)[0]({ width: beside() * zoom, height: 52 }, cxFor(live));
+  calls(el, "on_size_change").at(-1)[0]({ width: Math.floor(beside() * zoom), height: 52 }, cxFor(live));
   return el;
 };
 // a second one stands for a reload: the timers of the first are lost
@@ -73,12 +74,14 @@ const fresh = async ({ width = 1200, px = 272, hidden = false, change } = {}) =>
   size = { width, height: 700 };
   sent = [];
   sheets = [];
+  drawn = [];
   world.options = { reduce_motion: "off", sidebar: "left", bar: "top" };
   world.window = {};
   world.shared = { layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.welcomed": true };
   await start();
   await wait(20);
   sheets = [sheet()];
+  drawn = [];
 };
 const steps = () => sent.filter(([name, a]) => name === "layout.resize" && a.id === "sidebar").length;
 const clean = () => !at("sheet")?.size?.px && !world.shared[motion.SIDE];
@@ -93,6 +96,35 @@ for (const z of [1, 1.25]) {
   check(`zoom ${z}: and so does opening`, !side().hidden && clean() && sheets.join() === [open, shut, open].join(), sheets);
 }
 zoom = 1;
+
+// where the terminal ends: 1192 is the margin's edge, and more than that is outside
+for (const z of [0.8, 1, 1.25]) {
+  zoom = z;
+  await fresh({ px: 300 });
+  const end = 1200 / z - 8;
+  for (const [what, back] of [["closing", 1], ["opening", -1]]) {
+    drawn = [];
+    await press();
+    const lefts = drawn.map((d) => d.left);
+    check(`zoom ${z}, ${what}: the terminal never ends short of the window's edge`, drawn.every((d) => d.right >= end - 0.01), drawn);
+    check("its width is the one it has without a sidebar", drawn.slice(0, back > 0 ? undefined : -1).filter((d) => d.left < 300).every((d) => Math.abs(d.right - d.left - end) < 0.01), drawn.map((d) => d.right - d.left));
+    check("its left edge goes one way", lefts.every((x, i) => !i || (x - lefts[i - 1]) * back <= 0.01), lefts);
+    const rest = lefts.filter((x) => x > 1 && x < 300).map((x) => (x - lefts.at(-1)) * z);
+    check("in whole window pixels from where it ends", rest.length > 5 && rest.every((x) => Math.abs(x - Math.round(x)) < 0.01), rest);
+    check("and its last step is a small one", Math.abs(lefts.at(-1) - lefts.findLast((x) => Math.abs(x - lefts.at(-1)) > 0.01)) <= 2, lefts.slice(-4));
+    check("it is at rest at the window's edge", Math.abs(drawn.at(-1).right - end) < 0.01 && clean(), drawn.at(-1));
+  }
+}
+zoom = 1;
+
+await fresh({ px: 300, hidden: true });
+await press(60);
+await press();
+check("opening turned back does not resize the terminal", side().hidden && clean() && sheets.length === 1, sheets);
+await fresh({ px: 300.5 });
+await press();
+await press();
+check("a width that is not whole comes to an end too", !side().hidden && side().size.px === 300.5 && clean(), side().size);
 
 await fresh({ px: 300 });
 await press();
