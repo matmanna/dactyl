@@ -535,7 +535,11 @@ export default class DactylStudioSidebar extends View {
             h_flex().id(`new-${mkey || "local"}`).size(32).flex_none().items_center().justify_center().rounded(8).text_color(t.muted)
               .hover((s2) => s2.bg(t.hover).text_color(t.foreground))
               .tooltip(tip("New session", rexId || mkey ? null : "space.new"))
-              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", mkey ? { machine: mkey } : {})))
+              .on_click(() => (rexId ? rex("new-session", rexId).catch(() => {}) : run("space.new", { machine: mkey || "" })))
+              .on_mouse_down("right", (_e, cx) => {
+                cx.stop_propagation();
+                openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "open", target: { place: "session", ...(rexId ? { rex: rexId } : mkey ? { machine: mkey } : {}) } } });
+              })
               .child(svg("mods/dactyl-studio-sidebar/plus.svg").size(17))
           )
       );

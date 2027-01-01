@@ -101,8 +101,9 @@ export function printArgs(block, options = block.options) {
 
 export const PLACES = [["right", "Split right"], ["down", "Split down"], ["tab", "New tab"]];
 
-// where a block goes: beside the pane asked for, else the shown tab's focused one
-export function targetFor(panes, spaces, { pane: wanted, space: inSpace } = {}) {
+// where a block goes: beside the pane asked for, else the shown tab's focused one. none for a session of its own
+export function targetFor(panes, spaces, { pane: wanted, space: inSpace, place } = {}) {
+  if (place === "session") return { space: null, pane: null };
   const asked = panes.find((p) => p.pane === wanted);
   const space = spaces.find((s) => (inSpace ? s.id === inSpace : asked ? s.tabs?.some((t) => t.id === asked.tab) : s.active)) ?? null;
   const tab = asked?.tab ?? space?.tabs?.find((t) => t.active)?.id;
@@ -112,6 +113,8 @@ export function targetFor(panes, spaces, { pane: wanted, space: inSpace } = {}) 
 
 // the window starts the terminal itself, so it never has to take in a layout written by someone else
 export function placeCommand(place, argv, { space, pane }) {
+  // without a machine the window uses the one in view, and blocks run on this one
+  if (place === "session") return ["space.new", { machine: "", argv }];
   if (!space) return ["space.new", { argv }];
   if (place === "tab" || !pane) return ["tab.new", { space: space.id, argv }];
   return ["pane.split", { direction: place, pane: pane.pane, argv }];

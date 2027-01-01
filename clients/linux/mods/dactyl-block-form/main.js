@@ -29,7 +29,8 @@ export default class DactylBlockForm extends View {
     this.block = blocks().find((b) => b.flavor === this.ask?.flavor) ?? null;
     this.fields = this.block?.fields ?? [];
     this.values = initialValues(this.fields);
-    this.places = Object.fromEntries(PLACES);
+    this.offered = this.ask?.place === "session" ? [["session", "New session"], ...PLACES] : PLACES;
+    this.places = Object.fromEntries(this.offered);
     this.place = this.places[this.ask?.place] ? this.ask.place : "right";
     this.at = 0;
     this.error = "";
@@ -65,8 +66,9 @@ export default class DactylBlockForm extends View {
   }
 
   where() {
-    const to = targetFor(panes(), spaces(), this.ask ?? {});
-    return { home: home(), cwd: to.pane?.cwd ?? to.space?.folder ?? "" };
+    // a new session starts where the focused pane is
+    const to = targetFor(panes(), spaces(), { pane: this.ask?.pane, space: this.ask?.space });
+    return { home: home(), cwd: to.space?.machine ? "" : to.pane?.cwd ?? to.space?.folder ?? "" };
   }
 
   check() {
@@ -100,7 +102,7 @@ export default class DactylBlockForm extends View {
   step(by) {
     const f = this.fields[this.at];
     if (!f) {
-      const names = PLACES.map((p) => p[0]);
+      const names = this.offered.map((p) => p[0]);
       this.place = names[(names.indexOf(this.place) + by + names.length) % names.length];
     } else if (f.kind === "choice") {
       const n = f.choices.length;
@@ -180,7 +182,7 @@ export default class DactylBlockForm extends View {
           .when(this.at === last, (e) => e.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => { if (this.at !== last) { this.focus(last); cx.notify(); } })
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
-          .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; })))))
+          .child(this.segments(t, "bf-place", this.offered, this.place, (v) => { this.place = v; })))))
       .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))

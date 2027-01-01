@@ -6,7 +6,7 @@ import { editJson } from "./dactyl-save.js";
 import { editGroups, groupsFile, regroup } from "./dactyl-groups.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
-import { serverIdOf } from "./dactyl-rexhost.js";
+import { rex, serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -212,11 +212,21 @@ export default class DactylMenu extends View {
     return blockRows(blocks(), problem(), head).map((r) => ({
       label: r.label, head: r.head, note: r.note,
       ...(r.block ? { work: () => openBlock(r.block, where) } : { go: r.problem ? openProblem : () => {
-        setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now() });
+        setShared("dactyl.palette.start", { query: ">", group: "Blocks", at: Date.now(), ...(where.place === "session" ? { where } : {}) });
         run("mod.open", { name: "dactyl-palette" });
       } }),
       options: r.block && !r.block.reason ? () => (r.block.settings?.length ? openSettings("blocks", r.block.flavor) : askOptions(r.block, where)) : null,
     }));
+  }
+
+  // the sidebar's new session button: blocks run on this computer, so elsewhere there is a terminal only
+  sessionItems({ machine, rex: server }) {
+    const away = machine || server;
+    // without a machine the window uses the one in view
+    const open = () => run("space.new", { machine: machine ?? "" });
+    const terminal = { label: "Terminal", key: away ? null : shortcut("space.new"),
+      ...(server ? { work: () => rex("new-session", server).catch(() => {}) } : { go: open }) };
+    return away ? [terminal] : [terminal, ...this.blockItems({ place: "session" }, "Blocks")];
   }
 
   items() {
@@ -248,6 +258,7 @@ export default class DactylMenu extends View {
       ];
     }
     if (p.kind === "open") {
+      if (p.target?.place === "session") return this.sessionItems(p.target);
       const { place = "right", pane, space } = p.target ?? {};
       const [command, args] = place === "tab" ? ["tab.new", space ? { space } : {}] : ["pane.split", { direction: place, pane }];
       return [
