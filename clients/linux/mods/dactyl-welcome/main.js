@@ -118,6 +118,8 @@ export default class DactylWelcome extends View {
 
   go(step, cx) {
     if (this.turning) return;
+    // shortcuts that came over made the window read keys.json again, which forgets tab
+    for (const ms of [0, 1000]) cx.timer.after(ms, bindTabs);
     if (reduced()) {
       this.enter(step);
       return cx.notify();

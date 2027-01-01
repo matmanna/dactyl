@@ -12,6 +12,7 @@ let world, ran, applied, files, found, answers;
 const shown = () => world.spaces.find((s) => s.active);
 const focusedPane = () => world.panes.find((p) => p.tab === shown()?.tabs.find((t) => t.active)?.id);
 let made = 0;
+let bound = 0;
 const newTab = (space, mod) => {
   const id = `t${++made}`;
   for (const t of space.tabs) t.active = false;
@@ -65,7 +66,7 @@ globalThis.H = {
 const clock = fakeClock();
 const focus = { focused: true, focus() {}, is_focused: () => true };
 const cx = {
-  notify() {}, stop_propagation() {}, bind_keys() {}, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after },
+  notify() {}, stop_propagation() {}, bind_keys: () => { bound++; }, focus_handle: () => focus, spawn: (fn) => { fn(cx); }, timer: { after: clock.after },
   sleep: (ms) => new Promise((done) => clock.after(ms, done)),
 };
 const turn = async () => { for (let i = 0; i < 12; i++) await new Promise((done) => setImmediate(done)); };
@@ -276,8 +277,11 @@ reset([herdr, rex]);
 page = await start();
 eq("a setup that is found comes first", page.step, "bring");
 answers = { "herdr.sessions": { state: "done", does: arrive("site", "api") }, "rex.sessions": { state: "done", does: () => newSpace("lantern") } };
+await pass(2000);
+bound = 0;
 await press(page, "enter");
 await pass(1000);
+check("tab is bound again, as shortcuts that came over made the window forget it", bound > 0);
 eq("enter brings everything over, one after the other", applied, ["herdr.sessions", "herdr.theme", "herdr.keys", "rex.sessions"]);
 check("the page comes back when Rex's sessions take its place", ran.some((r) => r[0] === "pane.focus"));
 eq("then the look", page.step, "look");

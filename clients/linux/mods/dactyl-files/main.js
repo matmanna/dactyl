@@ -21,6 +21,7 @@ export default class DactylFiles extends View {
     this.elastic = new Elastic();
     this.copied = null;
     this.ids = [];
+    this.lines = [];
     this.target = remotePane(props()?.pane);
     this.to = newField(cx, { placeholder: "~" });
     this.to.set_value(this.target?.folder ?? "");
@@ -76,6 +77,7 @@ export default class DactylFiles extends View {
   tab(by) {
     this.stops.step(by);
     if (this.ids[this.stops.at] === "fl-path") this.path.focus();
+    this.elastic.handle.scroll_to_item(this.lines[this.stops.at] ?? 0);
   }
 
   button(t, id, label, action) {
@@ -144,10 +146,16 @@ export default class DactylFiles extends View {
       this.label(t, "fl-get-label", `Download a file or folder from ${machine}`),
       (this.stop("fl-path", () => {}), this.field(t, "fl-get", this.path, this.button(t, "fl-go", "Download", (cx) => this.get(cx)))),
     ] : [div().px(10).py(8).text_size(12).text_color(t.dim).child("The focused pane is on this computer")];
+    this.lines = this.ids.map((_id, i) => (i < 2 ? 0 : 2));
     for (const [kind, text] of [["send", (at) => `Sent to ${at}`], ["get", (at) => `Downloaded from ${at}`]]) {
       for (const at of new Set(list.filter((r) => r.kind === kind).map((r) => r.machine))) {
         if (!rows.divided) { rows.push(div().id("fl-div").h(1).my(8).mx(2).bg(t.border).flex_none()); rows.divided = true; }
-        rows.push(this.label(t, `fl-${kind}-${at}`, text(at)), ...list.filter((r) => r.kind === kind && r.machine === at).flatMap((r) => this.row(t, r)));
+        rows.push(this.label(t, `fl-${kind}-${at}`, text(at)));
+        for (const r of list.filter((r) => r.kind === kind && r.machine === at)) {
+          const drawn = this.row(t, r);
+          while (this.lines.length < this.ids.length) this.lines.push(rows.length);
+          rows.push(...drawn);
+        }
       }
     }
     return this.appear.on(v_flex().id("dactyl-files")).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()

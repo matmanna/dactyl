@@ -165,4 +165,8 @@ check("the panel lists them", ["0% of 200 MB", "5 B", "10%", "Stop", "Copy path"
 view.render();
 const walked = [1, 1, 1, 1, 1].map((by) => { view.tab(by); view.render(); return view.on ?? "fl-to"; });
 eq("Tab goes through fields and buttons", walked, ["fl-files", "fl-folder", "fl-path", "fl-go", "fl-2-copy"]);
+let shown = null;
+view.elastic.handle.scroll_to_item = (row) => { shown = row; };
+const rows = [1, 1, 1, 1].map((by) => { view.tab(by); view.render(); return [view.on, shown]; });
+eq("the list scrolls to the button Tab is on", rows, [["fl-2-stop", 6], ["fl-1-stop", 7], ["fl-3-stop", 10], ["fl-4-stop", 12]]);
 finish();
