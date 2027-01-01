@@ -3,8 +3,10 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, props, openOverlay, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
+import { editGroups, groupsFile, regroup } from "./dactyl-groups.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
+import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -20,17 +22,6 @@ import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
-
-const FILE = () => `${appHome()}/dactyl/groups.json`;
-
-async function editGroups(change) {
-  await editJson(FILE(), (data) => {
-    const g = Array.isArray(data?.list) ? { ...data, of: data.of ?? {} } : { list: [], of: {} };
-    change(g);
-    return g;
-  });
-  setShared("dactyl.groups.rev", Date.now());
-}
 
 // app.theme stores the theme for its half; appearance decides which half shows
 function setAppearance(value) {
@@ -67,7 +58,7 @@ export default class DactylMenu extends View {
     bindTabs(cx);
     cx.spawn(async (cx) => {
       try {
-        const g = JSON.parse((await readTextFile(FILE())) ?? "null");
+        const g = JSON.parse((await readTextFile(groupsFile())) ?? "null");
         if (g && Array.isArray(g.list)) { this.groups = g.list; this.of = g.of ?? {}; }
       } catch {}
       cx.notify();
@@ -220,7 +211,7 @@ export default class DactylMenu extends View {
       ];
     }
     const space = spaces().find((s) => s.id === id);
-    const local = space && !space.machine;
+    const local = space && !space.machine && !serverIdOf(space);
     const current = this.of[id];
     const out = [
       { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
@@ -228,14 +219,14 @@ export default class DactylMenu extends View {
     ];
     if (local) {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
-        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
+        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => regroup(d, id, g.id)),
       }));
       out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
       }, cx) });
-      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
+      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, null)) });
     }
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
