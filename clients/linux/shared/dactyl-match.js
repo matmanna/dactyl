@@ -204,13 +204,16 @@ const masks = new WeakMap();
 function entryMask(entry) {
   let m = masks.get(entry);
   if (m === undefined) {
-    m = [entry.title, ...(entry.aliases ?? []), entry.where ?? ""].reduce((all, text) => all | prepare(text).mask, 0);
+    m = [entry.title, ...(entry.aliases ?? []), ...(entry.leads ?? []), entry.where ?? ""].reduce((all, text) => all | prepare(text).mask, 0);
     masks.set(entry, m);
   }
   return m;
 }
 
-// an entry is { title, aliases?: string[], where?: string, boost?: number }
+// what an entry scores for a word it leads: above a title that starts with the word, below one that is the word
+const LEAD = 905;
+
+// an entry is { title, aliases?: string[], where?: string, boost?: number, leads?: string[] }
 export function scoreEntry(q, entry) {
   if (!q) return { score: 0, hits: [] };
   if (cannotMatch(q, entryMask(entry))) return null;
@@ -225,6 +228,7 @@ export function scoreEntry(q, entry) {
     const place = s && Math.min(s.score, 900) - 250;
     if (s && (!best || place > best.score)) best = { score: place, hits: [] };
   }
+  if (q.length >= 3 && !(best?.score >= LEAD) && entry.leads?.some((w) => w.startsWith(q))) return { score: LEAD, hits: best?.hits ?? [], lead: true };
   if (best) return best;
   const tokens = q.split(" ");
   if (tokens.length < 2) return null;
@@ -255,7 +259,7 @@ export function rank(raw, entries, recent = []) {
     const s = scoreEntry(q, e);
     if (!s) return;
     const r = recent.indexOf(e.id);
-    out.push({ e, hits: s.hits, score: s.score + (e.boost ?? 0) + (r >= 0 ? Math.max(0, 30 - r * 3) : 0), i });
+    out.push({ e, hits: s.hits, score: s.score + (s.lead ? Math.max(0, e.boost ?? 0) : e.boost ?? 0) + (r >= 0 ? Math.max(0, 30 - r * 3) : 0), i });
   });
   return out.sort((a, b) => b.score - a.score || a.i - b.i);
 }

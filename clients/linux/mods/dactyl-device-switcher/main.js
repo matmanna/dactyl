@@ -164,7 +164,7 @@ export default class DactylDeviceSwitcher extends View {
     const exists = list.some((s) => (s.name ?? "").toLowerCase() === q);
     action("ds-new", "plus", name && !exists ? `New session "${name}"` : "New session", name ? "" : shortcut("space.new"),
       () => this.leave(() => run("space.new", name && !exists ? { name } : {})));
-    action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
+    action("ds-add", "server", "Add a machine", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
     action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
     action("ds-settings", "settings", "Settings", shortcut("mod.open", { name: "dactyl-settings" }), () => this.leave(() => run("mod.open", { name: "dactyl-settings" })));
     this.picks = picks;

@@ -4,6 +4,6 @@
   "focusable": false,
   "overlay": { "kind": "popup", "at": "top", "offset": 64, "width": 240, "frame": "none" },
   "palette": [
-    { "title": "Enter copy mode", "command": "mod.open", "args": { "name": "dactyl-copy-mode" }, "words": "select scrollback keyboard vim yank visual" }
+    { "title": "Enter copy mode", "command": "mod.open", "args": { "name": "dactyl-copy-mode" }, "group": "Terminal", "words": "select scrollback keyboard vim yank visual" }
   ]
 }

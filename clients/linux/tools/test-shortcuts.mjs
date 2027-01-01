@@ -53,7 +53,7 @@ eq("every top bar command has one", handled.filter(guessed), []);
 const stock = [...COMMANDS.map(([command, args]) => (Object.keys(args).length ? JSON.stringify({ command, args }) : command)), ...HIDDEN];
 eq("every herdr-app command has one", stock.filter(guessed), []);
 eq("every action offered has one", LISTED.filter(guessed), []);
-eq("split names", ["dactyl-topbar.split_auto", "dactyl-topbar.split_left"].map((a) => nameFor(a).title), ["Split automatically", "Split left"]);
+eq("split names", ["dactyl-topbar.split_auto", "dactyl-topbar.split_left"].map((a) => nameFor(a).title), ["Split pane best fit", "Split pane left"]);
 
 // keys
 eq("a shifted symbol is one key", [m.norm("ctrl-?"), m.norm("ctrl-shift-/")], ["ctrl-shift-/", "ctrl-shift-/"]);
@@ -71,8 +71,8 @@ eq("nothing is changed in a new home", list(fresh()).filter((r) => r.changed).ma
 eq("no shipped key does two things", list(defaults).flatMap((r) => r.keys).filter((k, i, all) => all.indexOf(k) !== i), []);
 eq("all of an action's keys are on one row", find("Command palette").keys, ["ctrl-shift-p"]);
 eq("an action with no key is listed", find("Rename pane").keys, []);
-eq("filter by name", m.filterRows(list(defaults), "split auto").map((r) => r.title), ["Split automatically"]);
-eq("filter by key", m.filterRows(list(defaults), "ctrl+alt+enter")[0].title, "Split automatically");
+eq("filter by name", m.filterRows(list(defaults), "split best").map((r) => r.title), ["Split pane best fit"]);
+eq("filter by key", m.filterRows(list(defaults), "ctrl+alt+enter")[0].title, "Split pane best fit");
 eq("a key search is one press", m.filterRows(list(defaults), "ctrl shift t").map((r) => r.title), ["New tab", "Undo close"]);
 
 // changes, each checked against what the window would then do
@@ -94,8 +94,8 @@ eq("moving a key leaves it on one action", [find("Zoom pane", moved).keys.includ
 eq("a shifted symbol replaces its other spelling", Object.keys(m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-}").global)
   .filter((k) => m.norm(k) === "ctrl-shift-]"), ["ctrl-}"]);
 eq("a terminal key taken for the window leaves the terminal", m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-shift-c").terminal["ctrl-shift-c"], undefined);
-const gone = m.remove(fresh(), "dactyl", find("Show or hide the sidebar").id, "ctrl-shift-s");
-eq("removing takes the global and the layout entry", [run(gone, "ctrl-shift-s"), find("Show or hide the sidebar", gone).keys], [null, ["ctrl-shift-b"]]);
+const gone = m.remove(fresh(), "dactyl", find("Toggle sidebar").id, "ctrl-shift-s");
+eq("removing takes the global and the layout entry", [run(gone, "ctrl-shift-s"), find("Toggle sidebar", gone).keys], [null, ["ctrl-shift-b"]]);
 eq("reset puts an action back", list(m.reset(zoom, defaults, "dactyl", find("Zoom pane", zoom))).filter((r) => r.changed), []);
 eq("reset after a move says who holds the key", m.taken(moved, "dactyl", find("New tab", moved)).map((t) => t.title), ["Zoom pane"]);
 const back = m.reset(moved, defaults, "dactyl", find("New tab", moved));

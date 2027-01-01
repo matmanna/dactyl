@@ -28,7 +28,7 @@ const list = {
 };
 eq("a list that is not there or not json is empty", [parseList(null).actions, parseList("{").bindings], [[], []]);
 shares[LISTED] = parseList(JSON.stringify(list));
-eq("the palette says where an action is once", [{ category: "Actions" }, {}, { category: "Git" }].map(placeOf), ["actions", "actions", "actions / Git"]);
+eq("the palette says where an action is once", [{ category: "Actions" }, {}, { category: "Git" }].map(placeOf), ["Actions", "Actions", "Git"]);
 eq("a sequence is written as two presses", formatChord("ctrl-space f"), "Ctrl+Space then F");
 
 const waits = [];

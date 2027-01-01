@@ -30,7 +30,7 @@ export function parseList(text) {
 }
 
 // where the palette says an action is. one with no category of its own has "Actions"
-export const placeOf = (action) => (/^(actions)?$/i.test(action.category ?? "") ? "actions" : `actions / ${action.category}`);
+export const placeOf = (action) => (/^(actions)?$/i.test(action.category ?? "") ? "Actions" : action.category);
 
 export const listed = () => shared(LISTED) ?? EMPTY;
 
