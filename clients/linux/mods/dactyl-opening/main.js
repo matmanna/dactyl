@@ -39,15 +39,17 @@ export default class DactylOpening extends View {
       const needed = reduced() ? ["mascot", "sky", ICON] : ["mascot"];
       for (let waited = 0; waited < LONGEST && !needed.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
       if (reduced()) return this.fadeOut(cx);
+      this.started = true;
       const from = Date.now();
-      let last = from, began = null, rising = T.rise;
+      let last = from, began = null, rising = T.rise, risen = null;
       while (!this.over) {
         const now = Date.now();
         const waited = (now - from) / 1000;
         if (!this.icon) {
           rising = Math.min(T.shrink, rising + Math.min(now - last, STEP) / 1000);
-          const late = waited >= T.shrink - T.rise + PATIENCE / 1000;
-          if (rising >= T.shrink && (this.there.has(ICON) || late)) {
+          if (rising >= T.shrink) risen ??= now;
+          const late = risen !== null && now - risen >= PATIENCE;
+          if (risen !== null && (this.there.has(ICON) || late)) {
             this.icon = this.place(late);
             // held here until the page says where its icon is
             if (this.icon) {
@@ -157,7 +159,7 @@ export default class DactylOpening extends View {
     this.up = 0;
     const all = div().absolute().inset_0().bg(theme().chrome)
       // one picture at first: the others would hold up the one that moves
-      .children((this.there.has("mascot") ? ALL : ["mascot"]).map((n) => this.loaded(n)));
+      .children((this.started || this.there.has("mascot") ? ALL : ["mascot"]).map((n) => this.loaded(n)));
     // the first shape that shows costs a tenth of a second, so one is drawn under the sky
     if (this.renders > 1) all.children(this.eye({ x: 0, y: 0, size: 16 }));
     this.up = flat ? 0 : lift(this.t);
