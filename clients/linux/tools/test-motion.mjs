@@ -14,6 +14,7 @@ const program = { key: "claude", name: "Claude Code", agent: true };
 const tab = (id, index) => ({ id, index, name: id, active: index === 0 });
 const world = { options: {}, shared: {}, spaces: [], agents: [], panes: [] };
 globalThis.H = {
+  keys: () => [],
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), layouts: () => [], settings: () => ({}), themes: () => [],
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
   spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => world.terminals ?? [], machines: () => [],

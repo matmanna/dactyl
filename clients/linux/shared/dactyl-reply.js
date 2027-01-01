@@ -2,6 +2,7 @@
 import { TextareaState } from "gpui-base";
 import { run, panes, shared, checking } from "herdr";
 import { dactylWith, onCore, lastLine } from "./dactyl-command.js";
+import { newField } from "./dactyl-field.js";
 import { answer, promptOf, replyTo } from "./dactyl-prompt.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 
@@ -119,7 +120,7 @@ export class Replies {
     this.anyway = null;
     this.read = replyTo(address);
     this.input?.release();
-    this.input = TextareaState.new({ placeholder: "Reply" });
+    this.input = newField(cx, { placeholder: "Reply" }, TextareaState);
     this.input.set_auto_grow(1, 6);
     this.input.on("change", (_e, cx) => { this.refused = null; this.anyway = null; cx.notify(); });
     this.input.focus();

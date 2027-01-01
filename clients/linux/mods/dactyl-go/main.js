@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
 import { uniq, order } from "./paths.js";
 import { shellQuote, windowsQuote, windowsCd, notTyped, backslashed, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
@@ -11,6 +12,7 @@ import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -50,7 +52,7 @@ export default class DactylGo extends View {
     this.sel = 0;
     this.top = 0;
     this.seed(all, space);
-    this.input = InputState.new({ placeholder: PLACEHOLDER[this.kind] });
+    this.input = newField(cx, { placeholder: PLACEHOLDER[this.kind] });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value();
       this.sel = 0;
@@ -222,19 +224,20 @@ export default class DactylGo extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 84);
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     if (this.sel < this.top) this.top = this.sel;
-    if (this.sel >= this.top + SHOWN) this.top = this.sel - SHOWN + 1;
-    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - SHOWN)));
+    if (this.sel >= this.top + shown) this.top = this.sel - shown + 1;
+    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
-    const list = rows.slice(this.top, this.top + SHOWN).map((r, k) => {
+    const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       return h_flex().id(`dg-row-${k}`).h(ROW_H).flex_none().mx(8).px(10).gap(8).items_center().rounded(8)
         .when(selected, (x) => x.bg(selectedBg))
-        .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
+        .hover((h) => h.bg(selected ? selectedBg : t.hover))
         .on_click((_e, cx) => this.runAt(i, cx))
         .child(h_flex().flex_1().min_w(0).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
           .child(titleWithHits(t, r.e.title, r.hits, selected)))
@@ -243,7 +246,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return onTab(this.appear.on(v_flex().id("dactyl-go")), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-go")), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -254,8 +257,8 @@ export default class DactylGo extends View {
         if (!n) return;
         else if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         cx.stop_propagation();
         cx.notify();
@@ -263,7 +266,7 @@ export default class DactylGo extends View {
       .child(
         h_flex().id("dg-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-go/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

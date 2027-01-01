@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { run, props, openOverlay, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
@@ -85,7 +86,7 @@ export default class DactylMenu extends View {
     this.spot.turn();
     this.done = done;
     this.text = value;
-    this.input = InputState.new({ value });
+    this.input = newField(cx, { value });
     if (value) this.input.set_selected_range({ start: 0, end: value.length });
     this.input.on("change", () => { this.text = this.input.value(); });
     this.input.on("submit", (_e, cx) => this.finish(cx));
@@ -264,7 +265,7 @@ export default class DactylMenu extends View {
       return place(this.stops.on(box, [() => this.close(), (cx) => this.finish(cx)]).p(10).gap(10)
         .on_key_down((e, cx) => { if (!this.stops.key(e, cx) && e.key === "escape") this.close(); })
         .child(div().text_color(t.muted).child("Group name"))
-        .child(Input.new(this.input))
+        .child(h_flex().w_full().h(24).child(field(t, this.input)))
         .child(h_flex().gap(4).justify_end()
           .child(button("dm-cancel", "Cancel", () => this.close(), false))
           .child(button("dm-save", "Save", (_e, cx) => this.finish(cx), true))));
@@ -304,7 +305,7 @@ export default class DactylMenu extends View {
         v_flex()
           .when((Boolean(it.sep) || Boolean(it.head)) && i > 0, (el) => el.child(div().mx(7).my(4).h(1).bg(t.border)))
           .when(Boolean(it.head), (el) => el.child(div().px(10).py(2).text_size(11).text_color(t.dim).child(it.head)))
-          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground).cursor_pointer()
+          .child(h_flex().id(`dm-${i}`).h(31).px(10).gap(8).rounded(7).items_center().text_color(i === this.at ? on : t.foreground)
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
             .on_mouse_move((_e, cx) => { if (this.at !== i && !this.spot.still()) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => { if (!this.spot.still()) this.choose(i, cx); })

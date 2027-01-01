@@ -290,11 +290,12 @@ listen = subprocess.Popen([LUA, "do", "-e", 'for _, n in ipairs{"plugins_changed
 events = subprocess.Popen([sys.executable, "-B", REX, "events", "--json"], stdout=subprocess.PIPE, text=True)
 time.sleep(1.5)
 rex("block", "send", "-b", made, "--submit", "fail")
-heard, seen = set(), ""
+told, heard, seen = "", set(), ""
 end = time.monotonic() + 10
 while time.monotonic() < end and len(heard) < 2:
     if select.select([listen.stdout], [], [], 0.2)[0]:
-        heard.add(listen.stdout.readline().strip())
+        told += os.read(listen.stdout.fileno(), 65536).decode()
+        heard = set(told.splitlines())
 check("scripts hear the two events", heard >= {"plugins_changed", "block_creators_changed"}, heard)
 while select.select([events.stdout], [], [], 1)[0] and "plugins_changed" not in seen:
     seen += os.read(events.stdout.fileno(), 65536).decode()

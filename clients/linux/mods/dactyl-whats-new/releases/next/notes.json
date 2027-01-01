@@ -1,4 +1,14 @@
 {
+  "highlights": [
+    {
+      "title": "Add your own theme",
+      "text": "Settings > Appearance ends with Add your own. Pick a theme from your Ghostty, or choose the background, text, accent and terminal colors yourself.",
+      "clip": "own-theme.webp",
+      "still": "own-theme-still.webp",
+      "alt": "Add your own opens a list of Ghostty themes, and choosing Harbor Lights changes the window's colors",
+      "seconds": 10.1
+    }
+  ],
   "also": [
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
     "Blocks from Lua files and plugins, such as a board, come back in their pane after a reboot. They became a plain shell before.",
@@ -8,6 +18,11 @@
     "A right-click near the edge of the window no longer opens the menu with Close pane under the pointer.",
     "Tab and Shift+Tab move through dialogs, menus and the command palette.",
     "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
-    "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running."
+    "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running.",
+    "Middle-click a tab to close it, double-click to rename it. The mouse's back and forward buttons work too.",
+    "Text fields have a right-click menu, and Ctrl+Shift+Z redoes.",
+    "Settings and other long lists have a scrollbar, and icon buttons show their name and shortcut.",
+    "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
+    "In a small window the sidebar folds away and popups fit. The sidebar keeps its width after a restart."
   ]
 }

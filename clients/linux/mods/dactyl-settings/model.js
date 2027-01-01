@@ -94,22 +94,30 @@ export const TILE = 100;
 const NARROW = 600;
 
 // width is in window pixels, which zoom scales, and the sizes here are from before zoom
-export function fitted(width, zoom = 1) {
+export function fitted(width, zoom = 1, height = Infinity) {
   const wide = Math.round(width / zoom);
+  const tall = height / zoom;
   const narrow = wide < NARROW;
-  return { narrow, columns: Math.max(1, Math.floor((wide - (narrow ? 0 : 172) - 36) / (TILE + 4))) };
+  return { narrow, icons: narrow && (wide < 480 || tall < 400), short: tall < 300, columns: Math.max(1, Math.floor((wide - (narrow ? 0 : 172) - 36) / (TILE + 4))) };
 }
 
-// the previews as list rows, so the keyboard and scrolling treat each line of them as a row
-export function themeRows(groups, query, columns) {
+const THEME_WORDS = "theme color colour scheme";
+const ADD_WORDS = "own custom import ghostty colors colours file new create";
+
+// the previews as list rows, so the keyboard and scrolling treat each line of them as a row.
+// add is the label of a last tile, for a theme of your own
+export function themeRows(groups, query, columns, add = null) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return groups.flatMap(({ half, title, items }) => {
-    const named = items.filter((i) => words.every((w) => i.label.toLowerCase().includes(w)));
+  const inAll = (text) => words.every((w) => text.toLowerCase().includes(w));
+  return groups.flatMap(({ half, title, items: own }, g) => {
+    const last = add && g === groups.length - 1;
+    const items = last ? [...own, { name: "add", label: add, add: true }] : own;
+    const named = inAll(THEME_WORDS) ? [] : items.filter((i) => inAll(i.add ? `${THEME_WORDS} ${ADD_WORDS} ${i.label}` : i.label));
     const shown = words.length && named.length ? named : items;
     return Array.from({ length: Math.ceil(shown.length / columns) }, (_v, n) => ({
-      section: "appearance", id: `theme-${half}-${n}`, type: "themes", title: n ? "" : title,
+      section: "appearance", id: `theme-${half}-${n}`, type: "themes", title: n ? "" : named.length === 1 && named[0].add ? "Themes" : title,
       items: shown.slice(n * columns, (n + 1) * columns),
-      words: `theme color colour scheme ${title} ${shown.map((i) => i.label).join(" ")}`,
+      words: `${THEME_WORDS} ${title} ${shown.map((i) => i.label).join(" ")}${shown.some((i) => i.add) ? ` ${ADD_WORDS}` : ""}`,
     }));
   });
 }

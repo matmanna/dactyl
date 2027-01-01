@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, focused, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
 import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
 import { onlyHere } from "./dactyl-worktree-work.js";
@@ -12,6 +13,7 @@ import { onWindows } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -42,7 +44,7 @@ export default class DactylWorktrees extends View {
     const start = checking() ? null : shared(START);
     if (start) setShared(START, null);
     this.start = start && Date.now() - start.at < 3000 ? start.verb : "";
-    this.ask(this.start === "new");
+    this.ask(cx, this.start === "new");
     this.handle = cx.focus_handle();
     bindTabs(cx);
     if (checking()) return;
@@ -54,11 +56,11 @@ export default class DactylWorktrees extends View {
   }
 
   // naming: every name typed is a new worktree's, and nothing is searched
-  ask(naming) {
+  ask(cx, naming) {
     this.naming = naming;
     this.act = null;
     this.problem = "";
-    this.input = InputState.new({ placeholder: naming ? NAME : FIND });
+    this.input = newField(cx, { placeholder: naming ? NAME : FIND });
     this.input.on("change", (_e, cx) => {
       this.sel = 0;
       this.top = 0;
@@ -177,7 +179,7 @@ export default class DactylWorktrees extends View {
   create(cx) {
     const name = typedName(this.input.value());
     if (this.busy || this.act?.input) return;
-    if (!name) { this.bindEscape(cx); this.ask(true); }
+    if (!name) { this.bindEscape(cx); this.ask(cx, true); }
     else if (!this.named(name)) this.problem = this.state || "Git does not take that as a branch name";
     else {
       const at = this.rows().findIndex((r) => r.title === name);
@@ -250,7 +252,7 @@ export default class DactylWorktrees extends View {
 
   back(cx) {
     if (this.act) return this.stop(cx);
-    this.ask(false);
+    this.ask(cx, false);
     cx.notify();
   }
 
@@ -275,7 +277,7 @@ export default class DactylWorktrees extends View {
     const no = r.w.main ? "The main worktree keeps its name" : !r.w.branch ? "It has no branch to rename" : r.w.missing ? "Its folder is gone"
       : r.w.locked ? "This worktree is locked" : twice ? `${r.w.branch} is checked out in another worktree too` : "";
     if (no) return this.refuse(no, cx);
-    const input = InputState.new({ value: r.w.branch });
+    const input = newField(cx, { value: r.w.branch });
     input.set_selected_range({ start: 0, end: r.w.branch.length });
     input.on("change", (_e, cx) => { this.problem = ""; cx.notify(); });
     input.on("submit", (_e, cx) => this.finishRename(cx));
@@ -409,14 +411,15 @@ export default class DactylWorktrees extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 114);
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     if (this.sel < this.top) this.top = this.sel;
-    if (this.sel >= this.top + SHOWN) this.top = this.sel - SHOWN + 1;
-    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - SHOWN)));
+    if (this.sel >= this.top + shown) this.top = this.sel - shown + 1;
+    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
-    const list = rows.slice(this.top, this.top + SHOWN).map((r, k) => {
+    const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       const act = selected && r.kind === "open" && this.act?.path === r.w.path ? this.act : null;
@@ -434,10 +437,10 @@ export default class DactylWorktrees extends View {
             !r.w.main && !r.here && verb("dw-remove", "Delete", "Ctrl+D", (cx) => this.remove(i, cx))];
       return v_flex().id(`dw-row-${k}`).flex_none().mx(8).px(10).rounded(8)
         .when(selected, (x) => x.bg(lit ? selectedBg : t.selected))
-        .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover)).cursor_pointer()
+        .hover((h) => h.bg(lit ? selectedBg : selected ? t.selected : t.hover))
         .on_click((_e, cx) => { if (!act) this.runAt(i, cx); })
         .child(h_flex().h(ROW_H).gap(8).items_center()
-          .child(act?.input ? Input.new(act.input).flex_1().h_full().text_size(13).text_color(ink)
+          .child(act?.input ? field(t, act.input, 13, { color: ink })
             : div().flex_1().min_w(0).truncate().text_size(13).text_color(ink).child(act ? `Delete ${r.title}?` : r.title))
           .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r))))
           .when(r.branch?.fresh && !this.naming && !selected, (x) => x.child(div().flex_none().text_size(11).text_color(t.dim).child("Ctrl+N")))
@@ -448,7 +451,7 @@ export default class DactylWorktrees extends View {
     const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
     const short = tilde(path, this.home);
     const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
-    return onTab(this.appear.on(v_flex().id("dactyl-worktrees")), (by) => { if (!n || this.busy || this.act?.input) return; this.sel = (this.sel + by + n) % n; this.act = null; this.problem = ""; }, this.inner() ? INNER : "").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-worktrees")), (by) => { if (!n || this.busy || this.act?.input) return; this.sel = (this.sel + by + n) % n; this.act = null; this.problem = ""; }, this.inner() ? INNER : "").w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .when(this.inner(), (x) => x.on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); }))
       .on_key_down((e, cx) => {
@@ -469,8 +472,8 @@ export default class DactylWorktrees extends View {
         if (!n || this.busy || this.act?.input) return;
         if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         this.act = null;
         this.problem = "";
@@ -480,7 +483,7 @@ export default class DactylWorktrees extends View {
       .child(
         h_flex().id("dw-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-worktrees/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

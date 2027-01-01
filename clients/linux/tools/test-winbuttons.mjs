@@ -8,7 +8,7 @@ import { fakeHost, eq, finish } from "./harness.mjs";
 
 const had = { window: { platform: "linux", buttons: true, maximized: false }, shared: {}, ran: [], execs: [] };
 globalThis.H = {
-  window: () => had.window, layout: () => ({ theme: {} }), checking: () => false, home: () => "/home/robin",
+  window: () => had.window, layout: () => ({ theme: {} }), checking: () => false, home: () => "/home/robin", keys: () => [],
   shared: (k) => had.shared[k], setShared: (k, v) => { had.shared[k] = v; }, run: (...a) => had.ran.push(a),
   exec: async (...a) => { had.execs.push(a); return { code: had.code ?? 0, stdout: had.said }; },
 };
@@ -30,7 +30,10 @@ eq("until the desktop has answered they are the usual ones", [drawn("left"), dra
 eq("maximize is a square", icon(1), "square.svg");
 had.window.maximized = true;
 eq("and restore once the window is maximized", icon(1), "restore.svg");
+const names = () => windowButtons(t, "right").kids.flat().map((b) => b.calls.find((c) => c[0] === "tooltip")[1]);
+eq("each says its name", names(), ["Minimize", "Restore", "Close"]);
 had.window.maximized = false;
+eq("maximize too", names()[1], "Maximize");
 
 const answer = async (said) => { had.said = said; let turn; watchButtons({ spawn: (fn) => { turn = fn({ sleep: () => new Promise(() => {}) }); } }); await Promise.race([turn, new Promise((r) => setTimeout(r, 5))]); };
 await answer("'close,minimize:'\n");

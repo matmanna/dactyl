@@ -11,11 +11,13 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
 const stubs = {
   herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run", "exec", "focused",
-    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals", "theme"]
+    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals", "theme", "props"]
     .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
   "dactyl-scroll": "export class Elastic {}",
+  "dactyl-field": "import { InputState } from './gpui-base.js'; export const newField = (_cx, o) => InputState.new(o), field = () => {};",
+  "dactyl-scrollbar": "export const scrollbar = (_id, area) => area;",
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));

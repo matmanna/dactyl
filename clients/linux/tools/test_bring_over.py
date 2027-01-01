@@ -536,6 +536,16 @@ class BringOver(unittest.TestCase):
         self.assertEqual(self.find()["unreadable"], ["herdr.sessions", "herdr.settings", "herdr.keys"])
         self.assertEqual(sorted(self.items), ["herdr.machines", "herdr.theme"])
 
+    def test_a_ghostty_config_that_cannot_be_read(self):
+        self.dactyl()
+        folder = self.home / ".config/ghostty"
+        folder.mkdir(parents=True)
+        os.mkfifo(folder / "config")
+        self.assertEqual(self.find()["unreadable"], ["ghostty.theme", "ghostty.settings"])
+        write(folder / "config.ghostty", "font-family = Iosevka\nfont-size = nan\n")
+        self.assertEqual(self.find()["unreadable"], [])
+        self.assertEqual((self.items["ghostty.settings"]["font"], self.items["ghostty.settings"]["font_size"]), ("Iosevka", None))
+
     def test_dactyl_on_herdr_itself(self):
         self.herdr()
         self.assertFalse(json.loads(self.tool("find", "--json", "--home", str(self.home / ".config/herdr-app")).stdout)["found"])

@@ -147,7 +147,8 @@ cat >"$D/stubs/herdr-app" <<'EOF'
 case "${1:-}" in
   status) [ -e "$HERDR_APP_HOME/up" ] || exit 2; echo '{'; echo '  "layout": "dactyl-glass"'; echo '}' ;;
   do) echo "$*" >>"$HERDR_APP_HOME/asked" ;;
-  '') [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
+  '') cp "$HERDR_APP_HOME/shared.json" "$HERDR_APP_HOME/at-start"
+      [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
       echo start >>"$HERDR_APP_HOME/starts"; sleep 1; : >"$HERDR_APP_HOME/up"; sleep 1 ;;
 esac
 EOF
@@ -155,11 +156,28 @@ ln -s /bin/true "$D/stubs/dactyl-core"
 echo '{"list": ["dactyl"]}' >"$D/b/dactyl/groups.json"
 echo '{"list": ["herdr"]}' >"$D/b/dactyl/groups.herdr-core.json"
 echo dactyl >"$D/b/dactyl/core"
+echo '{"layout": "main", "other": 1}' >"$D/b/shared.json"
 code=0; launch "$C" herdr || code=1
 grep -q dactyl-glass "$D/run.log" && [ ! -e "$D/b/asked" ] || code=1
 check "a slow window is waited for, and keeps the layout the person chose" "$code"
 code=0; grep -q herdr "$D/b/dactyl/groups.json" && grep -q dactyl "$D/b/dactyl/groups.dactyl-core.json" || code=1
 check "and each core has its own groups" "$code"
+at_start() { python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])' "$D/b/at-start" "$1"; }
+code=0; at_start '{"layout": "dactyl", "other": 1}' || code=1
+check "a window last left in another layout starts in Dactyl's" "$code"
+# left <text>: what a start makes of a shared.json with this text
+left() {
+  rm -f "$D/b/up"
+  printf '%s' "$1" >"$D/b/shared.json"
+  launch "$C" && ! grep -q Traceback "$D/run.log" && cat "$D/b/at-start"
+}
+code=0; [ "$(left '{"layout": ')" = '{"layout": ' ] && [ "$(left '[1]')" = '[1]' ] || code=1
+check "a shared.json that can not be read is left as it is" "$code"
+mv "$D/b/shared.json" "$D/b/kept.json"; ln -s kept.json "$D/b/shared.json"; chmod 600 "$D/b/kept.json"
+code=0; left '{"layout": "main"}' | grep -q dactyl && [ -L "$D/b/shared.json" ] && [ "$(find "$D/b/kept.json" -perm 600)" ] || code=1
+check "one that is a link stays one, with its permissions" "$code"
+rm "$D/b/shared.json"
+echo '{"layout": "dactyl-glass"}' >"$D/b/shared.json"
 # a second start brings the window forward, and opens what it was asked for
 again() {
   : >"$D/b/asked"; code=0
@@ -203,6 +221,6 @@ check "the launcher entries are valid" "$code"
 rm "$D/b/up"
 : >"$D/b/broken"
 code=1; launch "$C" || code=0
-grep -q "no display" "$D/run.log" || code=1
+at_start '{"layout": "dactyl-glass"}' && grep -q "no display" "$D/run.log" || code=1
 check "a window that ends at once is reported with its log" "$code"
 exit "$FAIL"
