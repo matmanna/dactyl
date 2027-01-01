@@ -144,6 +144,8 @@ compat() {
     "${scratch[@]}" python3 -B services/bridge/test.py
     "${scratch[@]}" sh compat/rex-serve/test.sh
     "${scratch[@]}" DCORE="$dir/bin/dactyl-core" python3 -B compat/survive/test.py
+    # skips itself where no chromium is installed
+    "${scratch[@]}" python3 -B clients/linux/browser/real-comeback-test.py
   fi
 }
 compat-cli() { compat cli; }

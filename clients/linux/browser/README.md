@@ -30,6 +30,21 @@ _web pages in a pane, next to the terminals that serve them_
   - an address handed over by another program is opened only when it is http, https or a file
 - a page that does not open: the pane says why, with `Try again` (enter works too). a page that crashed says so, with `Reload`
   - chromium's own page stays for a certificate it does not trust
+- after a restart of dactyl-core or a reboot
+  - a browser that was open is there again in its pane, with its tabs in their order and the same one in front. a page loads once its tab is shown
+  - the tabs are saved when they change, at most every 3 seconds, as many as fit in 8 kb, those closest to the one in front first
+  - scroll position, back and forward, and what was typed into a page are not saved
+  - a second browser pane had a spare profile, and comes back with a new one, so signed out
+  - a browser that was closed stays closed. devtools do not come back: their pane has a shell
+  - what is saved of an address
+    - `http`, `https` and files on this computer. a tab with another address (`data:`, `view-source:`, `chrome:`) is left out
+    - never the name and password in front of a host
+    - no part of the query when the name of one part looks like a credential (`token`, `code`, `sig`, `state`, `auth`...). else without the parts whose value looks like a key, holds another address, or has an `=` or `@`
+    - what follows `#` only when it is a plain word or a route such as `#/rooms`
+    - only the site, when the path has something that looks like a key, or comes after a word such as `reset`, `invite`, `login` or `verify`. a uuid, and a commit after `commit` or `blob`, stay
+    - of a file only its path
+    - it goes by looks, so a short secret under a harmless name is saved
+    - this is the list of tabs only. chromium's history, in the kept profile, has whole addresses
 - sharpness
   - a page pixel takes as many pixels as the cell is high, over 18, from 1 to 2, so the page's text grows with the terminal's
   - from 1.5 on, a page that scrolls or moves is drawn with one pixel per page pixel, and with all of them once it has been still for a quarter of a second (0.6 after a key)
@@ -190,6 +205,7 @@ what `primary` does:
 - `python3 -B clients/linux/browser/test.py`: keys, mouse, addresses and picture bytes, with no browser
 - `python3 -B clients/linux/browser/test_config.py`: `browser.json`, the choice of browser, `dactyl-browser config` and the cookie copy, with no browser
 - `python3 -B clients/linux/browser/real-test.py`: a real chromium in a pty, against pages the test serves. skips itself when none is installed
+- `python3 -B clients/linux/browser/real-comeback-test.py`: the same on a dactyl-core of its own that loses its programs. needs `dcore` on `PATH`; `tools/check.sh compat-serve` runs it
 - `python3 -B clients/linux/browser/real-devtools-test.py`: the same for devtools: a page and its devtools in two ptys
 - `node clients/linux/tools/test-web.mjs`: where the window sends a link
 - `node clients/linux/tools/test-settings-blocks.mjs`: the blocks section of settings, against the real command and a scratch config folder
@@ -202,6 +218,7 @@ what `primary` does:
 - `draw.py`: the buttons' shapes, and a png writer
 - `chrome.py`: starts chromium and speaks the devtools protocol over its pipe
 - `config.py`: reads and writes `browser.json`, has the schema of its settings, and copies the main browser's cookies
+- `comeback.py`: the command dactyl-core runs after a restart (OSC 7577), and what of an address goes in it
 - `termio.py`: what the terminal sends as events, picture bytes, addresses
 - `../shared/dactyl-web.js`: the window's side, used by ports, quick look and link clicks
 - `../../../compat/rex-cli/weblinks.py`: `links.json`, the rules, and the sockets of panes that show pages

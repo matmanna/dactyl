@@ -125,6 +125,7 @@ action = "never"
   - the check is a guess: it errs toward yes (`--author x` counts, because of `auth`) and misses cases, such as `tool -k hunter2`
   - [what it catches, what it misses and which files it does not cover](https://github.com/matmanna/dactyl/blob/main/core/docs/security.md#saved-command-lines)
 - blocks from lua files and plugins report themselves: each comes back in its pane with what it had saved
+- a browser pane comes back with its tabs. [addresses are saved without what looks like a login or a key](https://github.com/matmanna/dactyl/blob/main/clients/linux/browser/README.md#what-it-does)
 - settings > terminal > `Start programs again after a restart` turns all of it off and on
 
 ### Claude Code hook

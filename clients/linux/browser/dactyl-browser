@@ -5,6 +5,7 @@
     dactyl-browser open URL    open URL in a browser that is already running; exit 3 when there is none
     dactyl-browser open --to PID URL    only in the browser with that process id
     dactyl-browser devtools PID    show the devtools of the browser with that process id
+    dactyl-browser resume N URL...    show these pages in tabs with the Nth in front, as dactyl-core does after a restart
     dactyl-browser check       say what this terminal answers, for a pane that stays empty
 
 a headless chromium draws the page, the terminal shows it as a picture (kitty graphics),
@@ -33,6 +34,7 @@ import tty
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import chrome  # noqa: E402
+import comeback  # noqa: E402
 import config  # noqa: E402
 import devtools  # noqa: E402
 import draw as icons  # noqa: E402
@@ -84,6 +86,8 @@ PLAYS = """(() => { const plays = (d) => Array.from(d.getElementsByTagName("vide
   || Array.from(d.getElementsByTagName("iframe")).some((f) => f.contentDocument && plays(f.contentDocument));
   try { return plays(document) ? 1 : 0; } catch { return 0; } })()"""
 GAP = 4
+# seconds between two reports of the command that brings the tabs back
+TOLD = 3
 # each button is a picture two cells wide. the letters stand in where pictures cannot be shown
 ICON = {"back": 11, "forward": 12, "reload": 13, "stop": 14, "plus": 15, "close": 16, "pick": 17, "screenshot": 18, "devtools": 19}
 LETTER = {"back": "<", "forward": ">", "reload": "r", "stop": "x", "plus": "+", "close": "x", "pick": "p", "screenshot": "s", "devtools": "d"}
@@ -162,14 +166,19 @@ def command_line(pid):
         return f.read().split(b"\0")
 
 
-def close_pane():
-    """the window runs a pane's program inside a shell that stays. a pane made for the browser goes with it"""
-    ident, core = os.environ.get("DC_TERMINAL_ID"), shutil.which("dcore") or shutil.which("dactyl-core")
+def own_pane(back=False):
+    """whether the shell this runs in was started for it. back: it was before a restart, and dactyl-core started it again"""
     try:
         shell = command_line(os.getppid())
     except (ImportError, OSError):
-        return
-    if ident and core and os.getppid() == os.getsid(0) and os.fsencode(sys.argv[0]) in shell:
+        return False
+    return os.getppid() == os.getsid(0) and (os.fsencode(sys.argv[0]) in shell or back and b"__resume" in b" ".join(shell))
+
+
+def close_pane(back=False):
+    """the window runs a pane's program inside a shell that stays. a pane made for the browser goes with it"""
+    ident, core = os.environ.get("DC_TERMINAL_ID"), shutil.which("dcore") or shutil.which("dactyl-core")
+    if ident and core and own_pane(back):
         subprocess.run([core, "kill", ident], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
 
@@ -201,6 +210,8 @@ class Tab:
         self.back = self.forward = None
         self.dialog = None
         self.first = None
+        # a tab from before a restart loads its page once it is shown
+        self.asleep = False
         self.sized = self.given = None
         # whether a frame of the size it was given has come
         self.fits = False
@@ -247,9 +258,16 @@ class PageState:
 class Browser:
     # what gives the text a copy takes
     chosen = SELECTION
+    # the other tabs from before a restart that chromium has yet to make, and which tab was in front
+    rest, front = (), None
 
-    def __init__(self, first, asked):
+    def __init__(self, first, asked, back=None):
         self.first = first
+        self.flags = []
+        if back:
+            urls, self.front, self.flags = back
+            self.first, *self.rest = urls
+        self.saved, self.told = None, (-math.inf, None)
         self.config = asked
         self.notes = list(asked.problems)
         self.brought = 0
@@ -564,8 +582,9 @@ class Browser:
         tab.session = result["sessionId"]
         if self.agent:
             self.send("Emulation.setUserAgentOverride", self.agent, tab)
-        first, tab.first = tab.first, None
+        first = None if tab.asleep else tab.first
         if first:
+            tab.first = None
             self.start(tab)
         # asked for before the events are on, a page can come without the event that says so
         self.send("Page.enable", tab=tab, then=lambda *_: first and self.send("Page.navigate", {"url": first}, tab))
@@ -597,6 +616,11 @@ class Browser:
         if tab:
             self.send("Page.bringToFront", tab=tab)
             self.fit(tab)
+            if tab.asleep:
+                tab.asleep = False
+                if tab.session:
+                    first, tab.first = tab.first, None
+                    self.go(tab, first)
             if tab.url in ("", "about:blank") and not tab.first:
                 self.edit = Edit("")
         self.clear_page()
@@ -697,14 +721,25 @@ class Browser:
             new = Tab(info["targetId"], info.get("url", ""), info.get("title", ""))
             if not self.tabs and self.first:
                 new.first, new.url = self.first, self.first
+                for _ in self.rest:
+                    self.send("Target.createTarget", {"url": "about:blank"}, then=lambda made, _: made or self.short())
+            elif self.tabs and self.rest and not info.get("openerId"):
+                new.first = new.url = self.rest.pop(0)
+            if new.first == comeback.BLANK:
+                new.first = None
             before = self.top
             self.tabs.append(new)
+            shown = self.front in (None, len(self.tabs) - 1)
+            new.asleep = not shown and bool(new.first)
+            if not self.rest and len(self.tabs) > (self.front or 0):
+                self.front = None
             # a page that opens with no window gets the same time to load as one a window just left
             self.hide(False)
             self.gone = time.monotonic()
-            self.tell(new)
             self.send("Target.attachToTarget", {"targetId": new.target, "flatten": True}, then=lambda r, _: self.attached(new, r))
-            self.show(new.target)
+            if shown:
+                self.tell(new)
+                self.show(new.target)
             if self.top != before:
                 self.resized()
         elif method == "Target.targetInfoChanged":
@@ -755,6 +790,8 @@ class Browser:
                 inner.session = p["sessionId"]
                 self.look_inside(inner)
         elif not tab:
+            return
+        elif method == "Page.frameNavigated" and tab.asleep:
             return
         elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
             tab.frame = p["frame"]["id"]
@@ -1508,6 +1545,10 @@ class Browser:
             self.tell(self.tab)
 
     def folder(self, kept):
+        if "--spare" in self.flags:
+            # the pane that had the kept profile comes back too, and may be later
+            self.spare = tempfile.mkdtemp(prefix="profile-", dir=runtime_dir())
+            return self.spare
         state = state_dir()
         self.lock = open(os.path.join(state, "lock"), "w")
         try:
@@ -1531,6 +1572,31 @@ class Browser:
         if self.brought:
             self.send("Storage.getCookies", then=self.brought_in)
         self.send("Target.setDiscoverTargets", {"discover": True})
+
+    def short(self):
+        """chromium did not make a tab from before a restart: the ones there are have to do"""
+        self.rest, self.front = [], None
+        if self.tabs and not self.tab:
+            self.show(self.tabs[-1].target)
+
+    def remember(self, now):
+        """dactyl-core runs this again with these tabs when it lost the program, as in a reboot"""
+        if now - self.told[0] < TOLD or self.tabs and self.rest:
+            return
+        if self.tabs:
+            here = [t.url for t in self.tabs], next((n for n, t in enumerate(self.tabs) if t.target == self.at), 0)
+        else:
+            here = [self.first or comeback.BLANK, *self.rest], self.front or 0
+        if here == self.saved:
+            return
+        self.saved = here
+        words = comeback.command(os.path.abspath(sys.argv[0]), *here, self.flags)
+        if words != self.told[1]:
+            self.told = now, words
+            self.write(comeback.report(words))
+
+    def forget(self):
+        self.write(comeback.report())
 
     def lost(self):
         """chromium went away by itself"""
@@ -1562,6 +1628,7 @@ class Browser:
         try:
             self.write(MODES_ON + b"\x1b[2J\x1b[?1016$p" + termio.COLORS)
             self.measure()
+            self.flags = [f for f, on in (("--pane", own_pane("--pane" in self.flags)), ("--spare", self.spare)) if on]
             self.greet()
             while self.running:
                 now = time.monotonic()
@@ -1572,7 +1639,7 @@ class Browser:
                     if self.pictures is None and now - self.started > 4:
                         self.pictures = False
                         self.redraw = True
-                if self.pictures and not self.away and now - self.answered > AWAY:
+                if self.pictures is not None and not self.away and now - self.answered > AWAY:
                     self.leave()
                 if self.away and not self.hidden and not self.tools.now and now - self.gone > HIDE:
                     self.hide(True)
@@ -1632,6 +1699,7 @@ class Browser:
                     self.let_go()
                 if self.cell:
                     self.settle(now)
+                self.remember(now)
                 self.state.say("loading" if self.tab and self.tab.loading else "ready")
                 if self.redraw:
                     self.draw()
@@ -1644,6 +1712,8 @@ class Browser:
             self.lost()
         finally:
             self.write(MODES_OFF)
+            if self.left:
+                self.forget()
             if self.code and not self.tabs:
                 self.failed()
             termios.tcsetattr(0, termios.TCSADRAIN, saved)
@@ -1652,7 +1722,7 @@ class Browser:
         if self.code:
             sys.stderr.write("dactyl-browser: chromium stopped\n")
         elif self.left:
-            close_pane()
+            close_pane("--pane" in self.flags)
         return self.code
 
     def failed(self):
@@ -1688,6 +1758,12 @@ class DevtoolsPane(Browser):
         self.chrome = devtools.Link(self.pid)
 
     def greet(self):
+        pass
+
+    def remember(self, now):
+        pass
+
+    def forget(self):
         pass
 
     def lost(self):
@@ -1917,6 +1993,13 @@ def main(argv):
             sys.stderr.write(f"dactyl-browser: {e}\n")
             return 1
         return 0
+    back = None
+    if argv and argv[0] == "resume":
+        back = comeback.read(argv[1:])
+        if not back:
+            sys.stderr.write("dactyl-browser: resume takes the number of the tab in front, and an address for each tab\n")
+            return 2
+        argv = []
     if len(argv) > 1:
         sys.stderr.write("dactyl-browser: takes at most one address\n")
         return 2
@@ -1940,7 +2023,7 @@ def main(argv):
         wait_for_key()
         return 1
     named()
-    return Browser(first, asked).run(binary)
+    return Browser(first, asked, back).run(binary)
 
 
 if __name__ == "__main__":
