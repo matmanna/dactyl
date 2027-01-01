@@ -1,0 +1,223 @@
+// run: node clients/linux/tools/test-slide.mjs
+// the real top bar and sidebar on a layout that takes commands a moment late, as the window does
+import { readFileSync } from "node:fs";
+import { check, finish } from "./harness.mjs";
+import { world, load, clock, last, calls, byId } from "./drawn.mjs";
+
+const here = new URL("..", import.meta.url).pathname;
+const shipped = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+const LATE = 3;
+let size = { width: 1200, height: 700 };
+let zoom = 1;
+let layouts, sent, sheets, answer, live = 0;
+globalThis.window = { viewport_size: () => size };
+const seek = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => seek(c, id)).find(Boolean));
+const tree = () => layouts[world.shared.layout];
+const at = (id) => seek(tree(), id);
+const side = () => at("sidebar");
+
+// what the sheet is laid out at, in layout px
+const beside = () => size.width / zoom - (side().hidden ? 0 : side().size.px + 1);
+const sheet = () => at("sheet")?.size?.px ?? beside() - 8;
+
+function command(name, args) {
+  sent.push([name, args]);
+  const into = world.shared.layout;
+  clock.after(LATE, () => {
+    const node = seek(layouts[into], args.id);
+    if (!node) return;
+    if (name === "layout.resize") node.size = args.weight ? { weight: args.weight } : { px: args.px };
+    else if (name === "layout.hide" || name === "layout.show") node.hidden = name === "layout.hide";
+    else if (name === "layout.toggle") node.hidden = !node.hidden;
+    if (sheets.at(-1) !== sheet()) sheets.push(sheet());
+  });
+}
+Object.assign(globalThis.H, {
+  layout: () => tree(), settings: () => ({ zoom }), run: command,
+  nextCommand: () => new Promise((done) => { answer = done; }),
+});
+const cxFor = (mine) => ({
+  notify() {}, stop_propagation() {}, propagate() {}, bind_keys() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }),
+  timer: { after: (ms, f) => clock.after(ms, () => mine === live && f(cxFor(mine))), every() {} },
+  sleep: (ms) => new Promise((done) => clock.after(ms, () => mine === live && done())),
+  spawn(work) { work(cxFor(mine)); },
+});
+const settle = async () => { for (let i = 0; i < 12; i++) await null; };
+const wait = async (ms) => { for (let i = 0; i < ms; i++) { clock.pass(1); await settle(); } };
+
+const motion = await load("dactyl-motion.js");
+const Topbar = (await load("topbar.js")).default;
+const Sidebar = (await load("sidebar.js")).default;
+let view;
+const draw = () => {
+  const el = view.render(cxFor(live));
+  calls(el, "on_size_change").at(-1)[0]({ width: beside() * zoom, height: 52 }, cxFor(live));
+  return el;
+};
+// a second one stands for a reload: the timers of the first are lost
+const start = async () => {
+  live++;
+  clock.timers = clock.timers.filter((t) => t.at <= clock.now + LATE);
+  view = new Topbar();
+  view.init({}, cxFor(live));
+  await settle();
+  draw();
+};
+const press = async (ms = 600) => { draw(); answer("layout"); await settle(); draw(); await wait(ms); draw(); await wait(5); };
+const fresh = async ({ width = 1200, px = 272, hidden = false, change } = {}) => {
+  live++;
+  clock.timers = [];
+  clock.now += 5000;
+  layouts = { dactyl: structuredClone(shipped), "dactyl-frost": structuredClone(shipped) };
+  for (const l of Object.values(layouts)) { Object.assign(seek(l, "sidebar"), { hidden, size: { px } }); change?.(l); }
+  size = { width, height: 700 };
+  sent = [];
+  sheets = [];
+  world.options = { reduce_motion: "off", sidebar: "left", bar: "top" };
+  world.window = {};
+  world.shared = { layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.welcomed": true };
+  await start();
+  await wait(20);
+  sheets = [sheet()];
+};
+const steps = () => sent.filter(([name, a]) => name === "layout.resize" && a.id === "sidebar").length;
+const clean = () => !at("sheet")?.size?.px && !world.shared[motion.SIDE];
+
+for (const z of [1, 1.25]) {
+  zoom = z;
+  await fresh();
+  const [open, shut] = [1200 / z - 281, 1200 / z - 8];
+  await press();
+  check(`zoom ${z}: closing gives the terminal one new width`, side().hidden && clean() && sheets.join() === [open, shut].join() && steps() > 5, sheets);
+  await press();
+  check(`zoom ${z}: and so does opening`, !side().hidden && clean() && sheets.join() === [open, shut, open].join(), sheets);
+}
+zoom = 1;
+
+await fresh({ px: 300 });
+await press();
+size = { width: 340, height: 700 };
+await wait(500);
+sheets = [sheet()];
+await press();
+check("a window of 340 opens it at 280, in one step for the terminal", side().size.px === 280 && sheets.length === 2, sheets);
+await press();
+size = { width: 300, height: 700 };
+await wait(500);
+await press();
+check("one of 300 at 240", side().size.px === 240 && !side().hidden, side().size.px);
+size = { width: 1200, height: 700 };
+await wait(1200);
+draw();
+check("a wide one gives it the width it had first", side().size.px === 300 && world.shared["dactyl.sidebar.state"].px === 300, side().size.px);
+
+await fresh({ px: 300, hidden: true });
+draw();
+answer("layout");
+await wait(60);
+size = { width: 500, height: 700 };
+view.fold.resized();
+await wait(5);
+check("the window's own fold keeps out of a slide", Boolean(world.shared[motion.SIDE]) && !world.shared["dactyl.sidebar.folded"] && !side().hidden);
+
+for (const [what, when] of [["at once", 1], ["in the middle", 60], ["near the end", 130]]) {
+  for (const name of ["layout.hide", "layout.toggle"]) {
+    await fresh({ hidden: true, px: 310 });
+    draw();
+    answer("layout");
+    await wait(when);
+    // the window runs commands in the order it got them
+    command(name, { id: "sidebar" });
+    await wait(600);
+    draw();
+    await wait(5);
+    check(`${name} ${what} while it opens stands`, side().hidden && clean() && side().size.px === 310 && world.shared["dactyl.sidebar.state"].hidden, side());
+  }
+}
+await fresh({ hidden: true, px: 310 });
+await press(60);
+world.options = { ...world.options, sidebar: "hidden" };
+draw();
+await wait(30);
+check("so does, at once, the choice of a hidden sidebar in the settings", side().hidden && clean() && side().size.px === 310);
+await wait(600);
+await press(60);
+world.options = { ...world.options, sidebar: "left" };
+await press(60);
+world.shared["dactyl.sidebar.option"] = "hidden";
+world.options = { ...world.options, tab_numbers: true };
+draw();
+await wait(600);
+check("and the choice of a shown one while it closes", !side().hidden && clean() && side().size.px === 310);
+
+await fresh({ px: 310 });
+draw();
+answer("layout");
+await wait(40);
+command("layout.hide", { id: "sidebar" });
+await wait(20);
+await press();
+check("hidden while it closes, then asked for: it opens", !side().hidden && side().size.px === 310 && clean());
+
+for (const gap of [150, 160, 170, 180, 190, 200, 210, 220, 230, 240]) {
+  await fresh({ px: 310 });
+  draw();
+  answer("layout");
+  await wait(gap);
+  await press();
+  check(`pressed again ${gap} ms later: open at the width it had`, !side().hidden && side().size.px === 310 && clean(), side());
+}
+
+const own = {
+  "no sheet": (l) => { seek(l, "sheet").id = "content"; },
+  "a bar over the whole window": (l) => {
+    const work = seek(l, "work");
+    const tabs = work.children.shift();
+    Object.assign(l, { type: "column", children: [tabs, { id: "low", type: "row", divider: { width: 1 }, children: l.children }] });
+  },
+  "a gap": (l) => { l.gap = 6; },
+  "a sheet of a fixed width": (l) => { seek(l, "sheet").size = { px: 500 }; },
+};
+for (const [name, change] of Object.entries(own)) {
+  await fresh({ change });
+  const kept = JSON.stringify(at("sheet")?.size);
+  sent = [];
+  await press();
+  check(`an own layout with ${name}: plain hide`, side().hidden && side().size.px === 272 && sent.length === 1 && sent[0][0] === "layout.hide", sent);
+  await press();
+  check("and plain show", !side().hidden && side().size.px === 272 && sent.length === 2 && sent[1][0] === "layout.show" && JSON.stringify(at("sheet")?.size) === kept, sent);
+}
+
+await fresh({ px: 310 });
+await press(60);
+await start();
+await wait(20);
+check("a mod that starts in the middle of a slide ends it", side().hidden && side().size.px === 310 && clean(), side());
+
+await fresh({ px: 310 });
+at("sheet").size = { px: 700 };
+world.shared[motion.LOOSE] = { dactyl: 1 };
+await wait(1000);
+check("the next look takes a width that a slide left", clean() && !("dactyl" in world.shared[motion.LOOSE]));
+at("sheet").size = { px: 700 };
+await wait(1000);
+check("and leaves one that none did", at("sheet").size.px === 700);
+
+await fresh({ px: 310 });
+await press(60);
+world.shared.layout = "dactyl-frost";
+check("a slide belongs to its layout", motion.sliding() === null);
+sent = [];
+await wait(20);
+check("it ends when the layout is switched, without a step in the other", side().hidden && side().size.px === 310 && steps() === 1, sent);
+world.shared.layout = "dactyl";
+await wait(1000);
+check("the one it began in is mended when it is back", clean());
+
+await fresh({ px: 310 });
+await press(60);
+const sidebar = new Sidebar();
+sidebar.init({}, cxFor(live));
+const panel = byId(sidebar.render(cxFor(live)), "dactyl-studio");
+check("the sidebar draws its content at full width from the moving edge", last(panel, "w") === 310 && last(panel, "right") === 0 && last(panel, "opacity") === 0);
+finish();

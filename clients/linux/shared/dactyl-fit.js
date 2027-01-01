@@ -40,7 +40,7 @@ const mostBeside = (width) => Math.max(160, Math.round(width - BUTTON));
 export function widthToOpen(px) {
   const { width } = room();
   if (width >= px + WORK || px <= mostBeside(width)) return px;
-  setShared(WIDE, px);
+  setShared(WIDE, shared(WIDE) ?? px);
   return mostBeside(width);
 }
 

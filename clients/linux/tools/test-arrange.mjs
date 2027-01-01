@@ -1,16 +1,9 @@
 // run: node clients/linux/tools/test-arrange.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { fakeHost } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
-const out = mkdtempSync(join(tmpdir(), "arrange-"));
-writeFileSync(join(out, "package.json"), '{"type":"module"}');
-for (const f of ["dactyl-arrange.js", "dactyl-save.js"]) {
-  writeFileSync(join(out, f), readFileSync(`${here}shared/${f}`, "utf8").replace(/^import (.*) from "herdr";$/m,
-    (_m, names) => names.slice(1, -1).split(",").map((n) => `const ${n.trim()} = (...a) => globalThis.H.${n.trim()}(...a);`).join("\n")));
-}
-const { arranged, followOptions, LAYOUTS } = await import(join(out, "dactyl-arrange.js"));
+const { arranged, followOptions, LAYOUTS } = await fakeHost({})("dactyl-arrange.js");
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };

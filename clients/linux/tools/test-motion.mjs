@@ -343,9 +343,9 @@ world.shared = {};
 {
   const file = (right) => {
     const side = { id: "sidebar", size: { px: 272 } };
-    const work = { id: "work", children: [{ id: "tabs", size: { px: 52 } }, { id: "work-body", children: [
+    const work = { id: "work", type: "column", children: [{ id: "tabs", size: { px: 52 } }, { id: "work-body", type: "row", children: [
       { id: "left", size: { px: 8 }, hidden: true }, { id: "sheet" }, { id: "right", size: { px: 8 } }] }] };
-    return { children: right ? [work, side] : [side, work] };
+    return { type: "row", divider: { width: 1 }, children: right ? [work, side] : [side, work] };
   };
   let tree, side, sheet, log;
   const open = (right = false) => {
@@ -354,6 +354,7 @@ world.shared = {};
     sheet = tree.children.find((n) => n.id === "work").children[1].children[1];
     log = [];
     timers.length = 0;
+    clock.now += 1000;
     world.shared = { layout: "dactyl" };
   };
   globalThis.H.layout = () => tree;
@@ -426,8 +427,9 @@ world.shared = {};
   open();
   sheet.size = { px: 500 };
   side.size.px = 10;
+  world.shared[motion.LOOSE] = { dactyl: 2, mine: 1 };
   motion.mendSide();
-  check("a width left on the terminal goes", sheet.size.weight === 1 && side.size.px === 10);
+  check("a width left on the terminal goes, its weight comes back", sheet.size.weight === 2 && side.size.px === 10);
   motion.mendSide();
   check("a sidebar dragged to nothing comes back", side.size.px === 44);
 

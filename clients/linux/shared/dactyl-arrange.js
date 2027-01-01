@@ -1,5 +1,6 @@
 import { layout, layoutOptions, shared, setShared, run, appHome, notify } from "herdr";
 import { editJson } from "./dactyl-save.js";
+import { putSide } from "./dactyl-motion.js";
 
 export const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
 
@@ -65,8 +66,8 @@ export function followOptions() {
   if (was === sidebar) return;
   setShared("dactyl.sidebar.option", sidebar);
   setShared("dactyl.sidebar.folded", null);
-  if (sidebar === "hidden") run("layout.hide", { id: "sidebar" });
-  else if (was === "hidden") run("layout.show", { id: "sidebar" });
+  if (sidebar === "hidden") putSide(true);
+  else if (was === "hidden") putSide(false);
 }
 
 export const changeSettings = (change) => editJson(`${appHome()}/settings.json`, (s) => change(s ?? {}))

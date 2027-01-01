@@ -243,7 +243,10 @@ export const SIDE_MS = 220;
 const SIDE_FADE = 100;
 const SIDE_FRAME = 8;
 const SIDE_LEAST = 44;
-const DIVIDER = 1;
+// the weight that each layout's sheet had before a slide gave it a width, until it is seen to have it back
+export const LOOSE = "dactyl.sidebar.loose";
+// layout() shows what a command did a moment after it
+const BEHIND = 100;
 // a record older than this was left by a reload that lost the timer
 const STALE = 1000;
 
@@ -264,11 +267,15 @@ export function sliding() {
   return s && s.layout === shared("layout") && Date.now() - s.at < STALE ? s : null;
 }
 
+let ended = null;
+
+const justEnded = (side) => (ended && ended.layout === shared("layout") && Date.now() - ended.at < BEHIND && widthOf(side) !== ended.px ? ended : null);
+
 // the sidebar as it is, or as it will be when a slide ends
 export function sideNow() {
   const side = find(layout(), "sidebar");
   if (!side) return null;
-  const s = sliding();
+  const s = sliding() ?? justEnded(side);
   return s ? { hidden: s.out, px: s.px } : { hidden: Boolean(side.hidden), px: widthOf(side) };
 }
 
@@ -277,12 +284,22 @@ export const sideShown = () => {
   return Boolean(side) && !side.hidden && side.px >= 160;
 };
 
-function endSide({ out, px }) {
+const weightBefore = () => (shared(LOOSE) ?? {})[shared("layout")];
+
+function setLoose(weight) {
+  const { [shared("layout")]: _, ...rest } = shared(LOOSE) ?? {};
+  setShared(LOOSE, weight === undefined ? rest : { ...rest, [shared("layout")]: weight });
+}
+
+// asked: it was shown when the slide began, so if it is hidden now someone else did that, and it stays
+function endSide({ out, px, total }, asked = false) {
   const whole = () => run("layout.resize", { id: "sidebar", px });
   if (!out) whole();
-  run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
-  run("layout.resize", { id: "sheet", weight: 1 });
+  if (!asked) run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
+  const weight = weightBefore();
+  if (weight !== undefined) run("layout.resize", { id: "sheet", weight });
   if (out) whole();
+  ended = { out, px, total, layout: shared("layout"), at: Date.now() };
   setShared(SIDE, null);
 }
 
@@ -291,6 +308,13 @@ export function endSlide() {
   const s = shared(SIDE);
   if (s) endSide(s);
   return Boolean(s);
+}
+
+// shows or hides it at once, also in the middle of a slide
+export function putSide(out) {
+  const s = sliding();
+  if (s) endSide({ ...s, out });
+  else run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
 }
 
 let thin = null;
@@ -302,11 +326,31 @@ export function mendSide() {
   if (s) return;
   const tree = layout();
   const side = find(tree, "sidebar");
-  if (find(tree, "sheet")?.size?.px) run("layout.resize", { id: "sheet", weight: 1 });
+  const weight = weightBefore();
+  if (weight !== undefined) {
+    if (find(tree, "sheet")?.size?.px) run("layout.resize", { id: "sheet", weight });
+    else setLoose(undefined);
+  }
   // layout() is a moment behind, and a drag may still go on
   const was = thin;
   thin = side && !side.hidden && widthOf(side) < SIDE_LEAST ? widthOf(side) : null;
   if (thin !== null && thin === was) run("layout.resize", { id: "sidebar", px: SIDE_LEAST });
+}
+
+const inset = (node) => Boolean(node.gap || node.border || [node.padding].flat().some(Boolean));
+
+// the width of what stands beside the sheet under the bar, or null in a layout of another shape, where no width for the sheet is known
+function besideSheet(tree) {
+  const shown = tree?.type === "row" ? tree.children.filter((n) => n.id !== "sidebar" && !n.hidden) : [];
+  const work = shown[0];
+  const body = work?.children?.find((n) => n.id === "work-body");
+  const sheet = body?.children?.find((n) => n.id === "sheet");
+  if (shown.length !== 1 || work.id !== "work" || work.size?.px || !tree.children.some((n) => n.id === "sidebar")) return null;
+  if (work.type !== "column" || body?.type !== "row" || !sheet || !work.children.some((n) => n.id === "tabs")) return null;
+  if (body.divider || sheet.hidden || [tree, work, body].some(inset)) return null;
+  if (sheet.size?.px && weightBefore() === undefined) return null;
+  const others = body.children.filter((n) => n !== sheet && !n.hidden);
+  return others.every((n) => n.size?.px) ? others.reduce((sum, n) => sum + n.size.px, 0) : null;
 }
 
 // bar is the width of the top bar, which is as wide as what is beside the sidebar. open is the width to open at
@@ -317,32 +361,37 @@ export function toggleSide(cx, bar, open) {
   const out = !now.hidden;
   const px = out ? now.px : open ?? now.px;
   const tree = layout();
-  const total = was?.total ?? bar + (now.hidden ? 0 : now.px + DIVIDER);
-  const beside = (find(tree, "work-body")?.children ?? []).reduce((n, c) => n + (c.id === "sheet" || c.hidden ? 0 : c.size?.px ?? 0), 0);
-  const sheet = total - (out ? 0 : px + DIVIDER) - beside;
-  if (reduced() || hidden() || !(sheet > 0)) {
-    if (was) return endSide({ out, px });
+  const side = find(tree, "sidebar");
+  const beside = besideSheet(tree);
+  const divider = tree.divider?.width ?? 0;
+  const total = (was ?? justEnded(side))?.total ?? bar + (now.hidden ? 0 : now.px + divider);
+  const sheet = total - (out ? 0 : px + divider) - beside;
+  if (reduced() || hidden() || beside === null || !(sheet > 0)) {
+    if (was) return endSide({ ...was, out, px });
     if (!out && px !== now.px) run("layout.resize", { id: "sidebar", px });
     run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
     return;
   }
   const at = Date.now();
-  const from = was ? widthOf(find(tree, "sidebar")) : out ? px : 0;
+  const from = was ? widthOf(side) : out ? px : 0;
   const to = out ? 0 : px;
   const next = { out, at, px, total, layout: shared("layout") };
+  ended = null;
   setShared(SIDE, next);
+  if (weightBefore() === undefined) setLoose(find(tree, "sheet").size?.weight ?? 1);
   if (!was && !out) run("layout.resize", { id: "sidebar", px: 0 });
   run("layout.resize", { id: "sheet", px: sheet });
-  if (!was && !out) run("layout.show", { id: "sidebar" });
+  if (!out) run("layout.show", { id: "sidebar" });
   cx.spawn(async (cx) => {
     await cx.sleep(SIDE_FRAME);
     const began = Date.now();
     for (;;) {
       await cx.sleep(SIDE_FRAME);
       if (shared(SIDE)?.at !== at) return;
+      if (shared("layout") !== next.layout) return endSide(next);
       const t = (Date.now() - began) / SIDE_MS;
       const width = Math.round(from + (to - from) * settled(t));
-      if (Math.abs(width - to) <= 1 || shared("layout") !== next.layout) return endSide(next);
+      if (Math.abs(width - to) <= 1) return endSide(next, !out);
       run("layout.resize", { id: "sidebar", px: width });
     }
   });
