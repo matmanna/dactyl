@@ -393,7 +393,8 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   check("and the worktree of the shown session", d.view.problem.startsWith("This session is in that worktree.") && existsSync(folder(at, "docs")), d.view.problem);
   d = await Driver.open(at, ["delete", "s2"]);
   check("else it asks, and deletes nothing yet", d.row().includes("Delete fix/sums?") && existsSync(folder(at, "fix/sums")), d.view.problem);
-  wait(1000);
+  await d.key("ctrl-d");
+  check("the first press of a key after a click in the menu is no answer", existsSync(folder(at, "fix/sums")) && Boolean(d.view.act));
   await d.key("ctrl-d");
   check("the key does it, closes that session, and the list goes on", !existsSync(folder(at, "fix/sums")) && !state.spaces.some((s) => s.id === "s2") && !d.view.problem && d.view.rows()[0].title === "main", d.view.problem);
   d = await Driver.open(at, ["rename", "closed"]);
@@ -510,6 +511,37 @@ for (const stall of [1700, 2500, 60000]) {
   wait(200);
   await d.down("ctrl-d");
   check("the one after that is", there(at) === "docs,totals", d.view.problem);
+}
+// the menu's guard had the key going down, and the window stalled before the list heard any of it
+for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
+  for (const key of ["ctrl-d", "ctrl-b", "enter"]) {
+    const at = three();
+    const d = await Driver.open(at, ["delete", "cart"]);
+    wait(2000);
+    await d.down(key, key === "enter" ? {} : marks);
+    check(`${system}: the first repeat of ${key} heard after a stall deletes nothing`, there(at) === "cart,docs,totals" && Boolean(d.view.act), there(at));
+  }
+}
+// what is typed right after a click in the menu is for the list, not for the guard
+{
+  const at = three();
+  const { new: make } = InputState;
+  let focused = 0;
+  InputState.new = (options) => ({ ...make(options), focus() { focused++; } });
+  const opened = async (verb, key) => {
+    const later = [];
+    work.openWorktrees(verb, "cart", key);
+    const view = new List();
+    view.appear = {};
+    view.init(null, { ...cx, timer: { after: (ms, f) => later.push([ms, f]) } });
+    await settle();
+    focused = 0;
+    for (const [ms, f] of later) if (!ms) f(cx);
+    return focused;
+  };
+  check("a list opened by a click takes the keyboard back at once", await opened("new", null) === 1);
+  check("one opened by a key waits", await opened("new", "enter") === 0);
+  InputState.new = make;
 }
 {
   const at = three();

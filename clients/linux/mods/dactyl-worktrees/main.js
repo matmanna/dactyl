@@ -25,7 +25,7 @@ const NAME = "Name the new branch";
 const LOOKING = "Looking for work that is only here";
 // an answer this soon after the question was not meant for it
 const SOON = 500;
-// how long after a click in the menu another one there can belong to it, and a key can be down that the list did not hear of
+// how long after a click in the menu another one there can belong to it
 const FROM_MENU = 1500;
 const STILL = 6;
 
@@ -61,7 +61,10 @@ export default class DactylWorktrees extends View {
     this.handle = cx.focus_handle();
     bindTabs(cx);
     if (checking()) return;
-    cx.timer.after(300, () => (this.act?.input ?? this.input).focus());
+    const type = () => (this.act?.input ?? this.input).focus();
+    // after a click the menu's guard opens with the keyboard, and what is typed then is meant for the list
+    if (this.clickedOpen) cx.timer.after(0, type);
+    cx.timer.after(300, type);
     cx.spawn(async (cx) => {
       try { await this.load(cx); } catch (e) { this.state = String(e?.message ?? e); }
       cx.notify();
@@ -87,9 +90,9 @@ export default class DactylWorktrees extends View {
     this.input.focus();
   }
 
-  // the menu's guard has the keyboard at first, so the first that is heard of a key held since then is a repeat
+  // a key can be down since before the list had the keyboard, and a stall makes its repeats as late as any press
   repeats(key, held) {
-    const unsure = this.clickedOpen && this.act && !this.act.input && Date.now() - this.openedAt < FROM_MENU && !this.keys.knows(key);
+    const unsure = this.clickedOpen && this.act && !this.act.input && !this.keys.knows(key);
     return this.keys.repeats(key, held) || unsure;
   }
 

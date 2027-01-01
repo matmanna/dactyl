@@ -1845,6 +1845,16 @@ G -C "$WD/shop" config branch.used.description words
 code "worktree rm --branch once it is free, with a locked worktree that is gone" 0 RW rm --branch used
 eq "leaves no settings or log of the branch" "$(G -C "$WD/shop" config --get-regexp '^branch[.]used' ; ls "$WD/shop/.git/logs/refs/heads" | grep -x used)" ""
 G -C "$WD/shop" worktree unlock "$W/usb"; G -C "$WD/shop" worktree prune
+# a no-break space at the end of a name is part of it
+NB=$'nb\xc2\xa0'
+G -C "$WD/shop" worktree add -q -b "$NB" "$W/nb" used-kept
+G -C "$WD/shop" worktree add -q -f "$W/second" "$NB"
+G -C "$W/second" bisect start "$NB" main >/dev/null
+has "worktree rm --branch of one being bisected, its name ending in a no-break space" "$(RW rm --branch "$NB" 2>&1)" 'is in use in another worktree'
+eq "and it is there" "$(ls -d "$W/nb") $(G -C "$WD/shop" branch --list "$NB" --format='%(refname:short)')" "$W/nb $NB"
+G -C "$W/second" bisect reset >/dev/null 2>&1
+G -C "$WD/shop" worktree remove --force "$W/second"
+code "and goes once it is free" 0 RW rm --branch "$NB"
 # what changes while the command runs: a git that first does what is in git-hook, once
 REAL_GIT="$(command -v git)"
 cat >"$D/bin/git" <<EOF

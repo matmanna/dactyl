@@ -1020,7 +1020,7 @@ def used_elsewhere(trees, tree):
             for name in ("rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name", "BISECT_START"):
                 try:
                     with open(os.path.join(folder, name), errors="replace") as f:
-                        if any(line.strip().removeprefix("refs/heads/") == branch for line in f):
+                        if any(line.rstrip("\r\n").removeprefix("refs/heads/") == branch for line in f):
                             return True
                 except FileNotFoundError:
                     pass
