@@ -385,6 +385,161 @@ hand.say = told.append
 hand.keep("links", "0123456789", None, "No agent")
 check("in the address row", told, ["No agent. The result is too long to copy"])
 
+import time  # noqa: E402
+LONG = "https://a.dev/boats/list?page=2&sort=name"
+
+
+def row(url=LONG, cols=100):
+    """a pane with one page, whose address row takes real keys and presses, and the texts it copied"""
+    tab, copied = pane.Tab("T8"), []
+    tab.url, tab.session = url, "S"
+    made = browser(tabs=[tab], at="T8", fg=None, cols=cols, rows=30, cell=(8, 18), scale=1.0, zoom=1.0, pixels=False, held=0, over=None, hits=[], clicks=(0.0, None, -1, -1, 0), notes=[], touched=0.0,
+                   pictures=None, rimmed=False, shown=0, tools=SimpleNamespace(busy=False, notice=None, now=None), ack=None, moves=[], hover=None, rolling=None, sharp=False, asking=0.0)
+    made.write = lambda data: copied.append(base64.b64decode(data[7:-2]).decode()) if data.startswith(b"\x1b]52;c;") else None
+    made.touch = lambda e, now: None
+    return made, copied
+
+
+def drawn(made):
+    """the row as it is shown: where the address starts, its text with the selection in brackets, and the cursor's cell"""
+    text, hits, _, cursor, _ = made.tool_row()
+    made.hits = [(made.top - 1, a, b, what) for a, b, what in hits]
+    left = next(a for a, _, what in hits if what == ("address",)) + 1
+    field = text.replace("\x1b[7m", "[").replace("\x1b[27m", "]")
+    return left, re.sub(r"\x1b[^m]*m", "", field)[left:].split("  ")[0], None if cursor is None else cursor - left
+
+
+def types(made, *parts):
+    for part in parts:
+        drawn(made)
+        made.typed(events(part))
+
+
+def at_cell(made, cell, kind="M", button=0):
+    return b"\x1b[<%d;%d;1%s" % (button, drawn(made)[0] + cell + 1, kind.encode())
+
+
+def click(made, cell, times=1):
+    for _ in range(times):
+        types(made, at_cell(made, cell), at_cell(made, cell, "m"))
+
+
+def drag(made, start, *cells, rest=True):
+    if rest:
+        made.clicks = (0.0, None, -1, -1, 0)
+    types(made, at_cell(made, start))
+    for cell in cells:
+        types(made, at_cell(made, cell, button=32))
+    types(made, at_cell(made, cells[-1], "m"))
+
+
+CTRL_C, CTRL_L, CTRL_X = b"\x03", b"\x0c", b"\x18"
+bar, copied = row()
+types(bar, CTRL_L, CTRL_C)
+check("ctrl-c copies the whole address and leaves it selected", (copied, drawn(bar)[1]), ([LONG], f"[{LONG}]"))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[2;5~")
+check("so does ctrl-insert", (copied, drawn(bar)[1]), ([LONG], f"[{LONG}]"))
+bar, copied = row(cols=34)
+types(bar, CTRL_L, CTRL_C)
+check("also the part that does not fit in the row", (copied, len(drawn(bar)[1]) < len(LONG)), ([LONG], True))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[H", CTRL_C, CTRL_X)
+check("with nothing selected ctrl-c and ctrl-x do nothing", (copied, drawn(bar)[1:]), ([], (LONG, 0)))
+types(bar, b"\x16")
+check("ctrl-v, which brings no text, changes nothing", (copied, drawn(bar)[1]), ([], LONG))
+bar, copied = row()
+types(bar, CTRL_L, CTRL_X)
+check("ctrl-x cuts", (copied, bar.edit.text, bar.edit.at), ([LONG], "", 0))
+bar, copied = row("data:text/html," + "a" * 200000)
+types(bar, CTRL_L, CTRL_X)
+check("an address too long to copy is not cut", (copied, len(bar.edit.text)), ([], 200015))
+began = time.perf_counter()
+types(bar, b"\x1b[D", b"\x1b[F", b"\x1bb", b"\x1bf", b"\x17", b"\x15")
+check("the keys take no time in a long one", (time.perf_counter() - began < 1, bar.edit.text), (True, ""))
+bar, copied = row("http://a.dev/\x1b]0;x\x07\x9b1m")
+types(bar, CTRL_L, CTRL_C)
+check("no control characters are copied", copied, ["http://a.dev/]0;x1m"])
+
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[F", b"\x1b[1;2D" * 4)
+check("shift-left selects from the end", drawn(bar)[1], LONG[:-4] + "[name]")
+types(bar, b"\x1b[1;2C", CTRL_C)
+check("and shift-right gives back, ctrl-c copies that part", (copied, drawn(bar)[1]), (["ame"], LONG[:-3] + "[ame]"))
+types(bar, b"\x1b[D")
+check("an arrow alone goes to the selection's end on its side", drawn(bar)[1:], (LONG, len(LONG) - 3))
+types(bar, b"\x1b[1;2H")
+check("shift-home selects to the start", drawn(bar)[1], f"[{LONG[:-3]}]ame")
+types(bar, b"\x1b[C", b"\x1b[1;2F")
+check("shift-end to the end", drawn(bar)[1], LONG[:-3] + "[ame]")
+types(bar, b"\x1b[F", b"\x1b[1;6D", b"\x1b[1;6D")
+check("ctrl-shift-left selects by word", drawn(bar)[1], LONG[:-9] + "[sort=name]")
+types(bar, b"\x1b[H", b"\x1b[1;6C", b"\x1b[1;4C")
+check("ctrl-shift-right too, and alt-shift-right", drawn(bar)[1], "[https://a].dev/boats/list?page=2&sort=name")
+types(bar, b"\x1b[F", b"\x1bb")
+word = drawn(bar)[2]
+types(bar, b"\x1bb", b"\x1bf")
+check("what the window sends for ctrl-left and ctrl-right moves by word", (word, drawn(bar)[1:]), (len(LONG) - 4, (LONG, len(LONG) - 5)))
+types(bar, b"\x01", b"\x1b[D")
+check("left after all was selected goes to the start", drawn(bar)[1:], (LONG, 0))
+types(bar, b"\x1b[1;2C" * 5, b"ftp")
+check("typing replaces what is selected", drawn(bar)[1], "ftp" + LONG[5:])
+types(bar, b"\x1b[1;2D" * 3, b"\x7f")
+check("backspace deletes it", drawn(bar)[1:], (LONG[5:], 0))
+
+bar, copied = row()
+click(bar, 9)
+check("the first press selects all", drawn(bar)[1:], (f"[{LONG}]", None))
+bar.clicks = (0.0, None, -1, -1, 0)
+click(bar, 9)
+check("the next one places the cursor", drawn(bar)[1:], (LONG, 9))
+click(bar, 11, 2)
+check("a double click selects a word", drawn(bar)[1], "https://a.[dev]/boats/list?page=2&sort=name")
+click(bar, 11)
+check("a third press all of it", drawn(bar)[1], f"[{LONG}]")
+bar, copied = row()
+click(bar, 7, 2)
+check("a double click on a resting address takes the word that was under it", drawn(bar)[1], "https://a.dev/[boats]/list?page=2&sort=name")
+bar, copied = row()
+click(bar, 6, 2)
+check("also from its first character", drawn(bar)[1], "https://a.dev/[boats]/list?page=2&sort=name")
+bar, copied = row()
+types(bar, CTRL_L)
+drag(bar, 14, 15, 19)
+types(bar, CTRL_C)
+check("a drag selects, and ctrl-c copies it", (drawn(bar)[1], copied), ("https://a.dev/[boats]/list?page=2&sort=name", ["boats"]))
+drag(bar, 19, 17, 14)
+check("also to the left", (drawn(bar)[1], bar.edit.at), ("https://a.dev/[boats]/list?page=2&sort=name", 14))
+drag(bar, 19, 25, 200)
+check("and past the end of the row", drawn(bar)[1], LONG[:19] + f"[{LONG[19:]}]")
+types(bar, at_cell(bar, 4), at_cell(bar, 30, button=35), at_cell(bar, 20, button=32))
+check("a move with no button held ends a drag", drawn(bar)[1:], (LONG, 4))
+bar, copied = row()
+types(bar, at_cell(bar, 9), b"\x1b[<32;%d;9M" % (drawn(bar)[0] + 15), b"\x1b[<0;%d;9m" % (drawn(bar)[0] + 15))
+check("a drag that leaves the row stays in the address, and the page hears nothing of it", (drawn(bar)[1], bar.held, bar.edit.pull), ("https://a[.dev/]boats/list?page=2&sort=name", 0, None))
+bar, copied = row(cols=34)
+types(bar, CTRL_L)
+drag(bar, 5, -1, -2, -3)
+types(bar, CTRL_C)
+check("a drag over the left end moves a long address", (LONG.find(copied[0]) < LONG.find(drawn(bar)[1].replace("[", "").replace("]", "")) + 1, len(copied[0])), (True, 8))
+
+paste = lambda text: b"\x1b[200~" + text + b"\x1b[201~"  # noqa: E731
+for name, text in (("a line break at its end", b"b.dev/x\r"), ("spaces around it", b"  b.dev/x \n"), ("several lines", b"b.dev\r\n  /x\n")):
+    bar, copied = row()
+    sent.clear()
+    types(bar, CTRL_L, paste(text))
+    check(f"a paste with {name} replaces the selection and opens nothing", (drawn(bar)[1:], sent), (("b.dev/x", 7), []))
+types(bar, b"\r")
+check("until enter", (bar.edit, bar.tab.url), (None, "https://b.dev/x"))
+bar, copied = row()
+types(bar, CTRL_L, paste(b"\n"))
+check("a paste of nothing leaves the address", drawn(bar)[1], f"[{LONG}]")
+bar.key("escape", 0, "")
+check("escape leaves the row as it was", (bar.edit, bar.tab.url), (None, LONG))
+check("where a cell of a resting address is in the whole one",
+      [url[termio.under(url, 40, cell):] for url, cell in (("https://me@a.dev/b", 0), ("https://a.dev/b", 6), ("file:///home/b", 5), ("about:version", 6), ("https://a.dev/", 30))],
+      ["a.dev/b", "b", "/b", "version", ""])
+
 wide = pagetools.Tools(SimpleNamespace(scale=2, shooting=lambda on: None), lambda: tempfile.gettempdir())
 steps = wide.shoot(None, True, True)
 next(steps)

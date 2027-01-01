@@ -102,7 +102,7 @@ SAID = {
     "ERR_FILE_NOT_FOUND": "There is no file at {path}.", "ERR_ACCESS_DENIED": "{path} cannot be read.",
     "HTTP ERROR": "{host} answered with an error and no page.",
 }
-WORD = re.compile(r"[^/.\s:?&=#]*[/.\s:?&=#]*$")
+WORD, MARKS = re.compile(r"[/.\s:?&=#]*[^/.\s:?&=#]*"), re.compile(r"[/.\s:?&=#]")
 # what a page put on the clipboard itself is kept for the program to ask for, under a name made up at each start
 COPIES = """(() => { let last = "";
   const c = window.Clipboard && Clipboard.prototype, write = c && c.writeText;
@@ -992,10 +992,10 @@ class Browser:
         width = max(end - at - 2, 4)
         cursor = None
         if self.edit:
-            start = max(0, self.edit.at - width + 1)
-            text = self.edit.text[start:start + width]
-            field, size = f"\x1b[7m{text}\x1b[27m" if self.edit.fresh and text else text, termio.cells(text)
-            cursor = at + 1 + self.edit.at - start
+            before, picked, after, cursor = self.edit.view(width)
+            field, size = before + (f"\x1b[7m{picked}\x1b[27m" if picked else "") + after, termio.cells(before + picked + after)
+            # a block cursor beside the selection looks like one more selected character
+            cursor = None if picked else cursor + at + 1
         else:
             host, rest = termio.shown("" if not tab or tab.url == "about:blank" else tab.url, width)
             field, size = (self.color(1, host) if host else "") + (self.color(0.55 if host else 1, rest) if rest else ""), termio.cells(host + rest)
@@ -1191,6 +1191,12 @@ class Browser:
             self.use("pick")
             return
         if self.edit:
+            if mods == CTRL and (name == "insert" or name == "char" and text in ("c", "x")):
+                chosen = termio.plain(self.edit.chosen())
+                if chosen and self.clip(chosen) and text == "x":
+                    self.edit.insert("")
+                    self.redraw = True
+                return
             done = self.edit.key(name, mods, text)
             if done is not None:
                 self.edit = None
@@ -1201,7 +1207,7 @@ class Browser:
             return
         char = text if name == "char" else None
         if mods == CTRL and char == "l" or name == "f6":
-            self.edit = Edit(tab.url if tab.url != "about:blank" else "")
+            self.edit = Edit(address_of(tab))
         elif mods == ALT and (name in ("left", "right") or char in (",", ".")):
             self.history(tab, -1 if name == "left" or char == "," else 1)
         elif mods == CTRL and char == "r" or name == "f5":
@@ -1237,7 +1243,7 @@ class Browser:
             self.tools.say(why[:1].upper() + why[1:])
         return why
 
-    def press_chrome(self, row, col, button):
+    def press_chrome(self, row, col, button, px):
         tab = self.tab
         what = next((w for r, a, b, w in self.hits if r == row and a <= col < b), None)
         if not what or not tab:
@@ -1263,13 +1269,60 @@ class Browser:
         elif what[0] == "again":
             self.again(tab)
         elif what[0] == "address":
-            self.edit = Edit(tab.url if tab.url != "about:blank" else "")
+            self.press_address(px)
         elif what[0] == "new":
             self.new_tab()
         elif what[0] in ("pick", "screenshot"):
             self.use(what[0])
         elif what[0] == "devtools":
             self.devtools.ask()
+        self.redraw = True
+
+    def counted(self, button, col, row):
+        """how many quick presses at one place this one makes, up to 3"""
+        now = time.monotonic()
+        then, was, wcol, wrow, count = self.clicks
+        count = count % 3 + 1 if was == button and (wcol, wrow) == (col, row) and now - then < 0.4 else 1
+        self.clicks = (now, button, col, row, count)
+        return count
+
+    def in_address(self, px):
+        """the cell of the address at a pixel, with its fraction, and how many cells the address has"""
+        left, right = next((a + 1, b - 1) for _, a, b, what in self.hits if what == ("address",))
+        return px / self.cell[0] - left, right - left
+
+    def press_address(self, px):
+        cell, width = self.in_address(px)
+        count = self.counted("left", int(px // self.cell[0]), self.top - 1)
+        if not self.edit:
+            url = address_of(self.tab)
+            self.edit = Edit(url)
+            # the scheme comes into view now, so a second press finds the word that was under the first
+            self.edit.aimed = termio.under(url, width, int(cell))
+            self.edit.view(width)
+            at = self.edit.near(cell)
+            self.edit.pull = (px, at, at)
+            return
+        edit = self.edit
+        edit.touched = True
+        if count == 1:
+            edit.at, edit.mark, edit.aimed = edit.near(cell), None, None
+            edit.pull = (px, edit.at, edit.at)
+            return
+        if count == 2:
+            edit.mark, edit.at = edit.word(edit.under(cell) if edit.aimed is None else edit.aimed)
+        else:
+            edit.all()
+        edit.pull = (px, edit.mark or 0, edit.at)
+
+    def drag_address(self, px):
+        edit = self.edit
+        start, first, last = edit.pull
+        if start is not None and abs(px - start) < self.cell[0] / 2:
+            return
+        at = edit.near(self.in_address(px)[0])
+        edit.pull, edit.touched, edit.aimed = (None, first, last), True, None
+        edit.mark, edit.at = (last, at) if at < first else (first, max(at, last))
         self.redraw = True
 
     def mouse(self, kind, button, x, y, mods):
@@ -1279,13 +1332,22 @@ class Browser:
         px, py = (x - 1, y - 1) if self.pixels else ((x - 0.5) * cw, (y - 0.5) * ch)
         row, col = int(py // ch), int(px // cw)
         tab = self.tab
+        if self.edit and self.edit.pull:
+            if kind == "move" and button == "left":
+                if any(what == ("address",) for *_, what in self.hits):
+                    self.drag_address(px)
+                return
+            if kind != "wheel":
+                self.edit.pull = None
+            if kind == "release":
+                return
         over = next((w for r, a, b, w in self.hits if r == row and a <= col < b), None) if not self.held else None
         if over != self.over:
             self.over = over
             self.redraw = True
         if (row < self.top or over) and not self.held:
             if kind == "press":
-                self.press_chrome(row, col, button)
+                self.press_chrome(row, col, button, px)
             return
         if not tab or tab.dialog or tab.problem:
             return
@@ -1310,12 +1372,9 @@ class Browser:
                 self.edit = None
                 self.redraw = True
             self.moved_to()
-            now = time.monotonic()
-            then, was, wcol, wrow, count = self.clicks
-            count = count % 3 + 1 if was == button and (wcol, wrow) == (col, row) and now - then < 0.4 else 1
-            self.clicks = (now, button, col, row, count)
+            count = self.counted(button, col, row)
             self.held |= HELD[button]
-            self.pressed = now
+            self.pressed = time.monotonic()
             self.point(at, type="mousePressed", button=button, buttons=self.held, clickCount=count)
         elif kind == "release" and self.held & HELD[button]:
             self.moved_to()
@@ -1366,8 +1425,10 @@ class Browser:
                 self.mouse(*e[1:])
             elif kind == "paste":
                 if self.edit:
-                    self.edit.insert(termio.plain(e[1]))
-                    self.redraw = True
+                    text = "".join(termio.plain(line) for line in e[1].splitlines())
+                    if text:
+                        self.edit.insert(text)
+                        self.redraw = True
                 elif self.tools.busy:
                     pass
                 elif self.tab and not self.tab.dialog:
@@ -1847,21 +1908,85 @@ class DevtoolsPane(Browser):
         self.redraw = False
 
 
+def address_of(tab):
+    return "" if tab.url == "about:blank" else termio.plain(tab.url)
+
+
 class Edit:
-    """the address while it is being typed. fresh means all of it is selected"""
+    """the address while it is being typed. what lies between at, the cursor, and mark is selected"""
+    # the first character in view, the press that is being dragged, and the character the first press was on
+    start, pull, aimed = 0, None, None
 
     def __init__(self, text):
         self.text = text
-        self.at = len(text)
-        self.fresh = bool(text)
         self.touched = False
+        self.all()
+
+    def all(self):
+        self.at, self.mark = len(self.text), 0 if self.text else None
+
+    def span(self):
+        return (self.at, self.at) if self.mark is None else (min(self.at, self.mark), max(self.at, self.mark))
+
+    def chosen(self):
+        first, last = self.span()
+        return self.text[first:last]
 
     def insert(self, text):
-        if self.fresh:
-            self.text, self.at = "", 0
-        self.fresh, self.touched = False, True
-        self.text = self.text[:self.at] + text + self.text[self.at:]
-        self.at += len(text)
+        first, last = self.span()
+        self.text = self.text[:first] + text + self.text[last:]
+        self.at, self.mark, self.touched = first + len(text), None, True
+
+    def back(self, end, width):
+        """the first character of those before end that fit in that many cells"""
+        while end and termio.cells(self.text[end - 1]) <= width:
+            end -= 1
+            width -= termio.cells(self.text[end])
+        return end
+
+    def view(self, width):
+        """the part in view: before, in and after the selection, and the cursor's cell"""
+        ends = self.back(len(self.text), width - 1)
+        self.start = min(max(self.start, self.back(self.at, width - 1)), self.at, ends)
+        end = self.start + len(termio.fits(self.text[self.start:self.start + width * 2], width))
+        first, last = (min(max(n, self.start), end) for n in self.span())
+        return self.text[self.start:first], self.text[first:last], self.text[last:end], termio.cells(self.text[self.start:self.at])
+
+    def under(self, cell):
+        """the character at a cell of the view"""
+        if cell < 0:
+            return max(self.start - 1, 0)
+        return min(self.start + len(termio.fits(self.text[self.start:], int(cell))), len(self.text))
+
+    def near(self, cell):
+        """where the cursor goes for a press there. the far half of a character is the place after it"""
+        return self.under(math.floor(cell + 0.49))
+
+    def word(self, at):
+        """the word at a character, or the one mark that is there"""
+        at = min(at, max(len(self.text) - 1, 0))
+        if MARKS.match(self.text, at):
+            return at, at + 1
+        found = MARKS.search(self.text, at)
+        return self.back_word(at + 1), found.start() if found else len(self.text)
+
+    def back_word(self, at=None):
+        """the start of the word before the cursor, or before another place"""
+        at = self.at if at is None else at
+        while at and MARKS.match(self.text, at - 1):
+            at -= 1
+        while at and not MARKS.match(self.text, at - 1):
+            at -= 1
+        return at
+
+    def move(self, to, extend):
+        if not extend:
+            self.mark = None
+        elif self.mark is None:
+            self.mark = self.at
+        self.at = to
+        if self.mark == to:
+            self.mark = None
 
     def key(self, name, mods, text):
         """None while typing goes on, else the address to open ("" to leave it as it was)"""
@@ -1872,27 +1997,31 @@ class Edit:
         if name == "char" and not mods & (CTRL | ALT | META):
             self.insert(text)
             return None
-        fresh, self.fresh, self.touched = self.fresh, False, True
+        self.touched = True
         held = text if name == "char" and mods == CTRL else None
-        if name in ("backspace", "delete") and fresh or held == "u":
-            self.text, self.at = "", 0
-        elif name == "backspace" and mods & (CTRL | ALT) or held == "w":
-            keep = WORD.sub("", self.text[:self.at])
-            self.text, self.at = keep + self.text[self.at:], len(keep)
-        elif name == "backspace" and self.at:
-            self.text, self.at = self.text[:self.at - 1] + self.text[self.at:], self.at - 1
-        elif name == "delete":
-            self.text = self.text[:self.at] + self.text[self.at + 1:]
+        # the window sends these two for ctrl-left and ctrl-right
+        name = {"b": "left", "f": "right"}.get(text, name) if name == "char" and mods == ALT else name
+        words, extend = mods & (CTRL | ALT), bool(mods & SHIFT)
+        first, last = self.span()
+        if held == "u":
+            self.text, self.at, self.mark = "", 0, None
+        elif name in ("backspace", "delete") or held == "w":
+            if first == last and name == "delete":
+                last = min(last + 1, len(self.text))
+            elif first == last:
+                first = self.back_word() if words else max(last - 1, 0)
+            self.at, self.mark = last, first
+            self.insert("")
         elif name == "left":
-            self.at = 0 if fresh else max(self.at - 1, 0)
+            self.move(self.back_word() if words else max(self.at - 1, 0) if extend or first == last else first, extend)
         elif name == "right":
-            self.at = min(self.at + 1, len(self.text))
+            self.move(WORD.match(self.text, self.at).end() if words else min(self.at + 1, len(self.text)) if extend or first == last else last, extend)
         elif name == "home":
-            self.at = 0
+            self.move(0, extend)
         elif name == "end" or held == "e":
-            self.at = len(self.text)
+            self.move(len(self.text), extend)
         elif held == "a":
-            self.at, self.fresh = len(self.text), bool(self.text)
+            self.all()
         return None
 
 
