@@ -220,10 +220,14 @@ def _label(blocks, key):
     return next((b["rec"]["labels"][key] for b in blocks if (b["rec"].get("labels") or {}).get(key)), None)
 
 
+# the longest wait before each further try, 0.62 s in all: a lua host does nothing else meanwhile
+WAITS = (0.02, 0.04) + (0.08,) * 7
+
+
 def edit(call, change, name=DOC):
     """apply change(document) and write it back, again if someone else wrote first"""
-    import copy
-    for attempt in range(6):
+    import copy, random, time
+    for attempt in range(len(WAITS) + 1):
         got = call("doc.get", {"name": name}) or {}
         value = got.get("value") if isinstance(got.get("value"), dict) else {}
         before = json.dumps(value, sort_keys=True)
@@ -235,9 +239,13 @@ def edit(call, change, name=DOC):
             return result, got.get("version") or 0
         try:
             done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
-        except Exception:
-            if attempt == 5:
+        except Exception as e:
+            late = getattr(e, "kind", None) == "conflict"
+            if attempt == (len(WAITS) if late else 5):
                 raise
+            # writers that start together would meet again
+            if late:
+                time.sleep(random.uniform(0, WAITS[attempt]))
             continue
         return result, (done or {}).get("version") or (got.get("version") or 0) + 1
 
@@ -274,6 +282,20 @@ def materialize(doc, session):
             tab["root"] = {"id": w["raw"], "type": "row", "children": [tab["root"]]}
         for addr in missing:
             tab["root"].setdefault("children", []).append(_leaf(addr))
+
+
+def place(doc, world, *sessions):
+    """materialize() sessions as a fresh world has them: what has closed since they were looked up must not come back"""
+    raws = [s["raw"] for s in sessions if s]
+    for s in world.sessions:
+        if s["raw"] in raws:
+            materialize(doc, s)
+    return world
+
+
+def still(world, addr):
+    if addr not in world.records:
+        raise LayoutError("the block is closed")
 
 
 def _leaf(addr):
@@ -520,18 +542,21 @@ def join(doc, tid, anchor, direction, share=0.5):
     return _undo(was, doc, anchor, held[1]["id"])
 
 
-def part(doc, addr, tid, name, index=None, beside=None):
+def part(doc, addr, tid, name, index=None, beside=None, to=None):
     """give a pane of a split a tab of its own, at a position (0 based, None: after the tab it leaves).
-    its room goes to the pane it was put beside, or to the one before it"""
+    its room goes to the pane it was put beside, or to the one before it. `to` is another session for the tab, where None is the end"""
     held = locate(doc, addr)
     if not held:
         raise LayoutError("the block has no place in the layout")
     space, tab, _, parent = held
-    if parent is None or len(leaves(tab["root"])) < 2:
+    if parent is None or len(_inside(tab["root"])) < 2:
         raise LayoutError("the block already has a window of its own")
+    there = space if to is None else find_space(doc, to)
+    if there is None:
+        raise LayoutError("the session is closed")
     was = [_place_of(space, tab)]
     if index is None:
-        index = space["tabs"].index(tab) + 1
+        index = len(there["tabs"]) if to else space["tabs"].index(tab) + 1
     kids = parent["children"]
     at = kids.index(held[2])
     heir = next((c for c in kids if c is not held[2] and beside in leaves(c)), kids[at - 1] if at else kids[1] if len(kids) > 1 else None)
@@ -539,13 +564,52 @@ def part(doc, addr, tid, name, index=None, beside=None):
         heir["size"] = dict(heir.get("size") or {}, weight=_weight(heir) + _weight(held[2]))
     node = remove(doc, addr)
     node.pop("size", None)
-    space["tabs"].insert(index, {"id": tid, "name": name, "root": {"id": tid, "type": "row", "children": [node]}})
+    there["tabs"].insert(index, {"id": tid, "name": name, "root": {"id": tid, "type": "row", "children": [node]}})
     return _undo(was, doc, heir and _inside(heir)[0], tab["id"], tid)
 
 
+def send(doc, tid, sid, index=None):
+    """a whole tab to another session, at a position (0 based, None: the end). returns what restore() needs.
+    a session that gives its last tab goes, and restore() makes it again"""
+    space, tab = find_tab(doc, tid)
+    target = find_space(doc, sid)
+    if tab is None:
+        raise LayoutError("the window is closed")
+    if target is None:
+        raise LayoutError("the session is closed")
+    if target is space:
+        raise LayoutError("the window is already in that session")
+    was = {"tab": tid, "space": space.get("id"), "index": space["tabs"].index(tab), "to": sid, "at": doc["spaces"].index(space), "last": None}
+    if len(space["tabs"]) == 1:
+        was["last"] = {k: v for k, v in space.items() if k != "tabs"}
+    move_tab(doc, tid, sid, index)
+    return {"sent": was}
+
+
+def _send_back(doc, was):
+    here, tab = find_tab(doc, was["tab"])
+    home = find_space(doc, was["space"])
+    if tab is None or here.get("id") != was["to"]:
+        raise LayoutError("the panes have changed since")
+    if home is None and not was["last"]:
+        raise LayoutError("the session is closed")
+    if home is None:
+        home = dict(was["last"], tabs=[])
+        doc["spaces"].insert(was["at"], home)
+    here["tabs"].remove(tab)
+    home["tabs"].insert(was["index"], tab)
+    if not here["tabs"]:
+        doc["spaces"].remove(here)
+        return {"closed": [here.get("name") or ""]}
+    return {"closed": []}
+
+
 def restore(doc, undo):
-    """take back a join or a part, unless a pane of those tabs was opened, closed or moved since"""
+    """take back a send, or a join or a part unless a pane of those tabs was opened, closed or moved since.
+    returns the names of the sessions that gave their last tab and closed"""
     import copy
+    if undo.get("sent"):
+        return _send_back(doc, undo["sent"])
     before, since = copy.deepcopy(undo["before"]), []
     for tid, root in undo["after"].items():
         _, tab = find_tab(doc, tid)
@@ -554,13 +618,18 @@ def restore(doc, undo):
             raise LayoutError("the panes have changed since")
         since += pairs
     for was in before:
-        if find_space(doc, was["space"]) is None or was["tab"]["id"] not in undo["after"] and find_tab(doc, was["tab"]["id"])[1]:
+        if find_space(doc, was["space"]) is None:
+            raise LayoutError("the session is closed")
+        if was["tab"]["id"] not in undo["after"] and find_tab(doc, was["tab"]["id"])[1]:
             raise LayoutError("the panes have changed since")
-    kept = {was["tab"]["id"] for was in before}
+    kept, closed = {was["tab"]["id"] for was in before}, []
     for tid in undo["after"]:
         if tid not in kept:
             space, tab = find_tab(doc, tid)
             space["tabs"].remove(tab)
+            if not space["tabs"]:
+                doc["spaces"].remove(space)
+                closed.append(space.get("name") or "")
     for was in before:
         _, tab = find_tab(doc, was["tab"]["id"])
         _keep(was["tab"]["root"], since, undo.get("beside"))
@@ -568,6 +637,7 @@ def restore(doc, undo):
             tab["root"] = was["tab"]["root"]
         else:
             find_space(doc, was["space"])["tabs"].insert(was["index"], was["tab"])
+    return {"closed": closed}
 
 
 def drop(call, addr):

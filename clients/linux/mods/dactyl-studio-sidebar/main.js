@@ -2,7 +2,7 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, settings, notify } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, settings, focused, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
@@ -16,6 +16,9 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
+import { markedInto, heldInto, holdInto, startInto, dropInto, seenInto, staleInto, clearInto, aimInto, whyNotInto } from "./dactyl-into.js";
+import { move } from "./dactyl-moves.js";
+import { SLOP } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { editGroups, regroup } from "./dactyl-groups.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
@@ -83,6 +86,9 @@ export default class DactylStudioSidebar extends View {
     this.pressed = null;
     this.over = null;
     this.drag = new DragHold();
+    this.carrying = false;
+    this.keyed = false;
+    this.carryKeys = cx.focus_handle();
     this.filterAt = shared("dactyl.sidebar.filter") ?? null;
     this.filtering = false;
     this.filter = newField(cx, { placeholder: "Filter sessions" });
@@ -148,6 +154,7 @@ export default class DactylStudioSidebar extends View {
       .hover((s) => s.bg(t.hover))
       .active((s) => s.bg(t.selected).opacity(0.9))
       .on_hover((h, cx) => { if (h) this.drag.leave(space.id, cx); this.hover = h ? space.id : this.hover === space.id ? null : this.hover; cx.notify(); })
+      .when(!leaving && this.into?.over === space.id, (el) => el.child(this.target(space, t)))
       .child(this.rowStack(space, allPanes, t, tucked))
       .when(this.listsTabs(space), (el) => el.child(
         div().id(`fold-${space.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
@@ -240,9 +247,51 @@ export default class DactylStudioSidebar extends View {
   }
 
   heldRow(held, t) {
-    return h_flex().id("tab-held").w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F")
+    return h_flex().id("tab-held").opacity(this.into?.over ? 0 : 1).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F")
       .child(div().w(stackSize(TAB_TILE).w).flex_none().flex().justify_center().child(svg(held.icon ?? "mods/dactyl-pane-header/terminal.svg").size(13).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(held.name));
+  }
+
+  // the session a held tab or pane goes into
+  target(space, t) {
+    const box = div().id("into-here").absolute().left(0).top(0).right(0).bottom(0).rounded(14).border(1);
+    return whyNotInto(this.into, space.id) ? box.border_color(t.border) : box.border_color(t.accent).bg(t.accent + "1F");
+  }
+
+  // a tab pressed here is on its way to another session, or to another place in its own
+  carry(e, cx) {
+    const p = this.pressed;
+    if (this.carrying || p?.kind !== "tab" || Math.hypot(e.position.x - p.at.x, e.position.y - p.at.y) < SLOP) return;
+    this.carrying = true;
+    const waited = startInto({ tab: p.id }, p.group);
+    if (waited) move(waited);
+    cx.notify();
+  }
+
+  // after a draw: a marked session has been seen, and only over one does the sidebar need the keyboard, for escape
+  drawn() {
+    const late = this.into?.over && seenInto(this.into.over);
+    if (late) move(late);
+    const keys = this.carrying && Boolean(heldInto()?.over);
+    if (keys === this.keyed) return;
+    this.keyed = keys;
+    if (keys) this.carryKeys.focus();
+    else this.giveBack();
+  }
+
+  giveBack() {
+    const pane = focused()?.pane;
+    if (pane) run("pane.focus", { pane });
+  }
+
+  putDown(at, keys = true) {
+    if (!this.carrying) return;
+    this.carrying = false;
+    const from = this.pressed?.at;
+    const into = at && from ? dropInto(Math.hypot(at.x - from.x, at.y - from.y)) : holdInto(null);
+    if (keys && this.keyed) this.giveBack();
+    this.keyed = false;
+    if (into) move(into);
   }
 
   menu(kind, target) {
@@ -272,7 +321,7 @@ export default class DactylStudioSidebar extends View {
       .when(this.drag.lit === id, (e) => e.bg(t.selected).hover((s) => s.bg(t.selected)))
       .when(this.drag.id === id, (e) => e.on_window_mouse_move((ev, cx) => this.drag.track(id, ev, cx)))
       .when(Boolean(held), (e) => e.on_drop((_e, cx) => { this.drag.stop(cx); held.open(); }))
-      .on_mouse_down("left", () => { this.pressed = { kind, id, group, index }; this.over = id; })
+      .on_mouse_down("left", (e) => { this.pressed = { kind, id, group, index, at: e.position }; this.over = id; })
       .on_mouse_move((ev, cx) => {
         if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
         // let go outside the sidebar
@@ -438,6 +487,10 @@ export default class DactylStudioSidebar extends View {
       cx.timer.after(30, () => this.filter.focus());
     }
     this.tellBar();
+    this.into = markedInto();
+    if (staleInto()) cx.timer.after(0, () => { if (staleInto()) clearInto(); });
+    const over = this.into?.over;
+    if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();
     const list = eachOnce(drawnSpaces()).filter((s) => matchesFilter(s, needle));
     const allPanes = drawnPanes();
@@ -525,10 +578,12 @@ export default class DactylStudioSidebar extends View {
         const items = sp.map((s) => ({
           id: s.id,
           size: this.blockHeight(s),
-          data: (leaving) => div().w_full().children([
-            this.renderRow(s, summaries.get(s.id), allPanes, t, k, leaving, folded),
-            ...this.tabRows(s, allPanes, t, cx, leaving, folded, unseen),
-          ]),
+          data: (leaving) => div().id(`session-${s.id}`).w_full()
+            .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(s.id, ev, this.listAt)))
+            .children([
+              this.renderRow(s, summaries.get(s.id), allPanes, t, k, leaving, folded),
+              ...this.tabRows(s, allPanes, t, cx, leaving, folded, unseen),
+            ]),
         }));
         const inner = this.slotted(body, needle, items, cx, folded || activity);
         const full = sp.reduce((n, s) => n + this.blockHeight(s), 0);
@@ -561,12 +616,22 @@ export default class DactylStudioSidebar extends View {
     const lights = window()?.platform === "macos" && corner;
     const controls = corner ? windowButtons(t, "left") : null;
     const panel = v_flex().id("dactyl-studio").relative().size_full().pt(lights || controls ? 44 : 10).px(12).pb(12).gap(0)
-      .on_window_mouse_move((e, cx) => { if (e.pressed_button !== "left" || (this.pressed?.kind === "tab" && pullTab(this.pressed, e))) this.letGo(cx); })
+      .on_window_mouse_move((e, cx) => {
+        const taken = e.pressed_button === "left" && this.pressed?.kind === "tab" && pullTab(this.pressed, e);
+        if (taken || e.pressed_button !== "left") { this.putDown(null, !taken); this.letGo(cx); } else this.carry(e, cx);
+      })
       // nothing is inside a zero sized box, so every press in the window reaches it
-      .child(div().id("studio-presses").absolute().size(0)
+      .child(div().id("studio-presses").absolute().size(0).track_focus(this.carryKeys)
+        .on_key_down((e, cx) => {
+          if (e.key !== "escape" || !this.carrying) return;
+          cx.stop_propagation();
+          this.putDown(null);
+          this.letGo(cx);
+        })
         .on_mouse_down_out((_e, cx) => this.drag.press(cx))
-        .on_window_mouse_up("left", (_e, cx) => {
+        .on_window_mouse_up("left", (e, cx) => {
           this.drag.release(cx);
+          this.putDown(e.position);
           // the row under the pointer has its turn first
           const was = this.pressed;
           if (was) cx.timer.after(0, (cx) => { if (this.pressed === was) this.letGo(cx); });
@@ -581,7 +646,8 @@ export default class DactylStudioSidebar extends View {
           })
           .child(svg("mods/dactyl-studio-sidebar/search.svg").size(14).flex_none().text_color(t.dim))
           .child(field(t, this.filter))))
-      .child(div().flex_1().min_h(0).relative()
+      .child(div().id("studio-view").flex_1().min_h(0).relative()
+        .on_window_mouse_move((e) => { this.listAt = e.bounds; })
         .when(activity, (e) => this.replies.attach(e))
         .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true, 8).size_full()))
       .child(footer);

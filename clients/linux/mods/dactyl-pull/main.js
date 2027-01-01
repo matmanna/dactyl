@@ -2,9 +2,10 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, theme, run, spaces, panes, closeOverlay, checking, appHome, readTextFile, layoutOptions, shared, home } from "herdr";
-import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, escaped, still } from "./dactyl-pull.js";
+import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, homeOf, escaped, still } from "./dactyl-pull.js";
 import { pictureOf, treeOf, seenIn } from "./dactyl-picture.js";
 import { move } from "./dactyl-moves.js";
+import { heldInto, holdInto, startInto, dropInto, whyNotInto } from "./dactyl-into.js";
 import { onPopover } from "./dactyl-look.js";
 import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
@@ -105,6 +106,8 @@ export default class DactylPull extends View {
     if (this.phase !== "drag") return this.fixed;
     const x = this.at.x / this.room.zoom, y = this.at.y / this.room.zoom;
     const list = this.room.lists.find((r) => inside(r, x, y));
+    const into = list && heldInto()?.over;
+    if (into) return { list, into, why: whyNotInto(this.held(), into) };
     if (list && this.pane) return { list, why: this.why };
     if (this.grip) return {};
     if (!inside(this.room.area, x, y)) return {};
@@ -125,8 +128,16 @@ export default class DactylPull extends View {
     return panes().find((p) => p.pane === this.pane) ?? {};
   }
 
+  held() {
+    return this.pane ? { pane: this.pane } : { tab: this.tab };
+  }
+
   // the lists show where the pane would go
   tell(list) {
+    if (this.phase === "drag" && !heldInto()) {
+      const waited = startInto(this.held(), homeOf(this.tab ?? this.own().tab)?.id);
+      if (waited) move(waited);
+    }
     if (!this.pane || this.phase !== "drag") return;
     if (!list || this.why) return holdPane(null);
     if (heldPane()) return;
@@ -139,6 +150,7 @@ export default class DactylPull extends View {
     if (this.closed) return;
     this.closed = true;
     holdPane(null);
+    holdInto(null);
     closeOverlay(this.overlay);
   }
 
@@ -149,6 +161,7 @@ export default class DactylPull extends View {
     this.phase = "back";
     this.fixed = {};
     holdPane(null);
+    holdInto(null);
     this.free();
     if (!cx || !this.full || !(box || list)) return this.close();
     cx.timer.after(MS, () => this.close());
@@ -188,11 +201,18 @@ export default class DactylPull extends View {
       this.late = true;
       return;
     }
+    const into = to.into && dropInto();
+    if (to.into && (to.why || !into)) {
+      this.end(cx);
+      return into && move(into);
+    }
     const target = to.swap && panes().find((p) => p.terminal === to.over)?.pane;
     if (to.why || !(to.box || to.list) || (to.swap && !target)) return this.end(cx);
-    const job = to.swap ? { pane: this.pane, target } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
+    const job = into ? into : to.swap ? { pane: this.pane, target } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
     if (this.full) {
       this.phase = "drop";
+      if (into) holdPane(null);
+      holdInto(null);
       this.ticket = job.key = Date.now();
       this.fixed = to;
       this.since = Date.now();
@@ -234,10 +254,10 @@ export default class DactylPull extends View {
 
   zones(root, t) {
     const pop = onPopover(t);
-    const { box, list, why } = this.target();
+    const { box, list, into, why } = this.target();
     const mark = why ? null : box;
     const { x, y } = this.pointer();
-    if (list && !why) return this.listed(root, t, list).child(this.label(t, pop, x, y));
+    if (list && !why) return this.listed(root, t, list, into).child(this.label(t, pop, x, y));
     return root
       .when(Boolean(mark), (el) => el.child(div().absolute().left(mark.x + INSET).top(mark.y + INSET).w(mark.w - 2 * INSET).h(mark.h - 2 * INSET)
         .rounded(9).bg(t.accent + "2E").border(2).border_color(t.accent)))
@@ -247,12 +267,16 @@ export default class DactylPull extends View {
         .when(Boolean(why), (el) => el.child(div().text_size(11.5).text_color(pop.muted).child(why))));
   }
 
-  listed(root, t, r) {
+  listed(root, t, r, into) {
+    // the session's own row shows it
+    if (into) return root;
     return root.child(at(div(), { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 }).rounded(9).border(1).border_color(t.accent));
   }
 
   // what a release over the tabs does
   says() {
+    const into = heldInto()?.over;
+    if (into) return `Move to ${spaces().find((s) => s.id === into)?.name || "this session"}`;
     const { after } = heldPane() ?? {};
     return after ? `New tab after ${nameOf(after)}` : after === null ? "New first tab" : "New tab";
   }
@@ -284,7 +308,7 @@ export default class DactylPull extends View {
   }
 
   moving(root, t) {
-    const { box, over, way, list, why, swap } = this.rested ? this.target() : {};
+    const { box, over, way, list, into, why, swap } = this.rested ? this.target() : {};
     const { area, whole } = this.room;
     const boxes = this.pane && list && !why ? closedUp(this.tree, area, this.term, wasTab(this.term).beside) : { ...this.boxes };
     if (swap) [boxes[over], boxes[this.term]] = [this.boxes[this.term], box];
@@ -295,7 +319,7 @@ export default class DactylPull extends View {
     if (slot) root.child(glide(at(div().id("slot"), this.framed(slot))).rounded(ROUND).bg(t.accent + "1F").border(1).border_color(t.accent));
     for (const id of Object.keys(boxes)) if (slot !== boxes[id]) root.child(this.copy(t, id, this.framed(boxes[id])));
     const { x, y } = this.pointer();
-    if (list && !why && this.phase === "drag") return this.listed(root, t, list).child(this.label(t, onPopover(t), x, y));
+    if (list && !why && this.phase === "drag") return this.listed(root, t, list, into).child(this.label(t, onPopover(t), x, y));
     const landed = this.phase === "drop" && box ? this.framed(box) : null;
     const away = this.phase === "back" || (this.phase === "drop" && !box);
     const small = !landed && (away || !inside(area, x, y) || Boolean(why));

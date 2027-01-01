@@ -13,6 +13,7 @@ import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { whyNotTab } from "./dactyl-pull.js";
+import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { remotePane } from "./dactyl-transfers.js";
 
@@ -47,6 +48,7 @@ export default class DactylPaneMenu extends View {
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
       ...(whyNotTab(pane) ? [] : [{ id: "pm-tab", label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
+      ...(takers({ pane }).length ? [{ id: "pm-into", label: "Move pane to session...", key: shortcut("dactyl-topbar.pane_to_session"), go: () => run(`dactyl-topbar.pane_to_session:${pane}`) }] : []),
       ...(page ? [{ id: "pm-devtools", label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...(remotePane(pane) ? [{ id: "pm-files", label: "Send or download files", go: () => openOverlay({ mod: "dactyl-files", kind: "popup", frame: "none", width: 380, at: "pointer", props: { pane } }) }] : []),
       ...blockRows(blocks(), problem()).map((r, i) => ({

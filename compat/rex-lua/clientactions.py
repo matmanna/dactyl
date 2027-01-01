@@ -280,8 +280,7 @@ def edit_tab(host, addr, change, failure):
     session = next((b["session"] for b in host.world().blocks if b["addr"] == addr), None)
 
     def edit(doc):
-        if session:
-            rexlayout.materialize(doc, session)
+        rexlayout.place(doc, host.world(), session)
         held = rexlayout.locate(doc, addr)
         if not held:
             raise rexlayout.LayoutError("the pane is not in a tab")
