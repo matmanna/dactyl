@@ -6,6 +6,7 @@ import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
 import { WELCOME } from "./dactyl-welcome.js";
+import { BLOCK_FILE } from "./dactyl-blockfile.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -111,6 +112,7 @@ function startingTitle(pane) {
 // a plugin block's pane runs the plugin's own program, so the pane is read as a block
 export function asBlock(pane) {
   if (pane?.mod === WELCOME) return { ...pane, name: pane.name || "Welcome", program: PAGE };
+  if (pane?.mod === BLOCK_FILE) return { ...pane, program: { ...BLOCK, name: pane.name || "Block" } };
   if (!pane?.terminal) return pane;
   const terminal = terminalOf(pane.terminal);
   const page = pageState(terminal);
@@ -381,7 +383,7 @@ export class Recency {
     let blockedId = null;
     let urgency = 9;
     for (const p of panesOfSession) {
-      if (p.mod && p.mod !== WELCOME) continue;
+      if (p.mod && p.mod !== WELCOME && p.mod !== BLOCK_FILE) continue;
       const program = paneProgram(p);
       const key = identity(program);
       if (!byId.has(key)) byId.set(key, program);

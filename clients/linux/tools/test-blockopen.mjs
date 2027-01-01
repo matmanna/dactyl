@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-blockopen.mjs
 // opens a block whose plugin stopped after the list was read, against stand-ins for herdr-app
-import { check, fakeHost, finish } from "./harness.mjs";
+import { check, eq, fakeHost, finish } from "./harness.mjs";
 
 const load = fakeHost();
 const world = { shared: {}, toasts: [], ran: [], calls: [], stopped: true };
@@ -14,6 +14,7 @@ const answer = (args) => {
   if (line.startsWith("config check")) return ok('{"path":"/i.lua","issues":[]}');
   if (line.startsWith("api call server.plugin_restart")) { world.stopped = false; return ok("{}"); }
   if (line === "open --among=") return ok('{"open":"pane","argv":["surf"],"title":"surf"}');
+  if (world.print) return ok(JSON.stringify(world.print));
   return world.stopped ? { code: 1, stdout: "", stderr: refused } : ok('{"argv":["x"]}');
 };
 globalThis.H = {
@@ -51,5 +52,16 @@ world.ran.length = 0;
 await openBlock(parseBlocks('{"block_types":[{"flavor":"dev.dactyl.browser","title":"Browser","state":"available"}]}')[0], { pane: "p1", place: "tab" });
 check("the browser row starts the program that shows pages", world.calls.at(-1) === "open --among="
   && world.ran[0]?.[0] === "tab.new" && world.ran[0][1].argv[0] === "surf", [world.calls, world.ran]);
+
+const file = parseBlocks('{"block_types":[{"flavor":"dactyl.file.ideas","title":"Ideas","state":"available"}]}')[0];
+const made = { mod: "dactyl-block-file", props: { file: "/h/ideas.block.json" } };
+world.print = { ...made, open: [] };
+world.ran.length = 0;
+await openBlock(file, { pane: "p1" });
+eq("a block file opens as the mod that draws it", world.ran, [["pane.split", { direction: "right", pane: "p1", ...made }]]);
+world.print = { ...made, open: ["p1"] };
+world.ran.length = 0;
+await openBlock(file, { pane: "p1", place: "tab" });
+eq("one that is open is brought back", world.ran, [["pane.focus", { pane: "p1" }]]);
 
 finish();
