@@ -818,6 +818,12 @@ made = Loads(goes=lambda url: None).load()
 check("a way that is never answered is waited for", (made.went, made.ready), ([AWAY], False))
 check("tried once more", (made.late().went, made.ready), ([AWAY] * 2, False))
 check("and then they are set up where they are", (made.late().went, made.at, made.ready, made.late().went), ([AWAY] * 2, DOCKED, True, [AWAY] * 2))
+made = Loads()
+made.pane.set_up(made.tab)
+made.asks.pop(0)()
+answer = made.asks.pop(0)
+made.load()
+check("devtools that are there before the answer that says so are left alone", (made.late().went, made.ready, answer(), made.went, made.tab.undocks), ([AWAY], True, None, [AWAY], 0))
 made = Loads(goes=lambda url: "").load()
 check("the same for one that fails", (made.went, made.at, made.ready), ([AWAY] * 2, DOCKED, True))
 made = Loads()
@@ -880,6 +886,22 @@ waiting.sel.register(near, selectors.EVENT_READ, "waits")
 waiting.reply(near, {"ok": True})
 waiting.stopped(near)
 check("a command that leaves in the turn its answer goes out", near.fileno(), -1)
+near, far = socket.socketpair()
+far.sendall(b"{}\n")
+
+
+def too_deep(text):
+    raise RecursionError
+
+
+# a newer python reads 8192 brackets, an older one does not
+loads, json.loads = json.loads, too_deep
+try:
+    browser().taken(near)
+except RecursionError:
+    pass
+json.loads = loads
+check("a command that is no request", near.fileno(), -1)
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)

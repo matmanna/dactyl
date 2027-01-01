@@ -1459,7 +1459,7 @@ class Browser:
         try:
             asked = json.loads(conn.makefile().readline(8192) or "{}")
             answer = self.asked_to(asked, conn) if "do" in asked else {"ok": self.opened(str(asked.get("open", "")))}
-        except (OSError, ValueError, AttributeError, TypeError):
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
             conn.close()
             return
         if answer:
@@ -1813,7 +1813,7 @@ class DevtoolsPane(Browser):
             value = ((result or {}).get("result") or {}).get("value")
             if isinstance(value, bool):
                 if value:
-                    tab.undocks = 0
+                    tab.undocks, tab.leaving = 0, None
                     # the docked address is one step back otherwise
                     self.send("Page.resetNavigationHistory", tab=tab)
                 # chromium opened a window for them, which has a size of its own
