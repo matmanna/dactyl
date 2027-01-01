@@ -231,19 +231,35 @@ get uninstall.sh uninstall.sh
 cp "$tmp/uninstall.sh" "$share/uninstall.sh"
 
 apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
-if [ "$os" = linux ] && [ ! -e "$apps/dactyl.desktop" ]; then
-  mkdir -p "$apps"
-  cat > "$apps/dactyl.desktop" <<EOF
+entry() {
+  cat <<EOF
 [Desktop Entry]
 Type=Application
 Name=Dactyl
 GenericName=Terminal for coding agents
-Exec=$bin/dactyl-app
+Exec=$bin/dactyl-app %f
 Icon=$share/client/clients/linux/assets/dactyl.png
 Terminal=false
 Categories=Development;System;TerminalEmulator;
 StartupWMClass=Dactyl
+Actions=new-session;settings;
+
+[Desktop Action new-session]
+Name=New session
+Exec=$bin/dactyl-app --new-session
+
+[Desktop Action settings]
+Name=Settings
+Exec=$bin/dactyl-app --settings
 EOF
+}
+if [ "$os" = linux ]; then
+  # one from before it had actions is brought up to date, unless the person changed it
+  first=$(entry | sed -e 's/ %f$//' -e '/^Actions=/,$d')
+  if [ ! -e "$apps/dactyl.desktop" ] || [ "$(cat "$apps/dactyl.desktop")" = "$first" ]; then
+    mkdir -p "$apps"
+    entry > "$apps/dactyl.desktop"
+  fi
 fi
 
 # the window app draws with vulkan and has no other renderer

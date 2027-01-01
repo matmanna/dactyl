@@ -5,6 +5,7 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { Appear } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 import { ASKED, answerAsk, stillAsked } from "./dactyl-rexask.js";
 import { Ask } from "./ask.js";
@@ -36,6 +37,7 @@ export default class DactylRexAsk extends View {
       else this.take(this.sel, cx);
     });
     this.input.focus();
+    bindTabs(cx);
     this.handle = cx.focus_handle();
     cx.timer.after(300, () => this.input.focus());
     if (checking() || !this.id) return;
@@ -120,7 +122,7 @@ export default class DactylRexAsk extends View {
         list.push(div().absolute().left(0).right(0).top(tops[i] - this.scroll).h(h).child(this.row(t, r, i, h)));
       }
     });
-    return this.appear.on(v_flex().id("dactyl-rex-ask")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-rex-ask")), (by) => { if (n) this.sel = (this.sel + by + n) % n; }).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const step = { down: 1, up: -1, pagedown: 8, pageup: -8 }[e.key];

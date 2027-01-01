@@ -165,6 +165,11 @@ rm "$H/.local/bin/dactyl-core"
 run sh "$SITE/install.sh" >/dev/null || true
 eq "installing again brings a deleted dactyl-core back" "$(run "$H/.local/bin/dactyl-core" --version)" "dcore 0.1.23"
 eq "--installed" "$(dactyl update --installed)" 0.1.0-beta.1
+entry=$H/.local/share/applications/dactyl.desktop
+has "the launcher entry takes a folder" "$(cat "$entry")" "Exec=$H/.local/bin/dactyl-app %f"
+has "and has actions" "$(cat "$entry")" "Exec=$H/.local/bin/dactyl-app --new-session"
+cp "$entry" "$D/entry"
+sed -i -e 's/ %f$//' -e '/^Actions=/,$d' "$entry"
 has "nothing newer" "$(dactyl update)" "is the latest"
 CLI="$SHARE/client/compat/rex-cli"
 eq "the commands start the cached cli" "$(readlink "$H/.local/bin/dactyl") $(readlink "$H/.local/bin/rex")" "$CLI/dactyl $CLI/dactyl"
@@ -212,6 +217,8 @@ json.dump(d, open(path, "w"))
 EOF
 out="$(dactyl update)"
 has "update finishes" "$out" "updated from 0.1.0-beta.1"
+eq "an older launcher entry gets the actions" "$(cat "$entry")" "$(cat "$D/entry")"
+sed -i -e 's/^Name=Dactyl$/Name=Mine/' -e '/^Actions=/,$d' "$entry"
 eq "the new version is recorded" "$(version)" 0.1.0-beta.2
 eq "an unchanged core is not restarted" "$(updates)" "$before"
 case "$out" in *"downloading the window app"*) app=yes ;; *) app=no ;; esac
@@ -222,6 +229,8 @@ eq "an update does not ask for a star" "$star" no
 release 0.1.0 0.1.24 0.1.22
 out="$(dactyl update)"
 has "a final release follows a beta" "$out" "updated from 0.1.0-beta.2"
+has "a launcher entry the person changed is left alone" "$(cat "$entry")" "Name=Mine"
+eq "with no actions added" "$(grep -c Actions "$entry")" 0
 has "this update downloads the window app" "$out" "downloading the window app"
 case "$out" in *"leave a star"*) star=yes ;; *) star=no ;; esac
 eq "and still does not ask for a star" "$star" no

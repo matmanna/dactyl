@@ -7,6 +7,7 @@ import { checkUpdate } from "./dactyl-update.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover } from "./dactyl-look.js";
+import { Stops, ringed } from "./dactyl-tabs.js";
 
 const out = async (cmd, args) => {
   try {
@@ -23,6 +24,7 @@ export default class DactylDiagnostics extends View {
     this.elastic = new Elastic();
     this.handle = cx.focus_handle();
     this.handle.focus();
+    this.stops = new Stops(cx, this.handle);
     this.data = null;
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -57,15 +59,15 @@ export default class DactylDiagnostics extends View {
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(s.title))
         .child(v_flex().gap(1).children(s.lines.map((l) => div().text_size(12).text_color(t.muted).child(l)))))
       : [div().text_size(13).text_color(t.dim).child("Reading status")];
-    return this.appear.on(v_flex().id("dactyl-diagnostics")).size_full().p(18).gap(14).rounded(12).bg(t.popover).border(1).border_color(t.border)
+    return this.stops.on(this.appear.on(v_flex().id("dactyl-diagnostics")), [() => this.close()]).size_full().p(18).gap(14).rounded(12).bg(t.popover).border(1).border_color(t.border)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         cx.stop_propagation();
-        if (e.key === "escape") this.close();
+        if (!this.stops.key(e, cx) && e.key === "escape") this.close();
       })
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(14).font_semibold().text_color(t.foreground).child("Diagnostics"))
-        .child(div().id("dd-close").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
+        .child(ringed(div().id("dd-close"), this.stops.at === 0, t).size(24).flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close())
           .child(svg("mods/dactyl-topbar/x.svg").size(12))))
       .child(this.elastic.attach(v_flex().id("dd-body").flex_1().min_h(0).gap(14).overflow_y_scroll()).children(this.elastic.rows(body)));

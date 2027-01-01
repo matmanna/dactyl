@@ -219,6 +219,7 @@ const bar = [...text("mods/dactyl-topbar/main.js").matchAll(/if \(c === "(\w+)"\
 globalThis.H = new Proxy({ spaces: () => [], panes: () => [], terminals: () => [], agents: () => [], layoutOptions: () => ({}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) }, { get: (t, k) => t[k] ?? (() => null) });
 const load = fakeHost();
 const { KeyCommands } = await load("dactyl-keys.js");
+globalThis.window = { toggle_fullscreen() {} };
 const handles = (command) => bar.includes(command) || new KeyCommands().run(command, { spawn() {}, notify() {} });
 eq("a command nobody knows is not handled", handles("nonsense"), false);
 eq("every top bar command is handled", [...new Set([...bound, ...palette])].filter((a) => !handles(a.split(".")[1])), []);

@@ -76,7 +76,7 @@ stdenv.mkDerivation (finalAttrs: {
       name = "dactyl";
       desktopName = "Dactyl";
       genericName = "Terminal for coding agents";
-      exec = "dactyl-app";
+      exec = "dactyl-app %f";
       icon = "dactyl";
       categories = [
         "Development"
@@ -84,6 +84,16 @@ stdenv.mkDerivation (finalAttrs: {
         "TerminalEmulator"
       ];
       startupWMClass = "Dactyl";
+      actions = {
+        new-session = {
+          name = "New session";
+          exec = "dactyl-app --new-session";
+        };
+        settings = {
+          name = "Settings";
+          exec = "dactyl-app --settings";
+        };
+      };
     })
   ];
 

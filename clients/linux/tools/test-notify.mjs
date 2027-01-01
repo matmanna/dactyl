@@ -95,6 +95,8 @@ const home = mkdtempSync(join(tmpdir(), "dn-"));
 const script = join(home, "mods/dactyl-toast/notify.sh");
 mkdirSync(join(home, "mods/dactyl-toast"), { recursive: true });
 copyFileSync(new URL("../mods/dactyl-toast/notify.sh", import.meta.url), script);
+mkdirSync(join(home, "mods/dactyl-raise"));
+copyFileSync(new URL("../mods/dactyl-raise/raise.sh", import.meta.url), join(home, "mods/dactyl-raise/raise.sh"));
 const stubbed = (name, body) => { writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`); chmodSync(join(home, name), 0o755); };
 stubbed("notify-send", `[ "$1" != --help ] || { echo --action; exit; }\necho 7\n[ "$CLICK" != yes ] || echo default`);
 stubbed("herdr-app", `echo "$@" >>"${home}/ran"`);

@@ -7,6 +7,7 @@ import { onWindows, programName, kindOf } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
 const ORDER = ["herdr", "dactyl"];
@@ -33,6 +34,7 @@ export default class DactylCoreSwitch extends View {
     this.error = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    bindTabs(cx);
     cx.spawn(async (cx) => {
       if (!checking()) await this.probeLookup();
       await this.read();
@@ -176,11 +178,13 @@ export default class DactylCoreSwitch extends View {
           .when(Boolean(this.note(id)), (e) => e.child(div().text_size(12).text_color(t.dim).child(this.note(id)))))
         .when(Boolean(state), (e) => e.child(div().flex_none().text_size(12).text_color(t.muted).child(state)));
     };
-    return this.appear.on(v_flex().id("dactyl-core-switch")).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    const count = ORDER.length + (foot?.restart ? 1 : 0);
+    const step = (by) => { this.at = (this.at + by + count) % count; };
+    return onTab(this.appear.on(v_flex().id("dactyl-core-switch")), step).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % ORDER.length;
-        else if (e.key === "up") this.at = (this.at + ORDER.length - 1) % ORDER.length;
-        else if (e.key === "enter") this.choose(ORDER[this.at], cx);
+        if (e.key === "down") step(1);
+        else if (e.key === "up") step(-1);
+        else if (e.key === "enter" || e.key === "space") { if (ORDER[this.at]) this.choose(ORDER[this.at], cx); else if (foot?.restart) run("app.restart", {}); }
         else if (e.key === "escape") this.close();
         else return;
         cx.stop_propagation();
@@ -193,6 +197,6 @@ export default class DactylCoreSwitch extends View {
       .child(v_flex().gap(2).children(ORDER.map(row)))
       .when(Boolean(foot), (e) => e.child(h_flex().pt(12).gap(12).items_center().border_t_1().border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).child(foot.text))
-        .when(Boolean(foot.restart), (b) => b.child(dialogButton(t, "cs-restart", "Restart", { strong: true }).on_click(() => run("app.restart", {}))))));
+        .when(Boolean(foot.restart), (b) => b.child(dialogButton(t, "cs-restart", "Restart", { strong: true, ring: this.at === ORDER.length }).on_click(() => run("app.restart", {}))))));
   }
 }
