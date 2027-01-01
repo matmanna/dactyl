@@ -129,6 +129,18 @@ check("it goes along to the next pane", opened.length === 2 && opened[1].height 
 drops.move(at(700, 700), false, cx);
 check("a pane of this computer has none", opened.length === 2 && closed.length === 2);
 drops.move(at(100, 700), false, cx);
+const heads = kept["dactyl.heads"];
+delete kept["dactyl.heads"];
+const passing = { timer: cx.timer };
+drops.move(at(105, 700), false, passing);
+passing.timer = null;
+wait();
+check("the cover stays while a header has not said its place again", opened.length === 3 && closed.length === 2 && drops.overlay === "o3");
+head("a", 40, 50, 456); head("b", 504, 50, 496); head("c", 504, 458, 496);
+wait();
+eq("and then lies where the pane is now", [opened.length, opened[3]?.at, opened[3]?.props.target.pane, closed.length], [4, { x: 40, y: 82 }, "a", 3]);
+kept["dactyl.heads"] = heads;
+opened.pop(); closed.pop();
 drops.move(at(100, 700, null), false, cx);
 check("the end of the drag takes it away", closed.length === 3 && drops.overlay === null);
 drops.move(at(100, 200), true, cx);

@@ -51,8 +51,8 @@ export default class DactylPaneHeader extends View {
     const p = asBlock(panes().find((x) => x.pane === pane));
     // a header of no height still paints its content, so draw none
     if (!p) return div();
-    const placed = (el) => el.size_full().on_window_mouse_move((e) => headAt(pane, e))
-      .on_mouse_down_out((e) => headAt(pane, e)).on_size_change((size) => headSized(pane, size));
+    const placed = (el) => el.size_full().on_window_mouse_move((e, cx) => headAt(pane, e, cx))
+      .on_mouse_down_out((e, cx) => headAt(pane, e, cx)).on_size_change((size, cx) => headSized(pane, size, cx));
     if (headersHidden()) return placed(div().id(`dh-none-${pane}`));
     const t = theme();
     if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());

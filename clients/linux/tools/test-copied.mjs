@@ -20,7 +20,7 @@ globalThis.H = {
 };
 const c = await load("dactyl-copied.js");
 const heads = await load("dactyl-heads.js");
-const head = (pane, x, y, width, height = 32) => heads.headAt(pane, { button: "left", bounds: { x, y, width, height } });
+const head = (pane, x, y, width, height = 32, cx) => heads.headAt(pane, { button: "left", bounds: { x, y, width, height } }, cx);
 head("p1", 0, 52, 1000);
 const cx = { timer: clock };
 const at = (r1, c1, r2, c2) => ({ start: { row: r1, col: c1 }, end: { row: r2, col: c2 } });
@@ -131,6 +131,57 @@ world.options = {};
 world.kept[c.SHOW] = false;
 check("with the switch off the caller hears that nothing showed", c.copied() === false);
 world.kept[c.SHOW] = true;
+
+world.panes = [{ pane: "p1", tab: "a" }, { pane: "p2", tab: "a" }];
+head("p1", 0, 52, 496); head("p2", 504, 52, 496);
+clock.pass(1000, cx);
+const quick = (x, y, said) => {
+  heads.headSized("p1", { width: 300, height: 32 }); heads.headSized("p2", { width: 300, height: 32 });
+  const had = world.opened.length;
+  old();
+  // the app refuses a cx after the call it was for
+  const own = { timer: clock };
+  mouse.press({ button: "left", click_count: 1, position: { x, y }, modifiers: { shift: true } }, own);
+  own.timer = null;
+  if (said) { head("p1", 0, 52, 496, 32, cx); head("p2", 504, 52, 496, 32, cx); }
+  set(at(0, 2, 1, 3));
+  mouse.release({ position: { x, y } });
+  clock.pass(100, cx);
+  const count = world.opened.length - had;
+  clock.pass(1000, cx);
+  return count;
+};
+eq("a quick shift-click before the headers have said their places", quick(100, 300, true), 1);
+eq("a quick one on the line", quick(500, 300, true), 0);
+eq("a quick one in the other pane", quick(600, 300, true), 0);
+eq("places that are never said", quick(100, 300, false), 0);
+{
+  head("p1", 0, 52, 496); head("p2", 504, 52, 496);
+  const { setShared } = globalThis.H;
+  let writes = 0;
+  globalThis.H.setShared = (k, v) => { writes++; setShared(k, v); };
+  for (const id of ["p1", "p2"]) heads.headSized(id, { width: 300, height: 32 }, cx);
+  clock.pass(1000, cx);
+  for (const id of ["p1", "p2"]) heads.headSized(id, { width: 300, height: 32 }, cx);
+  clock.pass(1000, cx);
+  eq("headers that changed size together are one write", [writes, heads.headOf("p1"), heads.headOf("p2")], [1, null, null]);
+  head("p1", 0, 52, 496, 32, cx); head("p2", 504, 52, 496, 32, cx);
+  clock.pass(1, cx);
+  eq("and so is what they say at the next press", [writes, heads.headOf("p1"), heads.headOf("p2")], [2, [0, 52, 496, 32], [504, 52, 496, 32]]);
+  head("p1", 0, 52, 496, 32, cx); head("p2", 504, 52, 496, 32, cx);
+  clock.pass(1, cx);
+  eq("a press that changes nothing writes nothing", writes, 2);
+  globalThis.H.setShared = setShared;
+}
+world.panes.reverse();
+eq("panes that changed places", [heads.headOf("p1"), heads.paneAt({ x: 100, y: 300 })], [null, undefined]);
+c.copied({ pane: "p1" });
+check("the sign is then in the middle, under the headers", world.opened.at(-1).at.x === 434 && world.opened.at(-1).at.y >= 84, world.opened.at(-1).at);
+world.panes.reverse();
+eq("and back", heads.headOf("p1"), [0, 52, 496, 32]);
+world.options = { sidebar: "right" };
+eq("the sidebar on the other side", heads.headOf("p1"), null);
+world.options = {};
 
 const { default: Copied } = await load("copied.js");
 world.props = { overlay: "mine", amount: "2 lines" };
