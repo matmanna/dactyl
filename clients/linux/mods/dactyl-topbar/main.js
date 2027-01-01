@@ -28,6 +28,8 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { folderName, listComing, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
+import { Drops } from "./dactyl-drops.js";
+import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
@@ -124,6 +126,7 @@ export default class DactylTopbar extends View {
     this.recency = new Recency();
     this.hoverTab = null;
     this.drag = new DragHold();
+    this.drops = new Drops();
     this.tabDrag = new TabDrag();
     this.tabKeys = cx.focus_handle();
     this.tabScroll = ScrollHandle.new();
@@ -143,6 +146,7 @@ export default class DactylTopbar extends View {
       watchMissed(cx);
       watchStar(cx);
       watchBlocks(cx);
+      watchTransfers(cx);
       this.keys.rex.watch(cx);
     });
     cx.spawn(async (cx) => {
@@ -151,6 +155,7 @@ export default class DactylTopbar extends View {
         if (c === "restart_block") { cx.spawn(async () => restartAndOpen()); continue; }
         if (c?.startsWith("open_url:")) { cx.spawn(async (cx) => openLink(c.slice(9), cx)); continue; }
         if (c?.startsWith("watch_selection:")) { this.selections.watch(c.slice(16), cx); continue; }
+        if (c?.startsWith("transfer:")) { cx.spawn(async () => transfer(JSON.parse(c.slice(9)))); continue; }
         if (c === "star") { openStar(cx); continue; }
         if (c === "activity") toggleActivity(true);
         if (c === "layout") toggleSidebar(cx);
@@ -516,6 +521,7 @@ export default class DactylTopbar extends View {
     // nothing is inside a zero sized box, so every press in the window reaches it
     parts.push(div().id("tb-presses").absolute().size(0)
       .on_mouse_down_out((_e, cx) => this.drag.press(cx))
+      .on_window_mouse_move((e, cx) => this.drops.move(e, this.drag.ours, cx))
       .on_window_mouse_up("left", (_e, cx) => { this.drag.release(cx); this.dropTab(cx); }));
     if (solo) {
       for (const part of parts) part.opacity(0);

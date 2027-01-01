@@ -1,20 +1,20 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, terminals, focused, theme, exec, hc, appHome, home, checking, readTextFile, closeOverlay, props, shared, setShared } from "herdr";
+import { spaces, panes, terminals, focused, theme, exec, hc, checking, closeOverlay, props, shared, setShared } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { LIST, STOP, TAKEN, CORE, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
+import { LIST, STOP, TAKEN, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { Stops, ringed } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { onWindows } from "./dactyl-host.js";
 import { openOutside } from "./dactyl-desktop.js";
-import { dactyl, onCore, lastLine as said } from "./dactyl-command.js";
+import { dactyl, onCore, lastLine as said, corePath, withCore } from "./dactyl-command.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 // forwards that this popup of an earlier version ran itself
@@ -61,14 +61,6 @@ async function pidOf(address) {
   }
   if (pid) pids.set(address, pid);
   return pid;
-}
-
-async function corePath() {
-  try {
-    const core = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}").core;
-    if (typeof core === "string" && core) return core.startsWith("~/") ? `${home()}/${core.slice(2)}` : core;
-  } catch {}
-  return lastLine((await script(CORE, [], { timeout: 5000 })).stdout) || "hc";
 }
 
 export default class DactylPorts extends View {
@@ -170,8 +162,7 @@ export default class DactylPorts extends View {
     const own = !servers().includes(entry) && (await onCore());
     const { server, error } = serverArgument(entry, own);
     if (error) throw new Error(error);
-    const core = network && !own ? await corePath() : null;
-    const through = core ? (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]] : undefined;
+    const through = network && !own ? withCore(await corePath()) : undefined;
     const r = await dactyl(["-S", server, "forward", "new", "--detach", "--json", flag, spec], { timeout: PATIENCE }, through);
     if (r.code !== 0) throw new Error(said(r) || "The forward did not start");
     await this.refresh();

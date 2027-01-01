@@ -118,6 +118,7 @@ what works
 
 - sessions, tabs and splits there, which keep running when you disconnect. `machine ls` warns when they would stop at logout
 - [worktrees](/agents#worktrees) with that computer's git, and [ports](#ports) forwarded both ways
+- [files and folders](#files) sent there and fetched from there
 
 what does not
 
@@ -125,6 +126,47 @@ what does not
 - agents there are answered in their pane, not from the [activity list](/agents#activity)
 
 more: [machines](https://github.com/matmanna/dactyl/blob/main/core/docs/machines.md)
+
+### files
+
+drop a file or folder from this computer on a terminal of that machine. it is copied there and its path is typed, quoted for a shell. nothing is run.
+
+- files up to 8 MB are kept beside the terminal, and go when it closes
+- a larger file or a folder goes to the folder the pane is in, and stays. so does everything dropped together with one
+- ctrl-v does the first with a picture from the clipboard, up to 8 MB
+- the pane's header shows how far a copy is. a click there opens the list, where `Stop` ends it and removes what was copied
+
+`Send or download files`, in the pane's menu and the command palette, does the rest:
+
+- `Files` and `Folder` send what you pick to the folder you name there
+- `Download` fetches a file or folder into your downloads folder. a path is taken from the pane's folder unless it starts with `/` or `~/`
+
+in both directions
+
+- nothing is replaced: when a name is taken, the copy gets a number, as in `name-2.txt`
+- a copy shows up under its name once all of it has arrived
+- when the connection drops, it tries again for about a minute and goes on where it was
+- links inside a folder stay links. sockets, fifos and devices are left out
+- the path is not typed while an agent waits for an answer. `Copy path` in the list has it
+- the other machine needs `sh`, `tar` and `dd`, and room for about twice the size until the copy is unpacked
+- packing on the other machine for a download, and unpacking there what was sent, take at most 10 minutes each. a copy that needs longer fails and says so
+- when a copy ends while that machine cannot be reached, what it left there is removed later: with the next copy to it, or when the list is opened or the row dismissed. after 30 days it is not tried any more
+- while floating panes or layers are open over a tab, a drop there takes only files up to 8 MB. the window on windows also takes only those
+
+the same from a terminal:
+
+```sh
+dactyl -S box transfers send --to work data.tar site/
+dactyl -S box transfers get work/result.csv
+dactyl transfers ls
+```
+
+`dactyl cp` waits until the copy is there, and it does replace files:
+
+```sh
+dactyl cp data.tar box:work/
+dactyl cp -r box:work/dist .
+```
 
 ### ports
 
