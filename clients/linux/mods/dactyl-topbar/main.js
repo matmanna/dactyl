@@ -50,7 +50,10 @@ function toggleSidebar(cx) {
   const side = sideNow();
   if (!side) return;
   if (!side.hidden && side.px < 160) run("layout.resize", { id: "sidebar", px: 272 });
-  else toggleSide(cx, barWidth / (Number(settings()?.zoom) || 1), side.hidden ? widthToOpen(side.px) : side.px);
+  else {
+    const zoom = Number(settings()?.zoom) || 1;
+    toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom);
+  }
 }
 
 // from a key, activity takes the keyboard: the first press goes there, the next one leaves

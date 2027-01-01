@@ -236,8 +236,7 @@ export class Appear {
   }
 }
 
-// the terminal gets its final width once, when a slide starts, so programs in it are resized once.
-// after that only the sidebar's width changes, and what is beside it moves along
+// a slide keeps the terminal as wide as without the sidebar: programs are resized once, and it never ends short of the window's edge
 export const SIDE = "dactyl.sidebar.sheet";
 export const SIDE_MS = 220;
 const SIDE_FADE = 100;
@@ -353,8 +352,14 @@ function besideSheet(tree) {
   return others.every((n) => n.size?.px) ? others.reduce((sum, n) => sum + n.size.px, 0) : null;
 }
 
+// what the bar and the sidebar add up to is up to a pixel off, as both come rounded. the window's own width is not
+function across(sum, zoom) {
+  const width = globalThis.window?.viewport_size?.().width / zoom;
+  return Math.abs(width - sum) * zoom < 2 ? width : sum;
+}
+
 // bar is the width of the top bar, which is as wide as what is beside the sidebar. open is the width to open at
-export function toggleSide(cx, bar, open) {
+export function toggleSide(cx, bar, open, zoom = 1) {
   const now = sideNow();
   if (!now) return;
   const was = sliding();
@@ -364,8 +369,8 @@ export function toggleSide(cx, bar, open) {
   const side = find(tree, "sidebar");
   const beside = besideSheet(tree);
   const divider = tree.divider?.width ?? 0;
-  const total = (was ?? justEnded(side))?.total ?? bar + (now.hidden ? 0 : now.px + divider);
-  const sheet = total - (out ? 0 : px + divider) - beside;
+  const total = (was ?? justEnded(side))?.total ?? across(bar + (now.hidden ? 0 : now.px + divider), zoom);
+  const sheet = total - beside;
   if (reduced() || hidden() || beside === null || !(sheet > 0)) {
     if (was) return endSide({ ...was, out, px });
     if (!out && px !== now.px) run("layout.resize", { id: "sidebar", px });
@@ -374,7 +379,7 @@ export function toggleSide(cx, bar, open) {
   }
   const at = Date.now();
   const from = was ? widthOf(side) : out ? px : 0;
-  const to = out ? 0 : px;
+  const to = out ? -divider : px;
   const next = { out, at, px, total, layout: shared("layout") };
   ended = null;
   setShared(SIDE, next);
@@ -390,9 +395,10 @@ export function toggleSide(cx, bar, open) {
       if (shared(SIDE)?.at !== at) return;
       if (shared("layout") !== next.layout) return endSide(next);
       const t = (Date.now() - began) / SIDE_MS;
-      const width = Math.round(from + (to - from) * settled(t));
-      if (Math.abs(width - to) <= 1) return endSide(next, !out);
-      run("layout.resize", { id: "sidebar", px: width });
+      // whole window pixels from the end: at other fractions the panes are rounded apart and shake
+      const left = Math.round((to - from) * (1 - settled(t)) * zoom);
+      if (!left) return endSide(next, !out);
+      run("layout.resize", { id: "sidebar", px: Math.max(0, to - left / zoom) });
     }
   });
 }
