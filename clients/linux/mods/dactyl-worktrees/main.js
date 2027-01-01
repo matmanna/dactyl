@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
-import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
+import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, sessionsByWorktree, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
 import { onlyHere, inUse, markAway, placeOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
 import { Held } from "./dactyl-held.js";
 import { git, STATUS, readPrograms, checkoutPrograms, branchPrograms } from "./dactyl-git.js";
@@ -12,6 +12,7 @@ import { tilde, folderName } from "./dactyl-bar.js";
 import { samePath } from "./dactyl-paths.js";
 import { onWindows } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
+import { ListBar } from "./dactyl-scrollbar.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { escButton } from "./dactyl-button.js";
@@ -58,6 +59,8 @@ export default class DactylWorktrees extends View {
     this.state = "Reading worktrees";
     this.sel = 0;
     this.top = 0;
+    this.wheeled = 0;
+    this.bar = new ListBar();
     this.ask(cx, this.start === "new");
     this.handle = cx.focus_handle();
     bindTabs(cx);
@@ -195,7 +198,7 @@ export default class DactylWorktrees extends View {
   named(name) {
     if (this.state || !name) return null;
     const w = this.worktrees.find((x) => x.branch === name);
-    if (w) return { kind: "open", w, title: name, here: this.here() === w.path, session: this.sessions(w.path)[0] };
+    if (w) return { kind: "open", w, title: name, here: this.here() === w.path };
     const branch = this.branches.find((b) => b.name === name) ?? (validBranch(name) ? { name, fresh: true } : null);
     return branch && { kind: "add", branch, title: name };
   }
@@ -206,7 +209,7 @@ export default class DactylWorktrees extends View {
     const q = typed.toLowerCase();
     const here = this.here();
     const open = this.worktrees.filter((w) => !w.bare).map((w) => ({
-      kind: "open", w, title: titleOf(w), here: w.path === here, session: this.sessions(w.path)[0],
+      kind: "open", w, title: titleOf(w), here: w.path === here,
     }));
     if (!q) return open;
     const taken = new Set(this.worktrees.map((w) => w.branch));
@@ -480,11 +483,16 @@ export default class DactylWorktrees extends View {
     return parts.length ? `Its ${parts.join(" and ")} ${parts.length > 1 ? "get" : "gets"} the same name.` : "";
   }
 
-  detail(r) {
+  // the sessions of every worktree, by its path
+  occupied() {
+    return sessionsByWorktree(this.worktrees, spaces(), this.machine, panes());
+  }
+
+  detail(r, open) {
     if (r.kind === "add") return r.branch.fresh ? this.fresh() : r.branch.from ? `From ${r.branch.from}` : "New worktree";
     if (r.w.missing) return "Folder is gone";
     const n = this.dirty.get(r.w.path) ?? 0;
-    return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : r.session && "Open"].filter(Boolean).join(", ");
+    return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : open?.has(r.w.path) && "Open"].filter(Boolean).join(", ");
   }
 
   render() {
@@ -498,6 +506,17 @@ export default class DactylWorktrees extends View {
     this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
+    const open = this.occupied();
+    // the selection stays in view, and a question goes with the row it was on
+    const moveTo = (top) => {
+      if (this.busy || this.act?.input) return;
+      this.top = Math.max(0, Math.min(Math.round(top), n - shown));
+      const sel = Math.max(this.top, Math.min(this.sel, this.top + shown - 1));
+      if (sel === this.sel) return;
+      this.sel = sel;
+      this.act = null;
+      this.problem = "";
+    };
     const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
@@ -521,7 +540,7 @@ export default class DactylWorktrees extends View {
         .child(h_flex().h(ROW_H).gap(8).items_center()
           .child(act?.input ? field(t, act.input, 13, { color: ink })
             : div().flex_1().min_w(0).truncate().text_size(13).text_color(ink).child(act ? `Delete ${r.title}?` : r.title))
-          .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r))))
+          .when(!act, (x) => x.child(div().flex_none().text_size(12).text_color(selected ? onSelected : t.dim).child(this.detail(r, open))))
           .when(r.branch?.fresh && !this.naming && !selected, (x) => x.child(div().flex_none().text_size(11).text_color(t.dim).child("Ctrl+N")))
           .children(verbs.filter(Boolean)))
         .when(Boolean(note), (x) => x.child(div().mt(-4).pb(8).text_size(12).line_height("17px").text_color(lit ? onSelected : this.problem && !this.busy ? (t.needs ?? t.blocked) : t.muted).child(note)));
@@ -572,7 +591,17 @@ export default class DactylWorktrees extends View {
           .child(div().text_size(12).text_color(under === this.problem ? (t.needs ?? t.blocked) : t.dim).truncate().child(under))
       ))
       .child(
-        n ? v_flex().id("dw-rows").children(list)
+        n ? v_flex().id("dw-rows").relative().children(list)
+          .on_scroll_wheel((e, cx) => {
+            this.wheeled -= e.delta.y;
+            const by = Math.trunc(this.wheeled / ROW_H);
+            if (!by) return;
+            this.wheeled -= by * ROW_H;
+            moveTo(this.top + by);
+            this.bar.wake(cx);
+            cx.notify();
+          })
+          .when(n > shown, (x) => x.child(this.bar.draw("dw-bar", t, { top: this.top * ROW_H, view: shown * ROW_H, content: n * ROW_H }, (px) => moveTo(px / ROW_H))))
           : div().px(16).py(12).text_size(13).text_color(t.dim).child(this.state || (this.naming ? (this.input.value().trim() ? "Git does not take that as a branch name" : this.fresh()) : "No matches"))
       );
   }

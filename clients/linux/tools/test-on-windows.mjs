@@ -208,7 +208,7 @@ world.program = "powershell";
 at("C:\\work\\shop");
 
 view = await open(List);
-eq("the worktrees", view.rows().map((r) => [r.title, view.detail(r)]), [["main", "3 changes, Here"]]);
+eq("the worktrees", view.rows().map((r) => [r.title, view.detail(r, view.occupied())]), [["main", "3 changes, Here"]]);
 view.go({ kind: "add", title: "fix/one", branch: { name: "fix/one", from: null, fresh: true } }, cx);
 await settle();
 const one = "C:\\work\\shop.worktrees\\fix-one";
@@ -216,7 +216,7 @@ eq("a new one opens in its folder", [view.problem, world.done.at(-1)], ["", ["sp
 world.panes.push({ pane: "p2", tab: "b2", terminal: "t2", cwd: `${one}\\docs`, program: {} });
 world.spaces.push({ id: "s2", name: "fix/one", named: true, folder: one, machine: null, tabs: [{ id: "b2" }] });
 view = await open(List);
-eq("it is listed, open", view.rows().map((r) => [r.title, view.detail(r)]), [["main", "3 changes, Here"], ["fix/one", "Open"]]);
+eq("it is listed, open", view.rows().map((r) => [r.title, view.detail(r, view.occupied())]), [["main", "3 changes, Here"], ["fix/one", "Open"]]);
 view.runAt(1, cx);
 eq("and its session is shown", world.done.at(-1), ["space.select", { id: "s2" }]);
 const rename = async (name) => { view.act.input.set_value(name); view.finishRename(cx); await settle(); };
