@@ -41,6 +41,7 @@
     "Drag a tab or a pane onto another session in the sidebar to move it there with its programs running. Move tab to session and Move pane to session in the menus and the command palette do the same.",
     "Buttons, text fields and popups look and behave the same everywhere, and a click on Esc in the corner of a popup closes it.",
     "A session's right-click menu can open, create, rename and delete git worktrees.",
-    "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused."
+    "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused.",
+    "Right-click the sidebar's + to start a new session with a terminal or a block."
   ]
 }
