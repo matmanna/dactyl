@@ -93,7 +93,7 @@ const resolved = (path, sep) => {
   return sep + out.join(sep);
 };
 
-function normalize(path) {
+export function normalize(path) {
   if (!windowsPath(path)) return resolved(path, "/");
   const [root] = /^([A-Za-z]:|\\\\[^\\]*(\\[^\\]*)?)/.exec(path);
   return root + resolved(path.slice(root.length), "\\");
