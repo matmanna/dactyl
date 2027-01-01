@@ -1,7 +1,7 @@
 // tabs into splits and panes back to tabs, one after the other
 import { run, spaces, panes, focused, notify, setShared } from "herdr";
 import { dactyl, dactylWith, lastLine } from "./dactyl-command.js";
-import { whyNotSplit, whyNotTab, nameOf, paneName } from "./dactyl-pull.js";
+import { whyNotSplit, whyNotTab, nameOf, paneName, wasTab } from "./dactyl-pull.js";
 
 export const UNDO_MOVE = "dactyl-topbar.undo_move";
 const GO = "move_go:";
@@ -11,6 +11,8 @@ const KEPT = 5;
 // a view that closes drops what it waits for, so the bar does the work
 export const move = (job) => run(`dactyl-topbar.${GO}${JSON.stringify(job)}`);
 
+// a name given to the pane stays in sight on its tab
+const called = (p) => (p.name && !wasTab(p.terminal).name ? [`--label=${p.name}`] : []);
 const placed = ({ after }) => (after === undefined ? [] : after === null ? ["--index=1"] : [`--after=window:${after}`]);
 
 const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
@@ -74,7 +76,7 @@ export class Moves {
     const title = tab ? nameOf(tab) : paneName(held);
     const r = await dactyl(tab
       ? ["window", "join", `window:${tab}`, WAY[job.way], `block:${job.beside}`, "--json"]
-      : ["block", "part", `block:${held.terminal}`, ...placed(job), "--json"], { timeout: 15000 });
+      : ["block", "part", `block:${held.terminal}`, ...placed(job), ...called(held), "--json"], { timeout: 15000 });
     if (r.code !== 0) throw new Error(lastLine(r));
     const done = JSON.parse(r.stdout);
     const to = done.window_id.replace(/^window:/, "");

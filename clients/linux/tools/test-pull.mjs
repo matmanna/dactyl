@@ -260,6 +260,9 @@ app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
   app.answer = () => ({ code: 1, stdout: "", stderr: "no" });
   for (const after of [undefined, null, "b"]) await moves.add({ pane: "p9", after }, cx);
   eq("the layout is told the place", app.calls.map((a) => a.slice(a.indexOf("block:t9") + 1)), [["--json"], ["--index=1", "--json"], ["--after=window:b", "--json"]]);
+  app.panes.at(-1).name = "queue";
+  await moves.add({ pane: "p9" }, cx);
+  eq("a pane with a name gives it to the tab", app.calls.at(-1).slice(-2), ["--label=queue", "--json"]);
 }
 const joined = (tab, to) => (args) => {
   if (args.includes("restore")) return { code: 0, stdout: "", stderr: "" };
