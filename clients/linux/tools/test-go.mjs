@@ -28,7 +28,7 @@ export const exec = async (command, args, { cwd, on } = {}) => {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 export const theme = () => ({}), home = () => "/h", appHome = home, readTextFile = async () => null, writeTextFile = async () => {}, settings = () => ({}), focused = () => null, checking = () => true;
-export const panes = () => [], spaces = () => [], machines = () => [], closeOverlay = () => {}, props = () => ({}), hc = async () => {}, notify = () => {};
+export const panes = () => [], spaces = () => [], terminals = () => [], machines = () => [], closeOverlay = () => {}, props = () => ({}), hc = async () => {}, notify = () => {};
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, keys = {}, layout = {}, run = () => {};
 `);
 

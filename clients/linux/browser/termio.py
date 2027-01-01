@@ -252,6 +252,15 @@ def cells(text):
     return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
+def fits(text, width):
+    """the start of the text that takes no more than that many cells"""
+    for n, c in enumerate(text):
+        width -= cells(c)
+        if width < 0:
+            return text[:n]
+    return text
+
+
 def clip(text, width):
     """the text cut to that many cells, with dots when something was cut"""
     if cells(text) <= width:
@@ -276,6 +285,15 @@ def shown(url, width):
     host, rest = rest[:at].rpartition("@")[2], rest[at:]
     host = tail(host, width)
     return host, "" if rest == "/" else clip(rest, width - cells(host)) if width - cells(host) > 3 else ""
+
+
+def begins(url, width):
+    """which character of the address is the first in what shown() gives"""
+    host, rest = shown(url, width)
+    if not host:
+        return len(url) - len(rest) if url.startswith("file:") else 0
+    whole = url.partition("://")[2]
+    return len(url) - len(whole) + min((whole.find(c) for c in "/?#" if c in whole), default=len(whole)) - len(host)
 
 
 def tail(text, width):

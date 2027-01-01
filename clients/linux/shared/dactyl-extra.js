@@ -1,4 +1,5 @@
 import { run, notify, spaces, panes, terminals, focused, machines, agents, shared, setShared, openOverlay, closeOverlay, updates, checking, appHome, readTextFile } from "herdr";
+import { drawnSpaces, drawnPanes, drawnTerminals } from "./dactyl-once.js";
 import { snapshot, diffClosed, withoutTerminals, remember, reopenSteps, describe } from "./dactyl-undo.js";
 import { toggle, settle } from "./dactyl-unread.js";
 import { placeAt } from "./dactyl-status.js";
@@ -36,8 +37,8 @@ export class ExtraCommands {
 
   observe() {
     if (checking()) return;
-    const list = spaces();
-    const snap = snapshot(list, panes(), terminals(), machines());
+    const list = drawnSpaces();
+    const snap = snapshot(list, drawnPanes(), drawnTerminals(), machines());
     const parked = new Set((shared(FLOATS) ?? []).map((f) => f.terminal));
     const gone = withoutTerminals(diffClosed(this.last, snap), parked);
     this.last = snap;
@@ -47,7 +48,7 @@ export class ExtraCommands {
     if (next !== flags) setShared(UNREAD, next);
     const floats = shared(FLOATS) ?? [];
     if (floats.length && snap.ready) {
-      const live = new Set(terminals().map((t) => t.address));
+      const live = new Set(drawnTerminals().map((t) => t.address));
       const kept = floats.filter((f) => live.has(f.terminal));
       if (kept.length !== floats.length) setShared(FLOATS, kept);
     }

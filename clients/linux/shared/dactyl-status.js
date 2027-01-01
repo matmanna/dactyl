@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { terminals, exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
+import { exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
+import { drawnTerminals } from "./dactyl-once.js";
 import { resting, during, duringSlow, STEPS } from "./dactyl-motion.js";
 
 let cache = { at: 0, map: new Map() };
@@ -10,7 +11,7 @@ function reports() {
   const now = Date.now();
   if (now - cache.at > 150) {
     const map = new Map();
-    for (const t of terminals()) if (t.report && typeof t.report === "object") map.set(t.address, t.report);
+    for (const t of drawnTerminals()) if (t.report && typeof t.report === "object") map.set(t.address, t.report);
     cache = { at: now, map };
   }
   return cache.map;

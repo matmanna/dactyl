@@ -385,6 +385,249 @@ hand.say = told.append
 hand.keep("links", "0123456789", None, "No agent")
 check("in the address row", told, ["No agent. The result is too long to copy"])
 
+import time  # noqa: E402
+LONG = "https://a.dev/boats/list?page=2&sort=name"
+
+
+def row(url=LONG, cols=100):
+    """a pane with one page, whose address row takes real keys and presses, and the texts it copied"""
+    tab, copied = pane.Tab("T8"), []
+    tab.url, tab.session = url, "S"
+    made = browser(tabs=[tab], at="T8", fg=None, cols=cols, rows=30, cell=(8, 18), scale=1.0, zoom=1.0, pixels=False, held=0, over=None, hits=[], clicks=(0.0, None, -1, -1, 0), notes=[], touched=0.0,
+                   pictures=None, rimmed=False, shown=0, tools=SimpleNamespace(busy=False, notice=None, now=None), ack=None, moves=[], hover=None, rolling=None, sharp=False, asking=0.0)
+    made.write = lambda data: copied.append(base64.b64decode(data[7:-2]).decode()) if data.startswith(b"\x1b]52;c;") else None
+    made.touch = lambda e, now: None
+    return made, copied
+
+
+def drawn(made):
+    """the row as it is shown: where the address starts, its text with the selection in brackets, and the cursor's cell"""
+    text, hits, _, cursor, _ = made.tool_row()
+    made.hits = [(made.top - 1, a, b, what) for a, b, what in hits]
+    left = next(a for a, _, what in hits if what == ("address",)) + 1
+    field = text.replace("\x1b[7m", "[").replace("\x1b[27m", "]")
+    return left, re.sub(r"\x1b[^m]*m", "", field)[left:].split("  ")[0], None if cursor is None else cursor - left
+
+
+def types(made, *parts):
+    for part in parts:
+        drawn(made)
+        made.typed(events(part))
+
+
+def at_cell(made, cell, kind="M", button=0):
+    return b"\x1b[<%d;%d;1%s" % (button, drawn(made)[0] + cell + 1, kind.encode())
+
+
+def click(made, cell, times=1):
+    for _ in range(times):
+        types(made, at_cell(made, cell), at_cell(made, cell, "m"))
+
+
+def drag(made, start, *cells, rest=True):
+    if rest:
+        made.clicks = (0.0, None, -1, -1, 0)
+    types(made, at_cell(made, start))
+    for cell in cells:
+        types(made, at_cell(made, cell, button=32))
+    types(made, at_cell(made, cells[-1], "m"))
+
+
+CTRL_C, CTRL_L, CTRL_X = b"\x03", b"\x0c", b"\x18"
+bar, copied = row()
+types(bar, CTRL_L, CTRL_C)
+check("ctrl-c copies the whole address and leaves it selected", (copied, drawn(bar)[1]), ([LONG], f"[{LONG}]"))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[2;5~")
+check("so does ctrl-insert", (copied, drawn(bar)[1]), ([LONG], f"[{LONG}]"))
+bar, copied = row(cols=34)
+types(bar, CTRL_L, CTRL_C)
+check("also the part that does not fit in the row", (copied, len(drawn(bar)[1]) < len(LONG)), ([LONG], True))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[H", CTRL_C, CTRL_X)
+check("with nothing selected ctrl-c and ctrl-x do nothing", (copied, drawn(bar)[1:]), ([], (LONG, 0)))
+types(bar, b"\x16")
+check("ctrl-v, which brings no text, changes nothing", (copied, drawn(bar)[1]), ([], LONG))
+bar, copied = row()
+types(bar, CTRL_L, CTRL_X)
+check("ctrl-x cuts", (copied, bar.edit.text, bar.edit.at), ([LONG], "", 0))
+bar, copied = row("data:text/html," + "a" * 200000)
+types(bar, CTRL_L, CTRL_X)
+check("an address too long to copy is not cut", (copied, len(bar.edit.text)), ([], 200015))
+began = time.perf_counter()
+types(bar, b"\x1b[D", b"\x1b[F", b"\x1bb", b"\x1bf", b"\x17", b"\x15")
+check("the keys take no time in a long one", (time.perf_counter() - began < 1, bar.edit.text), (True, ""))
+bar, copied = row("http://a.dev/\x1b]0;x\x07\x9b1m")
+types(bar, CTRL_L, CTRL_C)
+check("no control characters are copied", copied, ["http://a.dev/]0;x1m"])
+
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[F", b"\x1b[1;2D" * 4)
+check("shift-left selects from the end", drawn(bar)[1], LONG[:-4] + "[name]")
+types(bar, b"\x1b[1;2C", CTRL_C)
+check("and shift-right gives back, ctrl-c copies that part", (copied, drawn(bar)[1]), (["ame"], LONG[:-3] + "[ame]"))
+types(bar, b"\x1b[D")
+check("an arrow alone goes to the selection's end on its side", drawn(bar)[1:], (LONG, len(LONG) - 3))
+types(bar, b"\x1b[1;2H")
+check("shift-home selects to the start", drawn(bar)[1], f"[{LONG[:-3]}]ame")
+types(bar, b"\x1b[C", b"\x1b[1;2F")
+check("shift-end to the end", drawn(bar)[1], LONG[:-3] + "[ame]")
+types(bar, b"\x1b[F", b"\x1b[1;6D", b"\x1b[1;6D")
+check("ctrl-shift-left selects by word", drawn(bar)[1], LONG[:-9] + "[sort=name]")
+types(bar, b"\x1b[H", b"\x1b[1;6C", b"\x1b[1;4C")
+check("ctrl-shift-right too, and alt-shift-right", drawn(bar)[1], "[https://a].dev/boats/list?page=2&sort=name")
+types(bar, b"\x1b[F", b"\x1bb")
+word = drawn(bar)[2]
+types(bar, b"\x1bb", b"\x1bf")
+check("what the window sends for ctrl-left and ctrl-right moves by word", (word, drawn(bar)[1:]), (len(LONG) - 4, (LONG, len(LONG) - 5)))
+types(bar, b"\x01", b"\x1b[D")
+check("left after all was selected goes to the start", drawn(bar)[1:], (LONG, 0))
+types(bar, b"\x1b[1;2C" * 5, b"ftp")
+check("typing replaces what is selected", drawn(bar)[1], "ftp" + LONG[5:])
+types(bar, b"\x1b[1;2D" * 3, b"\x7f")
+check("backspace deletes it", drawn(bar)[1:], (LONG[5:], 0))
+
+bar, copied = row()
+click(bar, 9)
+check("the first press selects all", drawn(bar)[1:], (f"[{LONG}]", None))
+bar.clicks = (0.0, None, -1, -1, 0)
+click(bar, 9)
+check("the next one places the cursor", drawn(bar)[1:], (LONG, 9))
+click(bar, 11, 2)
+check("a double click selects a word", drawn(bar)[1], "https://a.[dev]/boats/list?page=2&sort=name")
+click(bar, 11)
+check("a third press all of it", drawn(bar)[1], f"[{LONG}]")
+bar, copied = row()
+click(bar, 7, 2)
+check("a double click on a resting address takes the word that was under it", drawn(bar)[1], "https://a.dev/[boats]/list?page=2&sort=name")
+bar, copied = row()
+click(bar, 6, 2)
+check("also from its first character", drawn(bar)[1], "https://a.dev/[boats]/list?page=2&sort=name")
+bar, copied = row()
+types(bar, CTRL_L)
+drag(bar, 14, 15, 19)
+types(bar, CTRL_C)
+check("a drag selects, and ctrl-c copies it", (drawn(bar)[1], copied), ("https://a.dev/[boats]/list?page=2&sort=name", ["boats"]))
+drag(bar, 19, 17, 14)
+check("also to the left", (drawn(bar)[1], bar.edit.at), ("https://a.dev/[boats]/list?page=2&sort=name", 14))
+drag(bar, 19, 25, 200)
+check("and past the end of the row", drawn(bar)[1], LONG[:19] + f"[{LONG[19:]}]")
+types(bar, at_cell(bar, 4), at_cell(bar, 30, button=35), at_cell(bar, 20, button=32))
+check("a move with no button held ends a drag", drawn(bar)[1:], (LONG, 4))
+bar, copied = row()
+types(bar, at_cell(bar, 9), b"\x1b[<32;%d;9M" % (drawn(bar)[0] + 15), b"\x1b[<0;%d;9m" % (drawn(bar)[0] + 15))
+check("a drag that leaves the row stays in the address, and the page hears nothing of it", (drawn(bar)[1], bar.held, bar.edit.pull), ("https://a.dev/boa[ts/li]st?page=2&sort=name", 0, None))
+bar, copied = row(cols=34)
+types(bar, CTRL_L)
+drag(bar, 5, -1, -2, -3)
+types(bar, CTRL_C)
+check("a drag over the left end moves a long address", (LONG.find(copied[0]) < LONG.find(drawn(bar)[1].replace("[", "").replace("]", "")) + 1, len(copied[0])), (True, 8))
+
+paste = lambda text: b"\x1b[200~" + text + b"\x1b[201~"  # noqa: E731
+for name, text in (("a line break at its end", b"b.dev/x\r"), ("spaces around it", b"  b.dev/x \n"), ("several lines", b"b.dev\r\n  /x\n")):
+    bar, copied = row()
+    sent.clear()
+    types(bar, CTRL_L, paste(text))
+    check(f"a paste with {name} replaces the selection and opens nothing", (drawn(bar)[1:], sent), (("b.dev/x", 7), []))
+types(bar, b"\r")
+check("until enter", (bar.edit, bar.tab.url), (None, "https://b.dev/x"))
+bar, copied = row()
+types(bar, CTRL_L, paste(b"\n"))
+check("a paste of nothing leaves the address", drawn(bar)[1], f"[{LONG}]")
+bar.key("escape", 0, "")
+check("escape leaves the row as it was", (bar.edit, bar.tab.url), (None, LONG))
+check("where a resting address begins in the whole one",
+      [url[termio.begins(url, 40):] for url in ("https://me@a.dev/b", "https://a.dev/b", "file:///home/b", "about:version", "https://a.dev/")],
+      ["a.dev/b", "a.dev/b", "/home/b", "about:version", "a.dev/"])
+
+for url, cols, start, cell, want in ((LONG, 100, 6, 11, "boats"), (LONG, 40, 2, 5, "dev"), ("https://me:word@a.dev/boats", 100, 6, 11, "boats"), ("file:///srv/boats", 100, 5, 10, "boats")):
+    bar, copied = row(url, cols=cols)
+    left, before, _ = drawn(bar)
+    types(bar, at_cell(bar, start), at_cell(bar, cell, button=32))
+    held = drawn(bar)[1].replace("[", "").replace("]", "")
+    types(bar, at_cell(bar, cell, "m"), CTRL_C)
+    check(f"a drag on a resting address takes what was under it ({url}, {cols} wide)", (before[start:cell], copied, held[:8]), (want, [want], before[:8]))
+check("and the whole of it is in view after", drawn(bar)[1], "file:///srv/[boats]")
+bar, copied = row(cols=40)
+resting = drawn(bar)[1]
+click(bar, 3, 2)
+text = drawn(bar)[1]
+check("a double click on a resting address longer than the row shows its word, where it was", (text.replace("[", "").replace("]", "")[:10], text[:7]), (resting[:10], "a.[dev]"))
+types(bar, b"x")
+check("and typing replaces that word", bar.edit.text, LONG.replace("dev", "x"))
+bar, copied = row("https://a.dev/" + "0123456789" * 30, cols=40)
+click(bar, 8, 2)
+check("a word wider than the row shows its start", (drawn(bar)[1].startswith("a.dev/[0123456789"), len(bar.edit.chosen())), (True, 300))
+bar, copied = row()
+bar.pixels = True
+left = drawn(bar)[0] * 8
+press = lambda x, kind="M", button=0: b"\x1b[<%d;%d;5%s" % (button, left + x + 1, kind.encode())  # noqa: E731
+types(bar, press(52), press(57, button=32), press(59, button=32), press(59, "m"))
+check("a first click that moves by less than a cell still selects all", drawn(bar)[1], f"[{LONG}]")
+bar, copied = row()
+bar.pixels = True
+types(bar, press(48), press(56, button=32), press(88, button=32), press(88, "m"))
+check("with a whole cell it is a drag", bar.edit.chosen(), "boats")
+bar, copied = row("https://a.dev/" + "0123456789" * 30, cols=40)
+types(bar, CTRL_L, b"\x1b[H")
+drag(bar, 2, 60, 61, 62)
+check("a drag past the right end moves the address one character at a time", bar.edit.start, 3)
+
+for name, key, want in (("ctrl-x", CTRL_X, ""), ("ctrl-u", b"\x15", ""), ("a letter", b"q", "q"), ("a paste", paste(b"b.dev"), "b.dev")):
+    bar, copied = row()
+    click(bar, 20, 2)
+    types(bar, at_cell(bar, 20), key, at_cell(bar, 23, button=32), at_cell(bar, 23, "m"))
+    check(f"{name} with the button held ends the drag", (bar.edit.text, bar.edit.at, bar.edit.chosen()), (want, len(want), ""))
+bar, copied = row()
+types(bar, CTRL_L)
+types(bar, at_cell(bar, 14), at_cell(bar, 30, button=32), b"\x1b[D", at_cell(bar, 35, button=32))
+check("so does an arrow", (bar.edit.at, bar.edit.chosen()), (14, ""))
+bar, copied = row()
+types(bar, CTRL_L, b"\x1b[D")
+bar.tab.dialog = {"kind": "confirm", "message": "sure?"}
+sent.clear()
+bar.typed(events(paste(b"b.dev")))
+check("a paste while a page asks something goes nowhere", (bar.edit.text, sent), (LONG, []))
+
+import random  # noqa: E402
+dice, wrong = random.Random(1), []
+KEYS = [b"\x1b[D", b"\x1b[C", b"\x1b[1;2D", b"\x1b[1;2C", b"\x1b[1;6D", b"\x1b[1;6C", b"\x1b[H", b"\x1b[F", b"\x1b[1;2H", b"\x1b[1;2F", CTRL_X, CTRL_C,
+        b"\x01", b"\x15", b"\x17", b"\x7f", b"\x1b[3~", b"q", "\u6f22".encode(), paste("b\u6f22/c\n".encode()), b"\x1bb", b"\x1bf"]
+for n in range(150):
+    bar, copied = row(dice.choice([LONG, "", "https://\u6f22\u5b57.dev/e\u0301x", "a"]), cols=dice.choice([5, 12, 34, 60, 100]))
+    if dice.random() < 0.5:
+        types(bar, CTRL_L)
+    down = False
+    for _ in range(25):
+        cell = dice.choice([3, 3, dice.randint(-2, 50)])
+        if dice.random() < 0.45:
+            part = dice.choice(KEYS) if bar.edit else CTRL_L
+        elif down and dice.random() < 0.7:
+            part = at_cell(bar, cell, button=32)
+        else:
+            drawn(bar)
+            wide = next(b - a - 2 for _, a, b, what in bar.hits if what == ("address",))
+            part, down = at_cell(bar, cell if down else min(max(cell, 0), wide - 1), "m" if down else "M"), not down
+        try:
+            types(bar, part)
+            drawn(bar)
+            edit = bar.edit
+            drawn(bar)
+            if edit and not (0 <= edit.at <= len(edit.text) and 0 <= (edit.mark or 0) <= len(edit.text)):
+                wrong.append((n, part, edit.at, edit.mark, len(edit.text)))
+            if edit:
+                wide = next(b - a - 2 for _, a, b, what in bar.hits if what == ("address",))
+                before, picked, after, cursor = edit.view(wide)
+                if termio.cells(before + picked + after) > wide or cursor >= wide and not picked:
+                    wrong.append((n, part, "wide", cursor))
+                chosen, double = edit.chosen(), part[-1:] == b"M" and bar.clicks[4] == 2
+                if chosen and not picked or double and termio.cells(chosen) < wide and picked != chosen:
+                    wrong.append((n, part, "out of view", picked, chosen))
+        except Exception as e:
+            wrong.append((n, part, repr(e)))
+            break
+check("any keys and presses, in any order, keep the cursor and the selection in the text", (len(wrong), wrong[:2]), (0, []))
+
 wide = pagetools.Tools(SimpleNamespace(scale=2, shooting=lambda on: None), lambda: tempfile.gettempdir())
 steps = wide.shoot(None, True, True)
 next(steps)
@@ -427,6 +670,7 @@ import json  # noqa: E402
 import random  # noqa: E402
 import socket  # noqa: E402
 from urllib.parse import quote  # noqa: E402
+import selectors  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../compat/rex-cli"))
@@ -745,6 +989,89 @@ waits["Runtime.evaluate"]({"result": {"type": "undefined"}}, None)
 again = list(fitted)
 waits["Runtime.evaluate"]({"result": {"type": "boolean", "value": True}}, None)
 check("devtools get their size once they have a window of their own", (again, fitted), ([], [None]))
+DOCKED = "devtools://devtools/bundled/devtools_app.html?remoteBase=https://x/@1/&targetType=tab&can_dock=true"
+check("an address that docks devtools, wherever it says so", [devtools.undocked(u) for u in (DOCKED, "devtools://d/a.html?can_dock=true&targetType=tab", "devtools://d/a.html?can_dock=true", "devtools://d/a.html?a=1&can_dock=&b=can_dock", "devtools://d/a.html")],
+      [DOCKED[:-len("&can_dock=true")], "devtools://d/a.html?targetType=tab", "devtools://d/a.html?", "devtools://d/a.html?a=1&b=can_dock", "devtools://d/a.html"])
+AWAY = DOCKED[:-len("&can_dock=true")]
+
+
+class Loads:
+    """the devtools pane's own set-up, against devtools that are at an address and go to others as told"""
+
+    def __init__(self, at=DOCKED, goes=lambda url: url):
+        self.at, self.goes, self.ready, self.went, self.cleared, self.asks = at, goes, False, [], 0, []
+        self.pane = browser(later=[], fit=lambda tab: None)
+        self.pane.__class__ = pane.DevtoolsPane
+        self.tab = pane.Tab("FRONT")
+        self.tab.session, self.tab.sized = "S", (800, 540, 1, 1)
+        self.pane.tabs, self.pane.send = [self.tab], self.sent
+
+    def sent(self, method, params=None, tab=None, then=None):
+        if method == "Page.navigate":
+            self.went.append(params["url"])
+            to = self.goes(params["url"])
+            if to is not None:
+                self.at, self.ready = to or self.at, False
+                self.asks.append(lambda: then and then({"errorText": "no"} if to == "" else {}, None))
+        elif method == "Page.resetNavigationHistory":
+            self.cleared += 1
+        elif method == "Runtime.evaluate":
+            self.asks.append(lambda: then(*self.answer(params["expression"])))
+
+    def answer(self, setup):
+        docked = "can_dock" in self.at
+        if self.ready:
+            return {"result": {"type": "undefined"}}, None
+        if docked and "if (true && stays)" in setup:
+            return {"result": {"value": self.at}}, None
+        self.ready = True
+        return {"result": {"value": not docked}}, None
+
+    def load(self, times=1):
+        for _ in range(times):
+            self.ready = False
+            for event in ("Page.domContentEventFired", "Page.loadEventFired"):
+                self.pane.event({"method": event, "sessionId": "S", "params": {}})
+                while self.asks:
+                    self.asks.pop(0)()
+        return self
+
+    def late(self):
+        """the clock passes the time an answer may take"""
+        due, self.pane.later = self.pane.later, []
+        for _, act in due:
+            act()
+        while self.asks:
+            self.asks.pop(0)()
+        return self
+
+
+made = Loads().load(2)
+check("devtools at a docked address are sent away once", (made.went, made.ready, made.tab.undocks, made.tab.sized), ([AWAY], True, 0, None))
+check("with no way back to it", made.cleared > 0, True)
+made.at, made.went = DOCKED, []
+check("one they get back to later is left again", (made.load(2).went, made.ready), ([AWAY], True))
+made = Loads(goes=lambda url: DOCKED).load(50)
+check("an address that stays docked is left a few times, and then they are set up there", (len(made.went), made.ready, made.cleared), (devtools.UNDOCKS, True, 0))
+made.at, made.goes = AWAY, lambda url: url
+made.load()
+made.at = DOCKED
+check("and is left again once another one was fine", (len(made.load(2).went), made.at), (devtools.UNDOCKS + 1, AWAY))
+made = Loads(goes=lambda url: None).load()
+check("a way that is never answered is waited for", (made.went, made.ready), ([AWAY], False))
+check("tried once more", (made.late().went, made.ready), ([AWAY] * 2, False))
+check("and then they are set up where they are", (made.late().went, made.at, made.ready, made.late().went), ([AWAY] * 2, DOCKED, True, [AWAY] * 2))
+made = Loads()
+made.pane.set_up(made.tab)
+made.asks.pop(0)()
+answer = made.asks.pop(0)
+made.load()
+check("devtools that are there before the answer that says so are left alone", (made.late().went, made.ready, answer(), made.went, made.tab.undocks), ([AWAY], True, None, [AWAY], 0))
+made = Loads(goes=lambda url: "").load()
+check("the same for one that fails", (made.went, made.at, made.ready), ([AWAY] * 2, DOCKED, True))
+made = Loads()
+made.pane.event({"method": "Page.loadEventFired", "sessionId": "GONE", "params": {}})
+check("devtools that are gone are not asked", made.asks, [])
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)
@@ -762,6 +1089,62 @@ late = set(tools.failed)
 answers[-1](None, {"message": "not yet"})
 answers.pop()({"targetId": "FRONT3"}, None)
 check("an answer from before they were closed is not about these", (late, tools.failed, [m["method"] for m in told(old)]), (set(), set(), ["Dactyl.show"]))
+
+
+def leaving(say, *, meanwhile=b""):
+    """the devtools pane goes while the page's program is at it. what that raised, whether a pane is there, and what is left to send"""
+    loop = selectors.DefaultSelector()
+    page = SimpleNamespace(sel=loop, chrome=SimpleNamespace(handed={}, send=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False, send=lambda *a, **k: None)
+    page.devtools = devtools.Devtools(page)
+    ours, theirs = socket.socketpair()
+    try:
+        page.devtools.join(ours)
+        say(page.devtools, theirs)
+        theirs.close()
+        turn = [key for key, _ in loop.select(1)]
+        if meanwhile:
+            page.devtools.pass_on(meanwhile)
+        for key in turn:
+            key.data()
+        return None, page.devtools.on, page.devtools.out
+    except Exception as e:
+        return repr(e), page.devtools.on, page.devtools.out
+
+
+gone = (None, False, b"")
+check("a pane that goes with pictures on their way to it", leaving(lambda tools, pane: tools.pass_on(b"x" * (4 << 20)), meanwhile=b"y"), gone)
+check("with nothing on its way", leaving(lambda tools, pane: None), gone)
+check("after something that is no request", leaving(lambda tools, pane: pane.sendall(b"[" * 100000 + b"\0")), gone)
+near, far = socket.socketpair()
+far.close()
+early_pane = devtools.Devtools(SimpleNamespace(sel=selectors.DefaultSelector(), hide=lambda on: None, tab=None))
+try:
+    early_pane.join(near)
+except OSError:
+    near.close()
+check("and one that is gone before it has joined", (early_pane.on, early_pane.close()), (False, None))
+near, far = socket.socketpair()
+waiting = browser(sel=selectors.DefaultSelector())
+waiting.sel.register(near, selectors.EVENT_READ, "waits")
+waiting.reply(near, {"ok": True})
+waiting.stopped(near)
+check("a command that leaves in the turn its answer goes out", near.fileno(), -1)
+near, far = socket.socketpair()
+far.sendall(b"{}\n")
+
+
+def too_deep(text):
+    raise RecursionError
+
+
+# a newer python reads 8192 brackets, an older one does not
+loads, json.loads = json.loads, too_deep
+try:
+    browser().taken(near)
+except RecursionError:
+    pass
+json.loads = loads
+check("a command that is no request", near.fileno(), -1)
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)

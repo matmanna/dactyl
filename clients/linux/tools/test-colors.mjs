@@ -5,9 +5,9 @@ import { join } from "node:path";
 
 const out = mkdtempSync(join(tmpdir(), "colors-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["appHome", "exec", "hc", "shared", "setShared", "terminals", "theme", "checking"]
+writeFileSync(join(out, "herdr.js"), ["appHome", "exec", "hc", "shared", "setShared", "terminals", "spaces", "panes", "theme", "checking"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
-writeFileSync(join(out, "dactyl-colors.js"), readFileSync(new URL("../shared/dactyl-colors.js", import.meta.url), "utf8").replace('from "herdr"', 'from "./herdr.js"'));
+for (const f of ["dactyl-colors.js", "dactyl-once.js"]) writeFileSync(join(out, f), readFileSync(new URL(`../shared/${f}`, import.meta.url), "utf8").replace('from "herdr"', 'from "./herdr.js"'));
 const { TerminalColors, following, setFollowing } = await import(join(out, "dactyl-colors.js"));
 rmSync(out, { recursive: true });
 

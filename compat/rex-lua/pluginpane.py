@@ -17,12 +17,14 @@ import time
 import blockapi
 import pluginhost
 import plugins
+import sharedpictures
 from rexplugin import MAX_LINE
 
 INPUT, RESIZE = 1, 2
 CONNECT, CELL_WAIT, NO_REASON = 20.0, 0.3, 2.0
 SHOWN_WAIT, SHOWN_POLL, SETTLE = 2.0, 0.1, 0.2
 SHRUNK = 0.1
+AT_ONCE = 0.03
 MAX_WAITING = 1 << 20
 CELL = re.compile(rb"\x1b\[6;(\d+);(\d+)t")
 CELL_PART = re.compile(rb"\x1b(\[(6(;\d*){0,2})?)?$")
@@ -36,8 +38,11 @@ LEAVE = (PICTURES + "\x1b[?1049l\x1b[<99u\x1b[>4;0m\x1b[?1004l\x1b[?1015l\x1b[?1
 class Stream:
     def __init__(self, number, fd):
         self.number, self.fd = number, fd
-        self.count, self.over, self.over_at = 0, False, None
+        self.count, self.over = 0, False
+        # when something was last read, drawn or said about its end
+        self.last = time.monotonic()
         self.end = None
+        self.pictures = sharedpictures.Pictures()
         os.set_blocking(fd, False)
 
 
@@ -202,6 +207,7 @@ class Block(plugins.Block):
 
     def hang_up(self):
         if self.stream:
+            self.stream.pictures.drop()
             os.close(self.stream.fd)
         self.stream, self.opening, self.want_open = None, False, False
         self.out.clear()
@@ -220,11 +226,21 @@ class Block(plugins.Block):
             return
         except OSError:
             data = b""
+        s.last = time.monotonic()
         if not data:
-            s.over, s.over_at = True, time.monotonic()
+            s.over = True
             return
         s.count += len(data)
+        s.pictures.feed(data)
+
+    def draw_stream(self):
+        pictures, end = self.stream.pictures, time.monotonic() + AT_ONCE
+        data = pictures.take()
+        # a page that replaces another arrives whole, or the pane is empty for a moment
+        while pictures.ready and time.monotonic() < end:
+            data += pictures.take()
         self.write(data)
+        self.stream.last = time.monotonic()
         if not self.viewers and os.environ.get("DC_TERMINAL_ID") and PICTURE.search(self.tail + data):
             self.watch_viewers()
         found = FOCUS_MODE.findall(self.tail + data)
@@ -243,14 +259,15 @@ class Block(plugins.Block):
             self.out.clear()
 
     def check_stream(self):
-        s, now = self.stream, time.monotonic()
-        if not s:
+        s = self.stream
+        if not s or s.pictures.ready:
             return
+        late = time.monotonic() > s.last + NO_REASON
         if s.end:
             whole = isinstance(s.end["count"], int) and s.count >= s.end["count"]
-            if whole or s.over or now > s.end["at"] + NO_REASON:
+            if whole or s.over or late:
                 self.finished(s.end)
-        elif s.over and now > s.over_at + NO_REASON:
+        elif s.over and late:
             self.pause("The terminal of %s ended without a reason. Press a key to start it again." % self.decl["name"])
 
     def finished(self, end):
@@ -346,7 +363,7 @@ class Block(plugins.Block):
                 self.out += early
         elif "ended" in m:
             if self.stream and self.stream.number == m["ended"]:
-                self.stream.end = dict(m, at=time.monotonic())
+                self.stream.end, self.stream.last = m, time.monotonic()
         elif "open_failed" in m:
             self.pause("The terminal of %s did not open: %s. Press a key to try again." % (self.decl["name"], m["open_failed"]))
         elif "down" in m:
@@ -461,15 +478,18 @@ class Block(plugins.Block):
                  *([self.server, *self.callers] if self.server else [])]
         writes = []
         if self.stream:
-            reads += [] if self.stream.over else [self.stream.fd]
+            reads += [] if self.stream.over or self.stream.pictures.ready else [self.stream.fd]
             writes += [self.stream.fd] if self.out else []
         soon = self.want_open or self.shrink_at or self.grow_at or self.stream and (self.stream.over or self.stream.end)
-        ready, room, _ = select.select(reads, writes, [], 0.05 if soon else plugins.POLL)
+        busy = self.stream and self.stream.pictures.ready
+        ready, room, _ = select.select(reads, writes, [], 0 if busy else 0.05 if soon else plugins.POLL)
         if wake in ready:
             os.read(wake, 64)
         stream = self.stream
         if stream and stream.fd in ready:
             self.from_stream()
+        if stream and stream.pictures.ready:
+            self.draw_stream()
         if stream and stream.fd in room:
             self.to_stream()
         if 0 in ready:

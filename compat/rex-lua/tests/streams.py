@@ -2,15 +2,19 @@
 """rex plugins that draw a terminal block, in dactyl-core terminals. run by smoke.sh, which sets up the throwaway server"""
 import base64
 import fcntl
+import glob
 import json
 import os
 import pty
+import random
+import re
 import select
 import struct
 import subprocess
 import sys
 import termios
 import time
+import zlib
 
 from harness import check, finish, run, until, program
 
@@ -176,6 +180,7 @@ check("it is not taken for a program of the first block", not {"DC_TERMINAL_ID",
 env.pop("DC_SOCKET")
 found = subprocess.run(["rex", "--autostart=false", "block", "list", "-A", "-q"], env=dict(env, REX_BLOCK=echo), capture_output=True, text=True)
 check("rex on its PATH reaches this server", echo in found.stdout, (found, env["PATH"]))
+check("and so does the one REX_BIN_DIR names", os.path.samefile(os.path.join(env.get("REX_BIN_DIR", "/"), "rex"), REX), env.get("REX_BIN_DIR"))
 split = subprocess.run(["rex", "--autostart=false", "split", "--json", "--", "sleep", "600"], env=dict(env, REX_BLOCK=echo),
                        capture_output=True, text=True)
 check("and splits beside its own block", split.returncode == 0 and json.loads(split.stdout)["anchor_block_id"] == echo, split)
@@ -235,6 +240,16 @@ class Term:
     def press(self, data):
         os.write(self.fd, data)
 
+    def ended(self):
+        # macos keeps a program that ended until its terminal is read
+        while select.select([self.fd], [], [], 2)[0]:
+            try:
+                if not os.read(self.fd, 65536):
+                    break
+            except OSError:
+                break
+        return os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
+
 
 t = Term("picture")
 check("it asks the terminal how large a cell is", t.has(b"\x1b[16t"), t.seen)
@@ -254,14 +269,28 @@ fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 21, 61, 61 * 8, 21 * 1
 check("a pty that knows its pixels is not asked", t.has(b"size 61x21 cell 8x16"), t.seen)
 t.press(b"d")
 check("the pictures are removed at the end", t.has(b"\x1b_Ga=d,d=A"), t.seen)
-# macos keeps a program that ended until its terminal is read
-while select.select([t.fd], [], [], 2)[0]:
-    try:
-        if not os.read(t.fd, 65536):
-            break
-    except OSError:
-        break
-check("with status 0", os.waitstatus_to_exitcode(os.waitpid(t.pid, 0)[1]) == 0)
+check("with status 0", t.ended() == 0)
+
+# the window takes no pictures in shared memory, so they are put into the stream
+t = Term("memory")
+t.has(b"\x1b[16t")
+t.press(b"\x1b[6;21;11t")
+check("the text around a picture in shared memory stays in order", t.has(b"last\r\n")
+      and re.sub(rb"(\x1b_G.*?\x1b\\)+", b"|", t.seen, flags=re.S).endswith(b"before|between|after|last\r\n"), t.seen[-400:])
+sent = {}
+for keys, data in re.findall(rb"\x1b_G([^;]*);([^\x1b]*)\x1b\\", t.seen):
+    keys = dict(k.split(b"=") for k in keys.split(b","))
+    if b"d" not in keys:
+        sent.setdefault(keys.get(b"i", b"5"), [keys, b""])[1] += data
+check("it is sent in the stream, compressed and in parts", sent[b"5"][0] == {b"a": b"t", b"q": b"2", b"f": b"32", b"s": b"64", b"v": b"32", b"i": b"5",
+      b"o": b"z", b"m": b"1"} and zlib.decompress(base64.b64decode(sent[b"5"][1])) == random.Random(1).randbytes(8192), sent.get(b"5"))
+check("from its offset, however the command was cut", b"t" not in sent[b"6"][0] and zlib.decompress(base64.b64decode(sent[b"6"][1])) == b"abc" * 8,
+      sent.get(b"6"))
+check("one whose memory is missing passes unchanged", sent[b"7"][0].get(b"t") == b"s", sent.get(b"7"))
+check("no shared memory is left behind", not glob.glob("/dev/shm/dstream-*"), glob.glob("/dev/shm/dstream-*"))
+t.press(b"d")
+t.has(b"\x1b_Ga=d,d=A")
+check("with status 0", t.ended() == 0)
 
 # files: rex open leaves them to the desktop's app, and session.open_items gives them to the block that claims them
 opener = root + "/opener"

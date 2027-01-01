@@ -18,6 +18,8 @@ import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rex
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
+import { whole } from "./dactyl-retry.js";
+import { drawnSpaces, drawnPanes } from "./dactyl-once.js";
 import { windowButtons } from "./dactyl-winbuttons.js";
 import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
 
@@ -333,13 +335,17 @@ export default class DactylStudioSidebar extends View {
 
   // the bar takes the shown session's tabs back while they are folded away here
   tellBar() {
-    const active = spaces().find((s) => s.active);
+    const active = drawnSpaces().find((s) => s.active);
     const group = active && !active.machine ? this.groups.list.find((g) => g.id === this.groups.of[active.id]) : null;
     const id = unlistedSession(active, Boolean(active) && this.isFolded(active), Boolean(group?.folded));
     if (!checking() && (shared("dactyl.sidebar.unlisted") ?? null) !== id) setShared("dactyl.sidebar.unlisted", id);
   }
 
   render(cx) {
+    return whole(this, cx, () => this.draw(cx));
+  }
+
+  draw(cx) {
     const t = theme();
     wake(cx);
     const mode = shared("dactyl.sidebar.mode") ?? "studio";
@@ -354,8 +360,8 @@ export default class DactylStudioSidebar extends View {
     }
     this.tellBar();
     const needle = this.needle();
-    const list = eachOnce(spaces()).filter((s) => matchesFilter(s, needle));
-    const allPanes = panes();
+    const list = eachOnce(drawnSpaces()).filter((s) => matchesFilter(s, needle));
+    const allPanes = drawnPanes();
     const agentList = agents();
     const agentsBySpace = new Map();
     this.byTab = new Map();
