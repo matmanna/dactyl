@@ -33,6 +33,7 @@
     "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
     "In a small window the sidebar folds away and popups fit. The sidebar keeps its width after a restart.",
     "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
-    "The command palette puts the row you mean first, uses the same names as menus and settings, and finds settings it could not find before."
+    "The command palette puts the row you mean first, uses the same names as menus and settings, and finds settings it could not find before.",
+    "The address in a browser pane can be copied: select all or part of it with the mouse or Shift and the arrows, then Ctrl+C. Ctrl+Shift+V pastes one."
   ]
 }

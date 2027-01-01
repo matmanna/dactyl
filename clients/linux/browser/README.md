@@ -97,6 +97,18 @@ _web pages in a pane, next to the terminals that serve them_
 | ctrl-q | quit, and close the pane |
 | ctrl-c, ctrl-x | also copy the page's selection to your clipboard |
 
+while an address is typed:
+
+| key | does |
+| --- | --- |
+| ctrl-c, ctrl-x | copy or cut what is selected. ctrl-insert copies too |
+| ctrl-shift-v, shift-insert | the window's paste: line breaks and the spaces around it are left out, and enter opens it |
+| shift with left, right, home, end | select. with alt, left and right go by word. with ctrl too, once the window's shortcuts for them are removed |
+| ctrl-a | select all |
+| ctrl-w, ctrl-backspace | delete a word, or what is selected |
+
+- a click selects the whole address, the next one places the cursor. a drag selects, a double click takes a word, a triple click all of it
+- ctrl-v does nothing there: the browser never reads your clipboard, and the window gives it the text only with its own paste keys
 - dactyl's window takes alt-left, alt-right, ctrl-pageup and ctrl-pagedown for its own panes and tabs, so by default they do not reach the browser there
   - removing them in settings > keyboard gives them to the browser, and to every other program in a terminal
 - in the devtools pane f12, ctrl-w and ctrl-q close it, ctrl-shift-i too once the window's shortcut for it is removed, and every other key goes to the devtools
