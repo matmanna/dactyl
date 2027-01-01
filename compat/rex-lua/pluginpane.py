@@ -38,7 +38,9 @@ LEAVE = (PICTURES + "\x1b[?1049l\x1b[<99u\x1b[>4;0m\x1b[?1004l\x1b[?1015l\x1b[?1
 class Stream:
     def __init__(self, number, fd):
         self.number, self.fd = number, fd
-        self.count, self.over, self.over_at = 0, False, None
+        self.count, self.over = 0, False
+        # when something was last read, drawn or said about its end
+        self.last = time.monotonic()
         self.end = None
         self.pictures = sharedpictures.Pictures()
         os.set_blocking(fd, False)
@@ -205,6 +207,7 @@ class Block(plugins.Block):
 
     def hang_up(self):
         if self.stream:
+            self.stream.pictures.drop()
             os.close(self.stream.fd)
         self.stream, self.opening, self.want_open = None, False, False
         self.out.clear()
@@ -223,8 +226,9 @@ class Block(plugins.Block):
             return
         except OSError:
             data = b""
+        s.last = time.monotonic()
         if not data:
-            s.over, s.over_at = True, time.monotonic()
+            s.over = True
             return
         s.count += len(data)
         s.pictures.feed(data)
@@ -236,6 +240,7 @@ class Block(plugins.Block):
         while pictures.ready and time.monotonic() < end:
             data += pictures.take()
         self.write(data)
+        self.stream.last = time.monotonic()
         if not self.viewers and os.environ.get("DC_TERMINAL_ID") and PICTURE.search(self.tail + data):
             self.watch_viewers()
         found = FOCUS_MODE.findall(self.tail + data)
@@ -254,14 +259,15 @@ class Block(plugins.Block):
             self.out.clear()
 
     def check_stream(self):
-        s, now = self.stream, time.monotonic()
+        s = self.stream
         if not s or s.pictures.ready:
             return
+        late = time.monotonic() > s.last + NO_REASON
         if s.end:
             whole = isinstance(s.end["count"], int) and s.count >= s.end["count"]
-            if whole or s.over or now > s.end["at"] + NO_REASON:
+            if whole or s.over or late:
                 self.finished(s.end)
-        elif s.over and now > s.over_at + NO_REASON:
+        elif s.over and late:
             self.pause("The terminal of %s ended without a reason. Press a key to start it again." % self.decl["name"])
 
     def finished(self, end):
@@ -357,7 +363,7 @@ class Block(plugins.Block):
                 self.out += early
         elif "ended" in m:
             if self.stream and self.stream.number == m["ended"]:
-                self.stream.end = dict(m, at=time.monotonic())
+                self.stream.end, self.stream.last = m, time.monotonic()
         elif "open_failed" in m:
             self.pause("The terminal of %s did not open: %s. Press a key to try again." % (self.decl["name"], m["open_failed"]))
         elif "down" in m:

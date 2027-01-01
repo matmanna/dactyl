@@ -93,6 +93,9 @@ events sent: `session_attached`, `focus` (`action` is `in` or `out`), `block_eve
 - mouse, bracketed paste, the kitty keyboard and focus reports work as in any terminal: the program turns them on
 - kitty pictures pass through both ways. whether one shows, and whether a query is answered, is up to the program that shows the pane
   - the window takes pictures in the stream only (`t=d`). one in shared memory (`t=s`) is read by the pane, removed, and sent in the stream, compressed. so it also reaches a second window, and a window on another machine
+    - one that cannot be read, has no valid size or is larger than 400 MB is passed on as it came, and the window refuses it
+    - memory the pane had not been told of when it closed stays until the program removes it
+    - a query (`a=q`) with a picture larger than one part (4096 bytes once packed) is sent in parts too, and may get no answer
   - pictures in files (`t=f`, `t=t`) do not show
   - dactyl-core drops a picture sent while no window has the pane open, so a new block waits up to 2 s for a connected window to show it before `terminal.open`. a tab in the background keeps its pictures
   - after a program has sent a picture, each window that comes to the pane makes dactyl resize the program to one row less and back, so it draws again

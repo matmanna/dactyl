@@ -5,51 +5,90 @@ import contextlib
 import mmap
 import os
 import re
+import sys
 import zlib
-
-import _posixshmem
 
 START = b"\x1b_G"
 KEYS = re.compile(rb"\x1b_G([^;\x1b]*)([;\x1b])")
 LONGEST_KEYS, LONGEST_NAME, CHUNK = 512, 4096, 4096
 DEPTH = {b"24": 3, b"32": 4}
+PNG = b"100"
+# kitty takes no larger ones either
+LARGEST = 400_000_000
+LINUX = sys.platform == "linux"
+WAITING = re.compile(rb"\x1b_G([^;\x1b]*);([^\x1b]*)\x1b\\")
+REFUSED = (ImportError, KeyError, MemoryError, OSError, ValueError)
 
 
-def read_memory(name, size, offset):
+def open_memory(payload):
     """what the program left there. like a terminal, this removes it"""
-    fd = _posixshmem.shm_open(name, os.O_RDONLY, mode=0)
-    try:
-        with contextlib.suppress(OSError):
-            _posixshmem.shm_unlink(name)
-        room = os.fstat(fd).st_size
-        size = size or room - offset
-        if offset < 0 or size <= 0 or offset + size > room:
-            raise ValueError("the memory is smaller than the picture")
+    # not every python has it, and only these pictures need it
+    import _posixshmem
+    name = base64.b64decode(payload).decode()
+    # a fifo of that name would hold the pane
+    fd = _posixshmem.shm_open(name, os.O_RDONLY | (os.O_NONBLOCK if LINUX else 0), mode=0)
+    with contextlib.suppress(OSError):
+        _posixshmem.shm_unlink(name)
+    return fd
+
+
+def read_memory(fd, size, offset):
+    room = os.fstat(fd).st_size
+    size = size or room - offset
+    if offset < 0 or size <= 0 or offset + size > room:
+        raise ValueError("the memory is smaller than the picture")
+    if size > LARGEST:
+        raise ValueError("the picture is too large")
+    if not LINUX:
+        # macos reads shared memory through a map only
         with mmap.mmap(fd, room, prot=mmap.PROT_READ) as memory:
             return memory[offset:offset + size]
-    finally:
-        os.close(fd)
+    # a map would end the pane with SIGBUS if the program made the memory smaller
+    parts = []
+    while size:
+        part = os.pread(fd, size, offset)
+        if not part:
+            raise ValueError("the memory became smaller")
+        parts.append(part)
+        size, offset = size - len(part), offset + len(part)
+    return b"".join(parts)
+
+
+def size_of(fields):
+    """how many bytes the command says there are, 0 for all"""
+    kind = fields.get(b"f", b"32")
+    if kind == PNG:
+        return int(fields.get(b"S", 0))
+    wide, high = int(fields[b"s"]), int(fields[b"v"])
+    if wide <= 0 or high <= 0:
+        raise ValueError("the picture has no size")
+    size = wide * high * DEPTH[kind]
+    if size > LARGEST:
+        raise ValueError("the picture is too large")
+    return int(fields.get(b"S", 0)) if b"o" in fields else size
 
 
 def inline(keys, payload):
     """the same command with the picture in it"""
     fields = dict(part.split(b"=", 1) for part in keys.split(b",") if b"=" in part)
-    raw = fields.get(b"f", b"32") in DEPTH and b"o" not in fields
-    size = int(fields.get(b"S", 0))
-    if raw:
-        size = int(fields[b"s"]) * int(fields[b"v"]) * DEPTH[fields.get(b"f", b"32")]
-    data = read_memory(base64.b64decode(payload).decode(), size, int(fields.get(b"O", 0)))
+    fd = open_memory(payload)
+    try:
+        data = read_memory(fd, size_of(fields), int(fields.get(b"O", 0)))
+    finally:
+        os.close(fd)
     for key in (b"t", b"S", b"O", b"m"):
         fields.pop(key, None)
-    if raw:
+    if b"o" not in fields and fields.get(b"f") != PNG:
         data = zlib.compress(data, 1)
         fields[b"o"] = b"z"
     elif b"o" in fields:
         fields[b"S"] = b"%d" % len(data)
     data = base64.b64encode(data)
-    quiet = b"q=" + fields[b"q"] + b"," if b"q" in fields else b""
+    # the later parts of an animation's frame have to say so too
+    later = b"a=f," if fields.get(b"a") == b"f" else b""
+    later += b"q=" + fields[b"q"] + b"," if b"q" in fields else b""
     first = b",".join(k + b"=" + v for k, v in fields.items()) + b","
-    return b"".join(b"\x1b_G%sm=%d;%s\x1b\\" % (quiet if at else first, at + CHUNK < len(data), data[at:at + CHUNK])
+    return b"".join(b"\x1b_G%sm=%d;%s\x1b\\" % (later if at else first, at + CHUNK < len(data), data[at:at + CHUNK])
                     for at in range(0, len(data), CHUNK))
 
 
@@ -66,7 +105,8 @@ class Pictures:
         held, at = self.held, 0
         self.ready = False
         while True:
-            start = held.find(START, at)
+            # most output has none, and in is the faster one to say so
+            start = held.find(START, at) if at or START in held else -1
             if start < 0:
                 # the start of a picture may be cut
                 end = len(held) - next((n for n in (2, 1) if held.endswith(START[:n])), 0)
@@ -87,7 +127,7 @@ class Pictures:
                 return self.cut(start)
             try:
                 made = inline(keys[1], held[keys.end():end])
-            except (OSError, ValueError, KeyError):
+            except REFUSED:
                 # the window then says what is wrong with it
                 continue
             self.ready = True
@@ -97,3 +137,11 @@ class Pictures:
     def cut(self, end):
         out, self.held = self.held[:end], self.held[end:]
         return out
+
+    def drop(self):
+        """remove the memory of those still waiting"""
+        for keys, payload in WAITING.findall(self.held):
+            if b"t=s" in keys.split(b","):
+                with contextlib.suppress(*REFUSED):
+                    os.close(open_memory(payload))
+        self.held, self.ready = b"", False
