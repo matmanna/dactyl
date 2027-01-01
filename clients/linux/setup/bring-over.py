@@ -2,13 +2,17 @@
 """Find a Herdr, Rex or Ghostty setup on this computer and copy it into Dactyl.
 
   bring-over.py find [--json] [--home HOME]
-  bring-over.py apply ITEM... [--dry-run] [--home HOME]
+  bring-over.py apply ITEM... [--run ID] [--dry-run] [--home HOME]
+  bring-over.py remove [--home HOME]
+  bring-over.py restore [--home HOME]
 
 find only reads. It lists sources (herdr, herdr-terminal, rex, ghostty) and their items with counts and names.
 An item is ready (apply copies it), done (Dactyl has it), automatic (Dactyl reads it by itself) or no.
 apply prints one line of JSON for each item. It never writes to Herdr's or Rex's files, keeps what was already
 chosen in Dactyl, and puts a copy of each file it changes in HOME/dactyl/backups.
 rex.sessions shows the running sessions of Rex in Dactyl; rex.sessions:copy makes new shells like them instead.
+A copy stops before its next session once HOME/dactyl/bring-over.stop holds its --run ID. remove closes the sessions
+the last copy made whose terminals are still idle shells, restore puts back the files it changed.
 """
 import argparse
 import contextlib
@@ -43,6 +47,10 @@ SETTINGS = ("font", "font_size", "ui_font", "font_weight", "font_weight_bold", "
 COMMANDS = ("space.", "tab.", "pane.", "terminal.", "agent.", "app.", "send:")
 NAMES_SHOWN = 20
 LARGEST = 32 << 20
+# this many terminals started at once is asked about first
+LARGE = 20
+# seconds between sessions for each terminal: without it the window answers ten times slower while a copy runs
+PACE = 0.2
 # the window waits 20 seconds for find
 REX_WAIT = 6
 
@@ -132,6 +140,7 @@ def item(ident, kind, count, left, names=(), chosen=True, **more):
 class Places:
     def __init__(self, home):
         self.home = os.path.abspath(home)
+        self.backups, self.copy = [], None
         config, state = under("XDG_CONFIG_HOME", ".config"), under("XDG_STATE_HOME", ".local", "state")
         self.herdr = os.path.join(os.path.expanduser("~"), ".config", "herdr-app")
         self.herdr_core = os.path.join(state, "herdr-core", os.environ.get("HC_SESSION") or "default")
@@ -223,10 +232,21 @@ def untouched(spaces):
     return len(leaves(tab["root"])) == 1 and not space.get("name") and not tab.get("name") and space.get("folder") in (None, "", os.path.expanduser("~"))
 
 
+def open_spaces(places):
+    doc = maybe(os.path.join(places.core, "docs.json")).get("herdr-app") or {}
+    return items_in((doc.get("value") or {}).get("spaces"))
+
+
+def in_use(places):
+    """whether the window holds more than what a first start or the welcome page leaves"""
+    spaces = [s for s in open_spaces(places) if any((leaf.get("content") or {}).get("terminal")
+              for t in items_in(s.get("tabs")) for leaf in leaves(t.get("root")))]
+    return bool(spaces) and not untouched(spaces)
+
+
 def missing_spaces(places, spaces):
     known = maybe(places.own("dactyl", "migrated-from-herdr-core.json")).get("spaces") or {}
-    doc = maybe(os.path.join(places.core, "docs.json")).get("herdr-app") or {}
-    live = {s.get("id") for s in items_in((doc.get("value") or {}).get("spaces"))}
+    live = {s.get("id") for s in open_spaces(places)}
     return [s for s in spaces if known.get(s["id"]) not in live]
 
 
@@ -234,8 +254,10 @@ def session_item(places, ident, spaces, groups=0):
     if not spaces or untouched(spaces):
         return None
     tabs = [t for s in spaces for t in s["tabs"]]
-    return item(ident, "sessions", len(spaces), len(missing_spaces(places, spaces)), tabs=len(tabs),
-                panes=sum(len(leaves(t["root"])) for t in tabs), groups=groups)
+    left = missing_spaces(places, spaces)
+    terminals = sum(len(leaves(t["root"])) for s in left for t in s["tabs"])
+    return item(ident, "sessions", len(spaces), len(left), chosen=terminals <= LARGE, tabs=len(tabs),
+                panes=sum(len(leaves(t["root"])) for t in tabs), groups=groups, terminals=terminals, large=terminals > LARGE)
 
 
 def near(folder):
@@ -250,6 +272,7 @@ def near(folder):
 
 def bring_sessions(places, spaces, folders):
     window(places)
+    used = in_use(places)
     left = missing_spaces(places, spaces)
     if not left:
         return {"state": "already"}
@@ -264,12 +287,17 @@ def bring_sessions(places, spaces, folders):
             json.dump({"herdr-app": {"value": {"spaces": named}}}, f)
         with open(terminals, "w") as f:
             f.writelines(json.dumps({"address": a, "cwd": near(cwd)}) + "\n" for a, cwd in folders.items() if cwd)
+        going = places.copy.begin()
         done = run([sys.executable, "-B", os.path.join(SETUP, "migrate-to-dactyl-core.py"), "--home", places.home,
-                    "--layout", layout, "--terminals", terminals], 540, app_env(places))
+                    "--layout", layout, "--terminals", terminals, "--pace", str(PACE), "--record", going,
+                    "--stop-file", places.own("dactyl", "bring-over.stop"), "--run", places.copy.ident,
+                    *(["--keep-order"] if used else [])], 540, app_env(places))
     said = done.stdout.splitlines()
     made, there = (sum(line.startswith(word) for line in said) for word in ("made ", "skip "))
     if done.returncode and not made:
         raise Failed("failed", "The sessions could not be made", last(done))
+    if "stopped" in said:
+        return {"state": "stopped", "count": made, **keep.said()}
     # dactyl-core's own file can be older than what the window shows
     short = len(spaces) - made - there
     if not made and not short:
@@ -404,6 +432,7 @@ def bring_theme(places, themes, single):
     picked = os.path.join("layouts", ".state", f"{layout}.json")
     keep.file(places.own("layouts", f"{layout}.json"))
     keep.file(places.own(picked))
+    keep.file(places.own("settings.json"))
     shipped = maybe(places.own("layouts", f"{layout}.json")).get("theme")
     if shipped and not os.path.exists(places.own(picked)):
         # the window makes this file when a theme is picked, so putting the backup back has to replace it
@@ -970,7 +999,8 @@ def window(places):
 
 class Backup:
     def __init__(self, places):
-        self.places, self.folder = places, None
+        self.places, self.folder, self.changes = places, None, {}
+        places.backups.append(self)
 
     def place(self, name):
         if not self.folder:
@@ -982,14 +1012,162 @@ class Backup:
         return target
 
     def file(self, path):
+        name = os.path.relpath(path, self.places.home)
+        self.changes.setdefault(name, maybe(path) if os.path.isfile(path) else None)
         if os.path.isfile(path):
-            shutil.copy2(path, self.place(os.path.relpath(path, self.places.home)))
+            shutil.copy2(path, self.place(name))
 
     def write(self, name, value):
+        self.changes[name] = value
         script("merge").save(self.place(name), value)
 
     def said(self):
         return {"backup": self.folder} if self.folder else {}
+
+
+# ---- a copy, and taking it back
+
+class Copy:
+    """HOME/dactyl/bring-over.run.json: what the last copy made and changed, for progress and for taking it back"""
+
+    def __init__(self, places, ident=""):
+        self.places, self.ident = places, ident or str(int(time.time() * 1000))
+        self.path = places.own("dactyl", "bring-over.run.json")
+
+    def read(self):
+        record = maybe(self.path)
+        if record.get("run") == self.ident:
+            return record
+        # carrying on with a stopped copy is still that copy
+        if record.get("stopped"):
+            return {**record, "run": self.ident, "stopped": False, "total": len(items_in(record.get("sessions")))}
+        return {"run": self.ident, "total": 0, "sessions": [], "files": {}}
+
+    def save(self, **more):
+        script("merge").save(self.path, {**self.read(), "at": int(time.time() * 1000), **more})
+
+    def begin(self):
+        self.save(running=True)
+        return self.path
+
+    def stopped(self):
+        try:
+            return (contents(self.places.own("dactyl", "bring-over.stop")) or "").strip() == self.ident
+        except ValueError:
+            return False
+
+    def keep(self):
+        """adds what the files that were backed up say now"""
+        files = dict(self.read()["files"])
+        for backup in self.places.backups:
+            for name, before in backup.changes.items():
+                before = files[name]["before"] if name in files else before
+                now = maybe(self.places.own(name)) if os.path.isfile(self.places.own(name)) else None
+                # groups go with the sessions, which remove takes back
+                if name != os.path.join("dactyl", "groups.json") and not name.startswith("themes" + os.sep) and now != before:
+                    files[name] = {"before": before, "after": now}
+        self.places.backups.clear()
+        if files or os.path.isfile(self.path) and maybe(self.path).get("run") == self.ident:
+            self.save(files=files, running=False, stopped=self.stopped())
+
+
+def back(now, before, after):
+    """`now` without what changed between before and after. what was changed again since then stays"""
+    if now == after:
+        return before
+    if not all(isinstance(v, dict) for v in (now, before, after)):
+        return now
+    out = {k: back(now.get(k), before.get(k), after.get(k)) for k in dict.fromkeys([*before, *now])}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def themes_before(was):
+    """the themes to pick again: one for each of dark and light that the copy changed"""
+    before, after = (value.get("theme") if isinstance(value, dict) else None for value in (was["before"], was["after"]))
+    halves = lambda theme: theme if isinstance(theme, dict) else {"dark": theme, "light": theme}
+    return [name for half, name in halves(before).items() if isinstance(name, str) and halves(after).get(half) != name]
+
+
+def restore(places):
+    copy = maybe(places.own("dactyl", "bring-over.run.json"))
+    files = copy.get("files") or {}
+    for name, was in files.items():
+        if name.startswith(os.path.join("layouts", ".state", "")):
+            # the window keeps the theme it has until it is told
+            with contextlib.suppress(Failed):
+                for theme in themes_before(was):
+                    app(places, "do", "app.theme", "--name", theme)
+        path = places.own(name)
+        now = maybe(path) if os.path.isfile(path) else None
+        value = back(now, was["before"], was["after"])
+        if value is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+        elif value != now:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            script("merge").save(path, value)
+    if files:
+        script("merge").save(places.own("dactyl", "bring-over.run.json"), {**copy, "files": {}})
+    return {"restored": len(files)}
+
+
+def parents():
+    """the processes that have a child"""
+    return {int(line) for line in run(["ps", "-A", "-o", "ppid="], 10).stdout.split()}
+
+
+def idle(core, terminal, busy):
+    got = run([core, "get", terminal, "--json"], 10, core_env())
+    try:
+        rec = json.loads(got.stdout)
+        front = rec.get("foreground") or {}
+        pid = rec.get("pid")
+    except (ValueError, AttributeError):
+        return False
+    return front.get("pid") == pid and front.get("name") in script("migrate-to-dactyl-core").SHELLS and pid not in busy
+
+
+def remove(places):
+    window(places)
+    copy = maybe(places.own("dactyl", "bring-over.run.json"))
+    made = {m["space"]: set(m["panes"]) for m in items_in(copy.get("sessions"))}
+    core = os.environ.get("DACTYL_CORE") or shutil.which("dactyl-core") or shutil.which("dcore") or os.path.expanduser("~/.local/bin/dactyl-core")
+    listed = app(places, "ls")
+    try:
+        spaces = {s["id"]: [t for tab in s["tabs"] for t in tab["terminals"]] for s in json.loads(listed.stdout)["spaces"]}
+    except (ValueError, KeyError, TypeError):
+        raise Failed("failed", "The window did not list its sessions", last(listed))
+    removed, kept, busy = set(), [], parents()
+    for space, panes in made.items():
+        if space not in spaces:
+            continue
+        # a pane the copy did not make, and one without a terminal, are the person's
+        if all(t.get("pane") in panes and t.get("terminal") and idle(core, t["terminal"], busy) for t in spaces[space]):
+            if app(places, "do", "space.close", json.dumps({"id": space, "confirmed": True})).returncode == 0:
+                removed.add(space)
+                continue
+        kept.append(space)
+    forget(places, removed)
+    if copy:
+        script("merge").save(places.own("dactyl", "bring-over.run.json"), {**copy, "sessions": [m for m in items_in(copy.get("sessions")) if m["space"] in kept]})
+    return {"removed": len(removed), "kept": len(kept)}
+
+
+def forget(places, removed):
+    """takes closed sessions out of the map of what was copied, and out of their groups"""
+    save = script("merge").save
+    path = places.own("dactyl", "migrated-from-herdr-core.json")
+    mapping = maybe(path)
+    if removed and mapping:
+        panes = {p for m in items_in(maybe(places.own("dactyl", "bring-over.run.json")).get("sessions")) if m["space"] in removed for p in m["panes"]}
+        mapping["spaces"] = {k: v for k, v in (mapping.get("spaces") or {}).items() if v not in removed}
+        mapping["panes"] = {k: v for k, v in (mapping.get("panes") or {}).items() if v not in panes}
+        mapping["grouped"] = [v for v in mapping.get("grouped") or [] if v not in removed]
+        save(path, mapping)
+    path = places.own("dactyl", "groups.json")
+    groups = maybe(path)
+    if removed & set(groups.get("of") or {}):
+        save(path, {**groups, "of": {k: v for k, v in groups["of"].items() if k not in removed}, "at": int(time.time() * 1000)})
 
 
 # ---- what there is, and copying it
@@ -1057,7 +1235,12 @@ def find(places):
     sources = [{"id": ident, "name": name, "items": [i for i in items if i]}
                for ident, name, items in (("herdr", "Herdr", herdr), ("herdr-terminal", "Herdr in the terminal", terminal), ("rex", "Rex", rex), ("ghostty", "Ghostty", ghostty))]
     sources = [s for s in sources if s["items"]]
-    return {"version": 1, "found": bool(sources), "ready": sum(i["state"] == "ready" for s in sources for i in s["items"]),
+    used = in_use(places)
+    for i in (i for s in sources for i in s["items"]):
+        # in a window that is being used, nothing that adds sessions or changes how it looks is ticked beforehand
+        if used and i["kind"] in ("sessions", "theme", "settings"):
+            i["chosen"] = False
+    return {"version": 1, "in_use": used, "large": LARGE, "found": bool(sources), "ready": sum(i["state"] == "ready" for s in sources for i in s["items"]),
             "sources": sources, "unreadable": unreadable}
 
 
@@ -1088,7 +1271,9 @@ def apply(places, wanted, dry):
     # in one order whatever was asked, so the theme picked first is the one left showing
     for ident in dict.fromkeys(wanted):
         now = there.get(ident.partition(":")[0])
-        if ident not in APPLY:
+        if places.copy.stopped():
+            out = {"state": "stopped", "count": 0}
+        elif ident not in APPLY:
             out = {"state": "failed", "why": "unknown", "message": "There is no item of that name"}
         elif now and now.get("why") == "not-running":
             out = {"state": "failed", "why": "not-running", "message": "Rex is not running"}
@@ -1105,6 +1290,8 @@ def apply(places, wanted, dry):
                 out = e.said()
             except Exception as e:
                 out = unforeseen(e).said()
+            finally:
+                places.copy.keep()
         failed |= out["state"] in ("failed", "partly")
         print(json.dumps({"item": ident, **out}), flush=True)
     return 1 if failed else 0
@@ -1135,13 +1322,14 @@ def tell(found):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="verb", required=True)
-    for verb in ("find", "apply"):
+    for verb in ("find", "apply", "remove", "restore"):
         p = sub.add_parser(verb)
         p.add_argument("--home", default=under("DACTYL_APP_HOME", ".herdr-app-dactyl"), help="Dactyl's app home")
         if verb == "find":
             p.add_argument("--json", action="store_true", help="print json")
-        else:
+        elif verb == "apply":
             p.add_argument("items", nargs="+", metavar="ITEM", help="an id that find lists")
+            p.add_argument("--run", default="", help="an id for this copy, for stopping it")
             p.add_argument("--dry-run", action="store_true", help="say what would be copied, change nothing")
     args = ap.parse_args()
     places = Places(args.home)
@@ -1149,12 +1337,21 @@ def main():
         found = find(places)
         print(json.dumps(found)) if args.json else tell(found)
         return 0
-    if args.dry_run:
-        return apply(places, args.items, True)
+    if args.verb == "apply":
+        places.copy = Copy(places, args.run)
+        if args.dry_run:
+            return apply(places, args.items, True)
     if not os.path.isdir(places.home):
         sys.exit(f"no Dactyl app home at {places.home}")
     with alone(places):
-        return apply(places, args.items, False)
+        if args.verb == "apply":
+            return apply(places, args.items, False)
+        try:
+            print(json.dumps((remove if args.verb == "remove" else restore)(places)))
+        except Failed as e:
+            print(json.dumps(e.said()))
+            return 1
+        return 0
 
 
 if __name__ == "__main__":

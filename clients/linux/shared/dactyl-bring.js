@@ -1,10 +1,42 @@
 // what a Herdr, Rex or Ghostty setup on this computer has, and copying it: setup/bring-over.py find and apply
-import { exec, appHome, readTextFile } from "herdr";
+import { exec, appHome, readTextFile, writeTextFile, openOverlay, closeOverlay } from "herdr";
 
 const FIND_MS = 20000;
 const APPLY_MS = 600000;
 
 const COULD_NOT = "Could not be copied";
+
+export const CARD = { mod: "dactyl-copying", width: 440, height: 108 };
+
+// what bring-over.py recorded of the last copy, or null
+export async function lastCopy() {
+  try {
+    return JSON.parse(await readTextFile(`${appHome()}/dactyl/bring-over.run.json`));
+  } catch {
+    return null;
+  }
+}
+
+export const stopCopy = (run) => writeTextFile(`${appHome()}/dactyl/bring-over.stop`, run);
+
+// verb: remove or restore, see bring-over.py
+export async function takeBack(verb) {
+  try {
+    const r = await tool([verb], APPLY_MS);
+    return JSON.parse(r.stdout.trim().split("\n").pop());
+  } catch {
+    return { state: "failed", message: "Something else is still being copied" };
+  }
+}
+
+// progress and Stop stay on screen whatever is closed. it outlives the page that started the copy
+function showCard(run) {
+  const view = globalThis.window?.viewport_size?.();
+  return openOverlay({ ...CARD, kind: "window", frame: "none", key: CARD.mod, props: { run },
+    ...(view ? { at: { x: Math.max(0, view.width - CARD.width - 16), y: Math.max(0, view.height - CARD.height - 16) } } : {}) });
+}
+
+const makesShells = (id) => id.endsWith(".sessions:copy") || (id.endsWith(".sessions") && id !== "rex.sessions");
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -28,23 +60,28 @@ export async function findSetups() {
 }
 
 // one item at a time, so each result can show as it comes. an item that fails does not stop the next
-export async function bringOver(ids, told = () => {}) {
+export async function bringOver(ids, told = () => {}, run = String(Date.now())) {
   const out = [];
   for (const id of ids) {
     let line = null;
+    const card = makesShells(id) ? showCard(run) : null;
     try {
-      const r = await tool(["apply", id], APPLY_MS);
+      const r = await tool(["apply", id, "--run", run], APPLY_MS);
       try { line = JSON.parse(r.stdout.trim().split("\n").pop()); } catch {}
       line ??= { item: id, state: "failed", why: "failed", message: r?.stderr?.includes("already running") ? "Something else is still being copied" : COULD_NOT, detail: (r?.stderr ?? "").trim().slice(-300) };
     } catch (e) {
       line = { item: id, state: "failed", why: "failed", message: COULD_NOT, detail: String(e?.message ?? e) };
     }
+    if (card && (await lastCopy())?.run !== run) closeOverlay(card);
     if (["failed", "partly"].includes(line.state)) console.log("copying a setup:", JSON.stringify(line));
     out.push(line);
     told(line);
+    if (line.state === "stopped") break;
   }
   return out;
 }
+
+export const amountOf = (sessions, terminals) => count(sessions, "session") + (terminals ? ` (${count(terminals, "terminal")})` : "");
 
 const listOf = (names, all) => (names.length < all ? `${names.join(", ")} and ${all - names.length} more` : names.join(", "));
 
@@ -56,7 +93,7 @@ export function choicesOf(source) {
   const sessions = ready("sessions");
   // Rex's can also be shown while they run there
   if (sessions?.ways?.includes("live")) add("live", [sessions], `${count(sessions.count, "session")}, still running in Rex`);
-  if (sessions) out.push({ kind: "sessions", ids: [sessions.ways ? `${sessions.id}:copy` : sessions.id], chosen: sessions.chosen && !sessions.ways, label: `${count(sessions.left, "session")} as new shells` });
+  if (sessions) out.push({ kind: "sessions", ids: [sessions.ways ? `${sessions.id}:copy` : sessions.id], chosen: sessions.chosen && !sessions.ways, sessions: sessions.left, terminals: sessions.terminals, label: `${amountOf(sessions.left, sessions.terminals)} as new shells` });
   const [theme, settings] = [ready("theme"), ready("settings")];
   if (theme || settings) {
     const font = settings && (settings.font || settings.font_size) ? [settings.font ?? "Font size", settings.font_size].filter(Boolean).join(" ") : null;

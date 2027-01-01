@@ -272,6 +272,7 @@ eq("a choice that cannot be saved does not keep the page open", spacesNow(), [["
 check("and says so", ran.some((r) => r[0] === "notify" && r[1] === "Not saved"));
 
 // a setup
+let said;
 const arrive = (...names) => () => { for (const n of names) newSpace(n, false); };
 reset([herdr, rex]);
 page = await start();
@@ -302,12 +303,35 @@ page.finish(cx);
 await pass(300);
 eq("or in one where an agent runs", shown().name, "api");
 
+// a window that is being used, and one with many sessions to copy
+reset([herdr]);
+found = { ...found, in_use: true, large: 20 };
+page = await start();
+await pass(2000);
+await press(page, "enter", "enter");
+eq("in a used window Enter alone copies nothing", [applied, page.step], [[], "bring"]);
+
+const many = { id: "term", name: "Herdr in the terminal", items: [item("herdr-terminal.sessions", "sessions", { count: 87, left: 87, terminals: 190 })] };
+reset([many]);
+found = { ...found, large: 20 };
+page = await start();
+await pass(2000);
+await press(page, "enter");
+const words = () => text(page.render(cx));
+check("many sessions are asked about first, and the button names them", !applied.length && words().includes("190 terminals open, and each starts a shell now") && words().includes("Copy 87 sessions (190 terminals)"), words());
+await press(page, "enter");
+eq("Enter on the question cancels", [applied, page.confirm], [[], false]);
+answers = { "herdr-terminal.sessions": { state: "stopped", count: 3 } };
+page.bring(cx, true);
+await pass(1000);
+eq("a stopped copy stays on the page, and can be carried on", [applied, page.step, page.copying, page.lines.size], [["herdr-terminal.sessions"], "bring", false, 0]);
+
 reset([herdr]);
 page = await start();
 answers = { "herdr.keys": { state: "failed", message: "Could not be copied" } };
 await press(page, "enter");
 await pass(1000);
-let said = text(page.render(cx));
+said = text(page.render(cx));
 eq("a failure stays on the page with its reason", [page.step, ...["Shortcuts: could not be copied", "Try again", "Continue"].map((x) => said.includes(x))], ["bring", true, true, true]);
 applied = []; answers = {};
 page.bring(cx);

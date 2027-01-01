@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, machines, nextCommand, checking, appHome, home, readTextFile } from "herdr";
-import { findSetups, bringOver } from "./dactyl-bring.js";
+import { findSetups, bringOver, amountOf, CARD as COPY_CARD } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
@@ -13,7 +13,7 @@ import { questions } from "./dactyl-system.js";
 import { indicator } from "./dactyl-status.js";
 import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
 import { WELCOME, FILM, LAND, LONGEST, filming, alone, playOpening, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
-import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
+import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen, shellsOf } from "./bring.js";
 import { cardsOf, nameOf, REX } from "./cards.js";
 
 const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
@@ -90,7 +90,11 @@ export default class DactylWelcome extends View {
     this.searching = true;
     const found = await findSetups();
     this.searching = false;
-    if (found) this.sources = sourcesOf(found, this.sources);
+    if (found) {
+      this.sources = sourcesOf(found, this.sources);
+      this.used = found.in_use;
+      this.large = found.large;
+    }
     if (!this.step) this.enter(ready(this.sources) ? "bring" : "look");
     else if (this.step === "look" && !this.touched && ready(this.sources)) this.go("bring", cx);
     cx.notify();
@@ -180,11 +184,22 @@ export default class DactylWelcome extends View {
 
   // ---- bring your setup
 
-  bring(cx) {
+  toCopy() {
+    return planOf(this.sources).filter(({ id }) => !["done", "already"].includes(this.lines.get(id)?.state));
+  }
+
+  bring(cx, sure = false) {
     if (this.copying) return;
-    const plan = planOf(this.sources).filter(({ id }) => !["done", "already"].includes(this.lines.get(id)?.state));
+    const plan = this.toCopy();
     this.touched = true;
     if (!plan.length) return this.go("look", cx);
+    // many shells at once are asked about first
+    this.confirm = !sure && shellsOf(plan).terminals > (this.large ?? 0);
+    if (this.confirm) {
+      this.at = null;
+      return cx.notify();
+    }
+    const copy = String(Date.now());
     this.copying = true;
     for (const { id } of plan) this.lines.delete(id);
     cx.notify();
@@ -193,16 +208,21 @@ export default class DactylWelcome extends View {
         this.now = id;
         cx.notify();
         if (id === "rex.sessions") cx.spawn((cx) => this.stay(cx));
-        const [line] = await bringOver([id]);
+        const [line] = await bringOver([id], undefined, copy);
         this.lines.set(id, line);
         this.count();
+        if (line.state === "stopped") break;
       }
+      const stopped = plan.some(({ id }) => this.lines.get(id)?.state === "stopped");
+      // what was stopped is still there to copy
+      if (stopped) for (const { id } of plan) if (this.lines.get(id)?.state === "stopped") this.lines.delete(id);
       this.now = null;
       this.wrong = plan.some(({ id }) => ["failed", "partly"].includes(this.lines.get(id)?.state));
       const pane = panes().find((p) => p.mod === WELCOME);
       if (pane && !pane.focused) run("pane.focus", { pane: pane.pane });
-      if (this.wrong) this.copying = false;
+      if (this.wrong || stopped) this.copying = false;
       cx.notify();
+      if (stopped) return this.search(cx);
       if (this.wrong) return;
       await cx.sleep(400);
       this.go("look", cx);
@@ -263,7 +283,7 @@ export default class DactylWelcome extends View {
     const lost = () => !behind() && !filming() && !this.handle.is_focused() && panes().some((p) => p.mod === WELCOME && p.focused);
     for (;;) {
       await cx.sleep(300);
-      if (lost() && (await this.overlays())?.every((name) => name === "dactyl-toast") && lost()) this.handle.focus();
+      if (lost() && (await this.overlays())?.every((name) => name === "dactyl-toast" || name === COPY_CARD.mod) && lost()) this.handle.focus();
     }
   }
 
@@ -335,7 +355,8 @@ export default class DactylWelcome extends View {
 
   back(cx) {
     if (this.copying) return;
-    if (this.step === "look" && ready(this.sources)) this.go("bring", cx);
+    if (this.confirm) this.confirm = false;
+    else if (this.step === "look" && ready(this.sources)) this.go("bring", cx);
     else if (this.step?.startsWith("from-")) this.go("bring", cx);
     else this.finish(cx);
   }
@@ -373,9 +394,9 @@ export default class DactylWelcome extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); set(value, cx); cx.notify(); }).child(label))), 10);
   }
 
-  // without act it only keeps its place
-  button(t, id, label, act, row, strong) {
-    if (strong) this.main = act;
+  // without act it only keeps its place. enter: what Enter does with nothing picked by key, for the strong one
+  button(t, id, label, act, row, strong, enter = act) {
+    if (strong) this.main = enter;
     const el = div().id(`welcome-${id}`).flex_none().h(44).flex().items_center().text_size(15).rounded(12).child(label);
     if (!act) return strong ? el.px(22).bg(t.accent).text_color(t.accent_foreground ?? "#FFFFFF").font_semibold().opacity(0.4) : el.px(6).text_color(t.muted).font_medium().opacity(0.4);
     const on = this.control(id, act, undefined, row);
@@ -426,12 +447,18 @@ export default class DactylWelcome extends View {
         .children(choose ? [choose] : []), 8, 0)];
     });
     const at = 2 + rows.length;
-    const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)] : this.wrong
-      ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
-      : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at), this.button(t, "bring", "Bring over", (cx) => this.bring(cx), at, true)];
+    const shells = shellsOf(this.toCopy());
+    const label = shells.sessions ? `Copy ${amountOf(shells.sessions, shells.terminals)}` : "Bring over";
+    const cancel = (cx) => { this.confirm = false; cx.notify(); };
+    // in a window that is being used, Enter alone copies nothing
+    const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)]
+      : this.confirm && shells.sessions ? [this.button(t, "sure", label, (cx) => this.bring(cx, true), at), this.button(t, "cancel", "Cancel", cancel, at, true)]
+      : this.wrong ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
+      : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at),
+        this.button(t, "bring", label, (cx) => this.bring(cx), at, true, this.used ? null : (cx) => this.bring(cx))];
     const names = this.sources.map((s) => s.name);
     const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(`Your ${from} setup comes with you`);
+    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(this.confirm && shells.sessions ? `${shells.terminals} terminals open, and each starts a shell now` : `Your ${from} setup comes with you`);
     return { icon: true, title: "Bring your setup", gap: 10, blocks: [[22, lead], ...rows], between: 24, foot: 28, buttons };
   }
 

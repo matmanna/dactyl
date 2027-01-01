@@ -44,6 +44,7 @@
     "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused.",
     "Dragging tabs and panes also works within another machine and within a Rex server.",
     "The worktree list opens in a repository with very many worktrees, where it showed no rows, and it scrolls with the wheel and a scrollbar.",
-    "Right-click the sidebar's + to start a new session with a terminal or a block."
+    "Right-click the sidebar's + to start a new session with a terminal or a block.",
+    "Copying sessions from another setup says how many terminals start, asks first for many, shows progress with Stop, and can be undone."
   ]
 }

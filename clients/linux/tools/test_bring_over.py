@@ -45,6 +45,8 @@ else:
     a = json.loads(sys.argv[3]) if sys.argv[3].startswith("{") else {sys.argv[3][2:]: sys.argv[4]}
     w["did"].append([name, a])
     if name == "space.new":
+        if w.get("stop_in"):
+            open(os.path.join(home, "dactyl/bring-over.stop"), "w").write(w["stop_in"])
         s = {"id": new("s"), "name": a.get("name") or "", "folder": a["folder"], "tabs": []}
         w["spaces"].append(s)
         out = {"space": s["id"], "tab": tab(s, {"name": a.get("tab"), "folder": a["folder"]})["id"]}
@@ -70,6 +72,10 @@ print(json.dumps(out))
 CORE = '''#!%s
 import json, os, sys
 open(os.environ["HOME"] + "/core.log", "a").write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "get":
+    busy = os.path.exists(os.environ["HOME"] + "/busy") and sys.argv[2] in open(os.environ["HOME"] + "/busy").read().split()
+    print(json.dumps({"pid": 999999999, "foreground": {"pid": 7 if busy else 999999999, "name": "vim" if busy else "zsh"}}))
+    sys.exit()
 target = sys.argv[4]
 if "bare" in target:
     print(json.dumps({"error": {"kind": "hc_missing", "message": target + " has no dcore", "hint": ""}}), file=sys.stderr); sys.exit(1)
@@ -233,7 +239,7 @@ class BringOver(unittest.TestCase):
         return {str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(folder.rglob("*")) if p.is_file()}
 
     def test_nothing(self):
-        self.assertEqual(self.find(), {"version": 1, "found": False, "ready": 0, "sources": [], "unreadable": []})
+        self.assertEqual(self.find(), {"version": 1, "in_use": False, "large": 20, "found": False, "ready": 0, "sources": [], "unreadable": []})
         self.assertFalse(self.app.exists())
 
     def test_programs_that_were_only_started_once(self):
@@ -710,6 +716,95 @@ class BringOver(unittest.TestCase):
             self.find()
             took.append(time.monotonic() - start)
         self.assertLess(min(took), 1, "find took too long")
+
+    # ---- a window in use, stopping, and taking a copy back
+
+    def docs(self, *spaces):
+        write(self.home / ".state/dactyl-core/default/docs.json", {"herdr-app": {"value": {"spaces": list(spaces)}}})
+
+    def copied(self):
+        return json.loads((self.app / "dactyl/bring-over.run.json").read_text())
+
+    def test_a_window_in_use_has_nothing_heavy_ticked(self):
+        self.dactyl()
+        self.herdr()
+        self.find()
+        self.assertEqual([self.items[i]["chosen"] for i in ("herdr.sessions", "herdr.theme", "herdr.settings")], [True, True, True])
+        self.assertEqual((self.items["herdr.sessions"]["terminals"], self.items["herdr.sessions"]["large"]), (4, False))
+        self.docs({"id": "mine", "name": "mine", "tabs": [{"id": "t", "root": pane("b", "x")}]})
+        self.assertTrue(self.find()["in_use"])
+        self.assertEqual([self.items[i]["chosen"] for i in ("herdr.sessions", "herdr.theme", "herdr.settings", "herdr.keys")], [False, False, False, True])
+
+    def test_many_terminals_are_not_ticked(self):
+        self.dactyl()
+        work = self.home / "work/site"
+        write(self.home / ".config/herdr/session.json", {"workspaces": [
+            {"id": f"w{n}", "identity_cwd": str(work), "tabs": [{"layout": {"Pane": 1}, "panes": {}}]} for n in range(21)]})
+        self.find()
+        self.assertEqual([self.items["herdr-terminal.sessions"][k] for k in ("terminals", "large", "chosen")], [21, True, False])
+
+    def test_stopped_between_sessions_then_removed(self):
+        self.dactyl()
+        self.herdr()
+        write(self.app / "window.json", {**self.window(), "stop_in": "r1"})
+        out = json.loads(self.tool("apply", "herdr.sessions", "herdr.theme", "--run", "r1").stdout.splitlines()[0])
+        self.assertEqual((out["state"], out["count"]), ("stopped", 1))
+        spaces = self.window()["spaces"]
+        self.assertEqual([(s["name"], len(s["tabs"])) for s in spaces], [("site", 2)])
+        mapping = json.loads((self.app / "dactyl/migrated-from-herdr-core.json").read_text())
+        self.assertEqual(mapping["spaces"], {"old1": spaces[0]["id"]})
+        self.assertEqual((self.copied()["total"], [m["space"] for m in self.copied()["sessions"]]), (2, [spaces[0]["id"]]))
+        self.assertNotIn("app.theme", [d[0] for d in self.window()["did"]])
+
+        write(self.app / "window.json", {**self.window(), "stop_in": ""})
+        write(self.home / ".state/dactyl-core/default/docs.json", {"herdr-app": {"value": {"spaces": [{"id": spaces[0]["id"]}]}}})
+        self.tool("apply", "herdr.sessions", "--run", "r1b")
+        self.assertEqual((self.copied()["total"], len(self.copied()["sessions"])), (2, 2))
+
+        busy = spaces[0]["tabs"][1]["terminals"][0]["terminal"]
+        write(self.home / "busy", busy)
+        done = self.tool("remove")
+        self.assertEqual(json.loads(done.stdout), {"removed": 1, "kept": 1}, done.stderr)
+        (self.home / "busy").unlink()
+        self.assertEqual(json.loads(self.tool("remove").stdout), {"removed": 1, "kept": 0})
+        self.assertEqual(self.window()["spaces"], [])
+        mapping = json.loads((self.app / "dactyl/migrated-from-herdr-core.json").read_text())
+        self.assertEqual((mapping["spaces"], mapping["panes"], mapping["grouped"]), ({}, {}, []))
+        self.assertEqual(json.loads((self.app / "dactyl/groups.json").read_text())["of"], {})
+
+    def test_only_what_the_copy_made_and_left_alone_is_removed(self):
+        self.dactyl()
+        self.herdr()
+        window = self.window()
+        window["spaces"] = [{"id": "mine", "name": "mine", "tabs": [{"id": "m", "terminals": [{"pane": "mp", "terminal": "mx"}]}]}]
+        write(self.app / "window.json", window)
+        self.docs({"id": "mine", "name": "mine", "tabs": [{"id": "m", "root": pane("mp", "mx")}]})
+        self.tool("apply", "herdr.sessions", "--run", "r2")
+        window = self.window()
+        self.assertNotIn("space.move", [d[0] for d in window["did"]])
+        window["spaces"][1]["tabs"][0]["terminals"].append({"pane": "added", "terminal": "ax"})
+        write(self.app / "window.json", window)
+        self.assertEqual(json.loads(self.tool("remove").stdout), {"removed": 1, "kept": 1})
+        self.assertEqual([s["id"] for s in self.window()["spaces"]], ["mine", window["spaces"][1]["id"]])
+
+    def test_theme_and_settings_are_put_back(self):
+        self.dactyl()
+        self.herdr()
+        before = json.loads((self.app / "settings.json").read_text())
+        keys = json.loads((self.app / "keys.json").read_text())
+        done = self.tool("apply", "herdr.theme", "herdr.settings", "herdr.keys", "--run", "r3")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        now = json.loads((self.app / "settings.json").read_text())
+        self.assertEqual(now["font"], "Iosevka")
+        write(self.app / "settings.json", {**now, "font_size": 22, "sounds": False})
+        did = len(self.window()["did"])
+        back = self.tool("restore")
+        self.assertEqual(back.returncode, 0, back.stderr + back.stdout)
+        self.assertGreater(json.loads(back.stdout)["restored"], 0)
+        self.assertEqual(json.loads((self.app / "settings.json").read_text()), {**before, "font_size": 22, "sounds": False})
+        self.assertEqual(json.loads((self.app / "keys.json").read_text()), keys)
+        self.assertEqual(self.copied()["files"], {})
+        self.assertIn(["app.theme", {"name": "dactyl"}], self.window()["did"][did:])
 
 
 if __name__ == "__main__":

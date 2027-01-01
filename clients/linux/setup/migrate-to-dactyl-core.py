@@ -387,6 +387,26 @@ def recreate(win, space, saved, mapping, map_path, notes):
         win.do("tab.close", id=starter_tab, confirmed=True)
     save_json(map_path, mapping)
     print(f"made   {title}: {len(tabs)} tabs -> {new_space}")
+    return [mapping["panes"][leaf["id"]] for tab in tabs for leaf in leaves(tab["root"])]
+
+
+def told_to_stop(args):
+    if not args.stop_file or not os.path.exists(args.stop_file):
+        return False
+    with open(args.stop_file) as f:
+        return f.read().strip() == args.run
+
+
+def note(path, made=None, more=0):
+    """the record of a copy, kept as it goes so one that is cut short can still be taken back"""
+    if not path:
+        return
+    record = load_json(path, {})
+    record["total"] = record.get("total", 0) + more
+    if made:
+        record.setdefault("sessions", []).append(made)
+    record["at"] = int(time.time() * 1000)
+    save_json(path, record)
 
 
 def main():
@@ -397,6 +417,11 @@ def main():
     ap.add_argument("--notes", help="write what was running in each original pane to this markdown file")
     ap.add_argument("--scrollback", action="store_true", help="copy each original's history and screen into its new pane")
     ap.add_argument("--core", default="dcore", help="the dactyl-core command (default: dcore)")
+    ap.add_argument("--pace", type=float, default=0, help="seconds to wait for each terminal made, so the window keeps up")
+    ap.add_argument("--keep-order", action="store_true", help="leave the new sessions after the ones that are there")
+    ap.add_argument("--record", help="add each session made to this json file")
+    ap.add_argument("--stop-file", help="stop before the next session once this file holds --run")
+    ap.add_argument("--run", default="")
     args = ap.parse_args()
 
     layout_path = args.layout or os.path.join(
@@ -423,15 +448,21 @@ def main():
     live = {s["id"] for s in shown}
 
     notes, failed, made = [], 0, []
+    note(args.record, more=sum(mapping["spaces"].get(s["id"]) not in live for s in spaces))
     for space in spaces:
         title = space.get("name") or "(unnamed)"
         if mapping["spaces"].get(space["id"]) in live:
             print(f"skip   {title}: already recreated")
             continue
+        if told_to_stop(args):
+            print("stopped")
+            break
         mapping["spaces"].pop(space["id"], None)
         try:
-            recreate(win, space, saved, mapping, map_path, notes)
+            panes = recreate(win, space, saved, mapping, map_path, notes)
             made.append(mapping["spaces"][space["id"]])
+            note(args.record, {"space": made[-1], "panes": panes})
+            time.sleep(args.pace * len(panes))
         except (RuntimeError, KeyError, IndexError, ValueError) as e:
             failed += 1
             half = mapping["spaces"].pop(space["id"], None)
@@ -442,7 +473,7 @@ def main():
                     win.do("space.close", id=half, confirmed=True)
             print(f"failed {title}: {e}", file=sys.stderr)
 
-    for index, space_id in enumerate(made, 1):
+    for index, space_id in enumerate([] if args.keep_order else made, 1):
         now = [s["id"] for s in win.spaces() if not s.get("machine")]
         if space_id in now and now.index(space_id) != index - 1:
             win.do("space.move", id=space_id, index=index)
