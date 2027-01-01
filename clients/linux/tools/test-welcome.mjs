@@ -257,6 +257,20 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   check("a busy window slows the rise and does not jump it", view.t - before < 0.08, view.t - before);
   view.end(cx);
   await pass(200);
+  const bare = new Opening();
+  bare.init({}, cx);
+  await pass(2200);
+  check("a mascot that never comes does not keep the sky away", walk(bare.render()).filter((n) => n.kind === "image").some((n) => String(n.args[0]).endsWith("sky.webp")));
+  bare.end(cx);
+  await pass(200);
+  const slow = new Opening(), places = [];
+  slow.place = (late) => (places.push(late), null);
+  slow.init({}, cx);
+  slow.there = new Set(["mascot", "sky", "icon-1200"]);
+  for (let i = 0; i < 60 && !places.length; i++) { clock.now += 120; await pass(6); }
+  eq("a slow rise leaves the page its time to say where the icon is", places[0], false);
+  slow.end(cx);
+  await pass(200);
   H.layout = was.layout;
   window.paint_path = was.paint;
 }
