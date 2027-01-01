@@ -40,6 +40,6 @@
     "The address in a browser pane can be copied: select all or part of it with the mouse or Shift and the arrows, then Ctrl+C. Ctrl+Shift+V pastes one.",
     "Drag a tab or a pane onto another session in the sidebar to move it there with its programs running. Move tab to session and Move pane to session in the menus and the command palette do the same.",
     "Buttons, text fields and popups look and behave the same everywhere, and a click on Esc in the corner of a popup closes it.",
-    "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner."
+    "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner. Welcome's page, the field menu, scrolling in the palette and closing tabs are right at any zoom too."
   ]
 }
