@@ -235,6 +235,19 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   else files["/app/settings.json"] = was.files;
 }
 
+// the page is laid out for the room it has at every zoom
+{
+  reset();
+  const page = await start();
+  const laid = (zoom) => {
+    files["/app/settings.json"] = JSON.stringify({ zoom });
+    page.size = { width: 1192 * zoom, height: 660 * zoom };
+    return page.measure({ icon: true, gap: 0, blocks: [[200]], foot: 40 });
+  };
+  eq("the same room before zoom gives the same places", [laid(0.5), laid(0.8), laid(1.5), laid(3)], Array(4).fill(laid(1)));
+  delete files["/app/settings.json"];
+}
+
 // the tab
 reset();
 cx.spawn(openWelcome);
