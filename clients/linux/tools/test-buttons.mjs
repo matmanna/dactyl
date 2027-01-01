@@ -100,6 +100,7 @@ const last = (el, name) => el.calls.filter((c) => c[0] === name).at(-1)?.[1];
 const theme = { foreground: "#ECEDEF", muted: "#A4A7AE", dim: "#8A8E96", hover: "#303030", selected: "#404040", border: "#34363C", popover: "#2A2C31", accent: "#2F6FD6" };
 const strong = [dialogButton(theme, "a", "Save", { strong: true }), outlineButton(theme, "b", "Connect", { strong: true })];
 eq("the main button has one look beside a field and in a dialog", ["h", "bg", "rounded", "text_size", "text_color", "border_color"].map((c) => last(strong[0], c) === last(strong[1], c)), Array(6).fill(true));
+check("and an edge that the chosen one of a set lacks", last(strong[0], "border_color") !== "#00000000" && last(segment(theme, "a", "x", true), "border_color") === "#00000000");
 const parts = { dialogButton: dialogButton(theme, "a", "x", { ring: true }), strong: dialogButton(theme, "a", "x", { ring: true, strong: true }), outlineButton: outlineButton(theme, "a", "x", { ring: true }), rowButton: rowButton(theme, "a", "x", { ring: true }), segment: segment(theme, "a", "x", true, { ring: true }), escButton: escButton(theme, "a", () => {}, { ring: true }) };
 for (const [name, el] of Object.entries(parts)) eq(`${name}: tab's ring is the accent`, last(el, "border_color"), theme.accent);
 let closed = 0;
