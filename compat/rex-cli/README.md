@@ -28,8 +28,8 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
   - `worktree ls` shows which sessions are in which worktree
-  - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name
-  - `worktree rm` refuses while there are changes or terminals in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else
+  - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name. it refuses to move a folder with another worktree inside
+  - `worktree rm` refuses while there are changes, terminals or another worktree in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else or another worktree uses it
   - only for repositories on this machine
 - `browser [ADDRESS]`, dactyl's own addition: opens a web page in [a browser pane](../../clients/linux/browser/README.md): the one open in the same tab, else in the same worktree or folder, else a new one
   - a site that `links` sends to your own browser opens there, and so does a page whose program is not installed
