@@ -179,7 +179,7 @@ export default class DactylTopbar extends View {
     const list = this.slots.list.filter((e) => !gone(e) && e.id !== "held");
     return {
       ids: list.map((e) => e.id),
-      widths: list.map((e) => this.slots.sizes.get(e.id) ?? 0),
+      widths: list.map((e) => (this.slots.sizes.get(e.id) ?? 0) * (Number(settings()?.zoom) || 1)),
       offset: this.tabScroll.offset().x * (Number(settings()?.zoom) || 1),
     };
   }
@@ -467,7 +467,7 @@ export default class DactylTopbar extends View {
       const stretch = (e) => (fill ? e.flex_1().min_w(96) : e.flex_none());
       tabEls.push(slot(stretch(h_flex().id(`tb-slot-${tab.id}`)), this.slots, entry, "w")
         .child(stretch(div().id(`tb-size-${tab.id}`).flex()).relative().pr(4)
-          .on_size_change((size, cx) => this.slots.measured(tab.id, size.width, cx))
+          .on_size_change((size, cx) => this.slots.measured(tab.id, size.width / (Number(settings()?.zoom) || 1), cx))
           .child(el.child(close))
           .when(gap !== null && !leaving && (gap === at + 1 || (gap === 0 && at === 0)), (e) => {
             const line = div().absolute().top(5).bottom(5).w(2).rounded(1).bg(t.select ?? t.accent);
