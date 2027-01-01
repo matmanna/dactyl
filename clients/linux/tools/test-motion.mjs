@@ -339,36 +339,116 @@ world.shared = {};
   world.options = { reduce_motion: "off" };
 }
 
-// the sidebar: one layout change per toggle
+// the sidebar: what is beside it keeps the width it has without one while only the sidebar's width changes
 {
-  globalThis.H.layout = () => ({ children: [{ id: "sidebar", size: { px: 272 } }, { id: "work" }] });
-  const side = new motion.SideSlide();
-  const left = () => last(side.on(div(), cx), "left");
-  motion.toggleSide(true, cx);
-  check("hiding slides out before the column closes", left() === -272 && ran.length === 0);
-  pass(motion.SIDE_OUT + 10);
-  check("then closes it once", ran.join() === "layout.hide");
-  ran.length = 0;
-  motion.toggleSide(false, cx);
-  check("showing opens the column at once, content still away", ran.join() === "layout.show" && left() === -272);
-  pass(30);
-  check("then slides in", left() === 0);
-  ran.length = 0;
-  for (let i = 0; i < 6; i++) { motion.toggleSide(true, cx); clock.now += 5; }
-  pass(1000);
-  check("an even run of quick toggles leaves it shown", ran.length === 0 && left() === 0);
-  for (let i = 0; i < 5; i++) { motion.toggleSide(true, cx); clock.now += 5; }
-  pass(1000);
-  check("an odd run hides it once", ran.join() === "layout.hide");
-  ran.length = 0;
-  globalThis.H.layout = () => ({ children: [{ id: "work" }, { id: "sidebar", size: { px: 272 } }] });
-  motion.toggleSide(true, cx);
-  check("on the right it leaves to the right", left() === 272);
-  pass(1000);
-  ran.length = 0;
-  world.options = { reduce_motion: "on" };
-  motion.toggleSide(true, cx);
-  check("reduce motion: hidden at once, nothing pending", ran.join() === "layout.hide" && timers.length === 0 && side.on(div(), cx).calls.length === 0);
+  const file = (right) => {
+    const side = { id: "sidebar", size: { px: 272 } };
+    const work = { id: "work", type: "column", children: [{ id: "tabs", size: { px: 52 } }, { id: "work-body", type: "row", children: [
+      { id: "left", size: { px: 8 }, hidden: true }, { id: "sheet" }, { id: "right", size: { px: 8 } }] }] };
+    return { type: "row", divider: { width: 1 }, children: right ? [work, side] : [side, work] };
+  };
+  let tree, side, sheet, log;
+  const open = (right = false) => {
+    tree = file(right);
+    side = tree.children.find((n) => n.id === "sidebar");
+    sheet = tree.children.find((n) => n.id === "work").children[1].children[1];
+    log = [];
+    timers.length = 0;
+    clock.now += 1000;
+    world.shared = { layout: "dactyl" };
+  };
+  globalThis.H.layout = () => tree;
+  const TOTAL = 1200;
+  // the width the terminal is laid out at, which is what its programs are told
+  const beside = () => sheet.size?.px ?? TOTAL - (side.hidden ? 0 : side.size.px + 1) - 8;
+  globalThis.H.run = (name, args) => {
+    const node = args.id === "sidebar" ? side : sheet;
+    if (name === "layout.resize") node.size = args.weight ? { weight: args.weight } : { px: args.px };
+    else node.hidden = name === "layout.hide";
+    log.push({ width: beside(), side: side.hidden ? 0 : side.size.px });
+  };
+  const moving = { ...cx, spawn: (work) => work({ sleep: (ms) => new Promise((done) => clock.after(ms, done)) }) };
+  const wait = async (ms) => { for (let i = 0; i < ms; i++) { pass(1); for (let k = 0; k < 4; k++) await null; } };
+  const bar = () => TOTAL - (side.hidden ? 0 : side.size.px + 1);
+  const toggle = (at) => motion.toggleSide(moving, bar(), at);
+  const widths = () => log.map((l) => l.width).filter((w, i, all) => w !== (i ? all[i - 1] : null));
+  const falls = (list) => list.every((x, i) => !i || x <= list[i - 1]);
+  const rest = () => sheet.size?.px === undefined && world.shared[motion.SIDE] === null;
+
+  open();
+  toggle();
+  check("hiding gives the terminal its final width first", log.length === 1 && log[0].width === 1192 && log[0].side === 272);
+  check("and counts as hidden from the start", motion.sideNow().hidden && motion.sideNow().px === 272 && !motion.sideShown());
+  const away = motion.onSide(div());
+  check("the content keeps its width and hangs from the edge", last(away, "w") === 272 && last(away, "right") === 0 && last(away, "opacity") === 0);
+  await wait(110);
+  check("most of the way in the first 100 ms", side.size.px < 272 * 0.15 && !side.hidden);
+  await wait(300);
+  check("then it is hidden, its width kept", side.hidden && side.size.px === 272 && rest() && timers.length === 0);
+  check("one width for the terminal, and the edge only goes one way", widths().length === 1 && falls(log.slice(0, -2).map((l) => l.side)));
+  log.length = 0;
+  toggle();
+  check("showing starts shut, with the terminal as wide as it was", !side.hidden && side.size.px === 0 && beside() === 1192);
+  check("the content comes in without a fade", last(motion.onSide(div()), "opacity") === 1);
+  await wait(400);
+  check("and ends at the width it had", side.size.px === 272 && !side.hidden && rest() && beside() === 919);
+  check("one new width for the terminal, at the end", widths().join() === "1192,919");
+
+  for (const [times, hidden] of [[6, false], [5, true]]) {
+    open();
+    side.size.px = 310;
+    for (let i = 0; i < times; i++) { toggle(); await wait(30); }
+    await wait(400);
+    check(`${times} quick toggles end right, at the width it had`, Boolean(side.hidden) === hidden && side.size.px === 310 && rest());
+    check("with one new width, and the first one again when it ends open", widths().join() === (hidden ? "1192" : "1192,881"));
+  }
+  open(true);
+  toggle();
+  check("on the right the content hangs from the left", last(motion.onSide(div()), "left") === 0 && last(motion.onSide(div()), "w") === 272);
+  await wait(400);
+  open();
+  side.hidden = true;
+  toggle(240);
+  await wait(400);
+  check("a narrow window opens it at the width that fits", side.size.px === 240 && !side.hidden);
+
+  open();
+  toggle();
+  await wait(40);
+  timers.length = 0;
+  check("a reload while it moves ends it", motion.endSlide() && side.hidden && side.size.px === 272 && rest() && !motion.endSlide());
+  open();
+  toggle();
+  await wait(40);
+  timers.length = 0;
+  clock.now += 2000;
+  motion.mendSide();
+  check("so does the next look at a slide without a timer", side.hidden && side.size.px === 272 && rest());
+  open();
+  sheet.size = { px: 500 };
+  side.size.px = 10;
+  world.shared[motion.LOOSE] = { dactyl: 2, mine: 1 };
+  motion.mendSide();
+  check("a width left on the terminal goes, its weight comes back", sheet.size.weight === 2 && side.size.px === 10);
+  motion.mendSide();
+  check("a sidebar dragged to nothing comes back", side.size.px === 44);
+
+  for (const [why, set] of [["reduce motion", () => { world.options = { reduce_motion: "on" }; }], ["a hidden window", () => { world.window = { visible: false }; }]]) {
+    open();
+    set();
+    toggle();
+    check(`${why}: hidden at once, nothing pending`, side.hidden && log.length === 1 && timers.length === 0 && !world.shared[motion.SIDE]);
+    world.options = { reduce_motion: "off" };
+    world.window = {};
+    open();
+    toggle();
+    await wait(40);
+    set();
+    toggle();
+    check(`${why}: a slide under way ends at once`, !side.hidden && side.size.px === 272 && rest());
+    world.options = { reduce_motion: "off" };
+    world.window = {};
+  }
 }
 
 finish();
