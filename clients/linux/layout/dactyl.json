@@ -45,7 +45,7 @@
     },
     "sidebar": {
       "kind": "choice",
-      "label": "Sidebar",
+      "label": "Sidebar position",
       "description": "Where your sessions are listed.",
       "default": "hidden",
       "choices": [

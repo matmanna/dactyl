@@ -90,16 +90,17 @@ export class ExtraCommands {
   }
 
   async installUpdate() {
-    const own = await checkUpdate();
+    let own;
+    try { own = await checkUpdate(); } catch (e) { return say("Could not check for updates", String(e?.message ?? e), "error"); }
     if (own?.available) return confirm({ title: "Install update", body: `Updates Dactyl ${own.installed} to ${own.latest}. Terminals keep running.`, label: "Update", command: "dactyl-topbar.update_go" });
-    if (own) return say("Update", `Dactyl ${own.installed} is the latest`);
+    if (own) return say("Up to date", `Dactyl ${own.installed} is the latest version`, "success");
     const app = updates()?.app;
     if (app?.ready) return confirm({ title: "Install update", body: `Dactyl restarts into ${app.ready}. Terminals keep running.`, label: "Restart", command: "app.update" });
     if (app?.available) {
       run("app.download_update");
       return say("Update", `Downloading ${app.available}`);
     }
-    say("Update", "No update is available");
+    say("Check for updates", "This copy of Dactyl was built from source, so it has no updates to install");
   }
 
   async updateGo() {
@@ -228,7 +229,7 @@ export class ExtraCommands {
   minimize(choose, cx) {
     const at = focused();
     const list = [...(shared(FLOATS) ?? []), ...asFloats(terminals(), at?.tab, at?.terminal)];
-    if (!list.length) return say("Floating windows", "No floating pane");
+    if (!list.length) return say("Floating panes", "No floating pane");
     const layer = (t) => list.find((f) => f.terminal === t)?.layer;
     const plan = choose(list, at?.terminal);
     for (const t of plan.minimize) layer(t) ? setLayer(layer(t), "minimized", cx) : this.hide(t);

@@ -20,11 +20,11 @@ description: every shortcut in the recommended setup, and how to change them
 | pane menu | <Keys>ctrl-shift-space</Keys> |  |
 | settings | <Keys>ctrl-,</Keys> |  |
 | keyboard shortcuts | <Keys>ctrl-shift-/</Keys> | settings > keyboard: see and change every key |
-| dismiss notice | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
+| dismiss notifications | <Keys>ctrl-alt-.</Keys> | closes the notifications on screen |
 | toggle full screen | <Keys>ctrl-alt-shift-f</Keys> | on linux it asks the window manager: niri, Hyprland, sway, or `wmctrl` on others. works on windows, not on macos |
 | diagnostics | <Keys>ctrl-shift-,</Keys> | errors, versions, dactyl-core machines and the end of the log |
 | close window | <Keys>ctrl-alt-shift-w</Keys> | asks first unless set to never. closing the window quits on linux; terminals keep running |
-| install update | <Keys>ctrl-alt-shift-u</Keys> | asks first. restarts into the downloaded update. with none downloaded, it starts the download |
+| check for updates | <Keys>ctrl-alt-shift-u</Keys> | says whether Dactyl is up to date. with a newer version, it asks before installing it |
 | relaunch when idle | <Keys>ctrl-alt-shift-r</Keys> | asks first. restarts once no agent has been working for a few seconds. press again to cancel |
 
 ## command palette
@@ -36,11 +36,11 @@ description: every shortcut in the recommended setup, and how to change them
 | <Keys>></Keys> | commands |
 | <Keys>@</Keys> | sessions, tabs, panes and machines |
 | <Keys>#</Keys> | settings |
-| <Keys>:</Keys> | themes, layouts and look settings |
+| <Keys>:</Keys> | themes and look settings |
 
 - <Keys>up</Keys> and <Keys>down</Keys> move, <Keys>pageup</Keys> and <Keys>pagedown</Keys> move ten rows, <Keys>enter</Keys> runs, <Keys>esc</Keys> closes
 - a setting that is on or off flips on <Keys>enter</Keys>, the rest open a list of values; both write `settings.json` in the app home. in that list <Keys>esc</Keys> goes back to the full one
-- other words work too: `text size` finds zoom, and initials do, as `nt` for new tab
+- an action has the same name here, in the menus and in settings > keyboard. other words work too: `text size` finds zoom, and initials do, as `nt` for new tab
 - what you used last ranks higher. that list is kept in `dactyl/palette-recent.json` in the app home
 
 ## sessions
@@ -48,8 +48,8 @@ description: every shortcut in the recommended setup, and how to change them
 | action | keys | note |
 | --- | --- | --- |
 | new session | <Keys>ctrl-shift-n</Keys> |  |
-| new session on host | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
-| change session | <Keys>ctrl-shift-k</Keys> |  |
+| new session on a machine | <Keys>ctrl-alt-n</Keys> | pick this computer or a remote machine |
+| switch session or machine | <Keys>ctrl-shift-k</Keys> |  |
 | refresh sessions | <Keys>ctrl-shift-r</Keys> | connects again to servers that dropped, and names the machines that are not connected |
 | [worktrees](/agents#worktrees) | <Keys>ctrl-alt-g</Keys> | the git worktrees of the folder you are in: open, create, rename, delete |
 | undo close | <Keys>ctrl-alt-shift-t</Keys> | reopens the last closed tab, pane or session, up to 20 back |
@@ -66,7 +66,7 @@ description: every shortcut in the recommended setup, and how to change them
 | go to tab 1 to 9 | <Keys>ctrl-1</Keys> to <Keys>ctrl-9</Keys> |  |
 | move tab left | <Keys>ctrl-shift-up</Keys> | wraps at the ends |
 | move tab right | <Keys>ctrl-shift-down</Keys> | wraps at the ends |
-| mark as unread | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
+| mark tab unread or read | <Keys>ctrl-alt-u</Keys> | flags the tab until you come back to it. press again to clear |
 
 - a right click on the new tab button lists a terminal and the [blocks](/blocks) a tab can open with
 - drag a tab along the bar to move it: a line marks where it lands. <Keys>esc</Keys>, or letting go away from the bar, leaves it where it was
@@ -77,25 +77,25 @@ description: every shortcut in the recommended setup, and how to change them
 
 | action | keys | note |
 | --- | --- | --- |
-| split right | <Keys>ctrl-shift-d</Keys> or <Keys>ctrl-shift-right</Keys> |  |
-| split down | <Keys>ctrl-alt-d</Keys> |  |
-| split left | <Keys>ctrl-shift-left</Keys> |  |
-| split up | <Keys>ctrl-alt-shift-d</Keys> |  |
-| split best fit | <Keys>ctrl-alt-enter</Keys> | right in a wide pane, down in a tall one |
+| split pane right | <Keys>ctrl-shift-d</Keys> or <Keys>ctrl-shift-right</Keys> |  |
+| split pane down | <Keys>ctrl-alt-d</Keys> |  |
+| split pane left | <Keys>ctrl-shift-left</Keys> |  |
+| split pane up | <Keys>ctrl-alt-shift-d</Keys> |  |
+| split pane best fit | <Keys>ctrl-alt-enter</Keys> | right in a wide pane, down in a tall one |
 | focus pane left, right, up, down | <Keys>ctrl-alt-arrows</Keys> |  |
 | focus next, previous pane | <Keys>ctrl-shift-]</Keys>, <Keys>ctrl-shift-[</Keys> | wraps within the tab |
-| navigate back, forward | <Keys>ctrl-alt-[</Keys>, <Keys>ctrl-alt-]</Keys> | the panes you were in before, in any tab or session |
-| move pane left, right, up, down | <Keys>ctrl-alt-shift-arrows</Keys> | swaps with the neighbour |
+| go back, go forward | <Keys>ctrl-alt-[</Keys>, <Keys>ctrl-alt-]</Keys> | the panes you were in before, in any tab or session |
+| swap pane left, right, up, down | <Keys>ctrl-alt-shift-arrows</Keys> | swaps with the neighbour |
 | zoom pane | <Keys>ctrl-shift-enter</Keys> |  |
 | float pane | <Keys>ctrl-alt-shift-enter</Keys> | moves the pane into a floating window; press again in the floating window to dock it |
-| minimize floating window | <Keys>ctrl-alt-m</Keys> | hides the focused floating window; with none focused, brings back the last hidden one |
-| minimize all floating windows | <Keys>ctrl-alt-shift-m</Keys> | hides every floating window, or brings them all back when all are hidden |
+| minimize floating pane | <Keys>ctrl-alt-m</Keys> | hides the focused floating pane; with none focused, brings back the last hidden one |
+| minimize all floating panes | <Keys>ctrl-alt-shift-m</Keys> | hides every floating pane, or brings them all back when all are hidden |
 | quick look | <Keys>ctrl-shift-y</Keys> | previews the files and links on screen |
 | close pane | <Keys>ctrl-shift-x</Keys> | only the pane; <Keys>ctrl-shift-w</Keys> goes on to the tab and the window. on macos <Keys>cmd-shift-w</Keys> too |
 | reveal pane headers | <Keys>ctrl-alt-shift-h</Keys> | shows pane headers that are hidden in [settings > layout](/settings). press again to hide them |
 | go to directory | <Keys>ctrl-shift-g</Keys> | in a shell pane it runs `cd`; in any other pane it opens a new tab there |
-| insert path | <Keys>ctrl-shift-i</Keys> | pastes the chosen path at the cursor, and leaves it on the clipboard |
-| copy mode | <Keys>ctrl-alt-c</Keys> | keys below |
+| insert file path | <Keys>ctrl-shift-i</Keys> | pastes the chosen path at the cursor, and leaves it on the clipboard |
+| enter copy mode | <Keys>ctrl-alt-c</Keys> | keys below |
 | scroll page up | <Keys>shift-pageup</Keys> |  |
 | scroll page down | <Keys>shift-pagedown</Keys> |  |
 | scroll to top | <Keys>ctrl-shift-home</Keys> |  |
@@ -170,9 +170,9 @@ description: every shortcut in the recommended setup, and how to change them
 | list | shows |
 | --- | --- |
 | go to directory | folders of open panes and sessions, folders under the pane's folder, and zoxide's folders when zoxide is installed |
-| insert path | files in the pane's folder: what git tracks or would track in a repository, else everything four levels deep |
+| insert file path | files in the pane's folder: what git tracks or would track in a repository, else everything four levels deep |
 
-- on linux, insert path needs `wl-copy`, `xclip` or `xsel`
+- on linux, insert file path needs `wl-copy`, `xclip` or `xsel`
 
 ## copy mode
 
@@ -206,12 +206,12 @@ description: every shortcut in the recommended setup, and how to change them
 
 | action | keys | note |
 | --- | --- | --- |
-| find | <Keys>ctrl-shift-f</Keys> |  |
+| find in terminal | <Keys>ctrl-shift-f</Keys> |  |
 | increase, decrease, reset font size | <Keys>ctrl-=</Keys>, <Keys>ctrl--</Keys>, <Keys>ctrl-0</Keys> | zooms the whole interface, terminal text included, as [rex-rune](https://github.com/shuv1337/rex-rune), an unofficial linux window for Rex, does |
 | toggle sidebar | <Keys>ctrl-shift-b</Keys> | hiding the sidebar moves the tabs into the top bar |
 | toggle toolbar layout | <Keys>ctrl-shift-s</Keys> | Rex has above, left and right; dactyl has above and left |
-| toggle activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](/agents#activity) in it. press again to leave |
-| focus tab filter | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
+| agent activity | <Keys>ctrl-shift-.</Keys> and <Keys>ctrl-></Keys> | shows activity in the sidebar, or as a popup when the sidebar is hidden, and puts [the keyboard](/agents#activity) in it. press again to leave |
+| filter the session list | <Keys>ctrl-alt-f</Keys> | shows the sidebar and a filter field over the session list. <Keys>enter</Keys> shows the first match, <Keys>esc</Keys> clears it |
 
 ## zoom
 
@@ -246,18 +246,18 @@ description: every shortcut in the recommended setup, and how to change them
 | key | Rex | Dactyl |
 | --- | --- | --- |
 | <Keys>cmd-shift-w</Keys> on macos | closes the window | closes the pane |
-| <Keys>ctrl-shift-k</Keys> | change session | change session. herdr-app's picker lost this key |
+| <Keys>ctrl-shift-k</Keys> | switch session or machine | change session. herdr-app's picker lost this key |
 | move tab | stops at the ends | wraps at the ends |
 | font size keys | change terminal font size | zoom the whole interface |
 | send key | not documented what each key sends | the line and word keys under [panes](#panes) |
-| split best fit | not documented | right when the pane has at least 2.1 columns per row, else down |
-| navigate back, forward | not documented how far back | the last 50 panes since the window opened |
+| split pane best fit | not documented | right when the pane has at least 2.1 columns per row, else down |
+| go back, go forward | not documented how far back | the last 50 panes since the window opened |
 | go to directory | not documented what <Keys>enter</Keys> does | `cd` in a shell pane, a new tab elsewhere |
-| insert path | inserts at the cursor | pastes at the cursor through the clipboard |
+| insert file path | inserts at the cursor | pastes at the cursor through the clipboard |
 | copy mode selection | character, line and block | character and line |
 | key sequences | any key starts one | the same for [keys of an `init.lua`](#keys-from-a-rex-config). for `sequences.json`, <Keys>ctrl-alt-space</Keys> starts one, or a chord bound to `dactyl-topbar.leader_<chord>` |
 | undo close | reopens the last closed pane | reopens a tab or session as well; pane layout inside a tab is not restored |
-| mark as unread | marks a tab or pane | marks a tab |
+| mark tab unread or read | marks a tab or pane | marks a tab |
 | float pane | floats the pane or docks it | the same, in a window with a title bar |
 | quick look | previews files and links on screen | lists them and previews files and folders |
 | relaunch when idle | waits until windows are out of sight | waits until no agent is working |

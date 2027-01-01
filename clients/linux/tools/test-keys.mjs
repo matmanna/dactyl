@@ -211,9 +211,10 @@ eq("empty query keeps the order", order("", files, scoreEntry).map((r) => r.e.ti
 
 // files
 const keys = JSON.parse(text("keys.json"));
+const { KEYED } = await import("../mods/dactyl-palette/catalog.js");
 const palette = JSON.parse(text("mods/dactyl-topbar/mod.json")).palette.map((p) => p.command);
 const bound = Object.values(keys.global).filter((a) => typeof a === "string" && a.startsWith("dactyl-topbar."));
-eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar.activity", "dactyl-topbar.layout"].includes(a) && !palette.includes(a)), []);
+eq("every top bar key has a palette entry", bound.filter((a) => !["dactyl-topbar.activity", "dactyl-topbar.layout"].includes(a) && !palette.includes(a) && !Object.values(KEYED).includes(a)), []);
 const bar = [...text("mods/dactyl-topbar/main.js").matchAll(/if \(c === "(\w+)"\)/g)].map((m) => m[1]);
 globalThis.H = new Proxy({ spaces: () => [], panes: () => [], terminals: () => [], agents: () => [], layoutOptions: () => ({}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) }, { get: (t, k) => t[k] ?? (() => null) });
 const load = fakeHost();
