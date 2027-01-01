@@ -129,9 +129,10 @@ def command(rex, verb, ctx, opts, pos):
             raise rex.Fail(rex.NOT_FOUND, "Error: this does not run in a dactyl terminal, name the pane to send to with -b")
         b, agent = target(rex, ctx, me, opts.get("agents_only"))
     deliver(rex, ctx, b, text, path, agent)
-    focused = True
+    focused = opts.get("focus") is not False
     try:
-        focus(rex, ctx, b)
+        if focused:
+            focus(rex, ctx, b)
     except rex.Fail as e:
         focused = False
         sys.stderr.write(f"rex: sent, but the pane was not focused: {rex.shown(e.message.removeprefix('rex: '))}\n")
