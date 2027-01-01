@@ -164,7 +164,10 @@ async function isFree(path, at) {
 export async function renameWorktree({ path, to, main, machine, branch, name }, cx) {
   const at = { cwd: main, on: machine, timeout: 120000 };
   const all = await listed(at);
-  if (all.find((w) => w.path === path)?.branch !== branch) throw new Error(MOVED);
+  const worktree = all.find((w) => w.path === path);
+  if (worktree?.branch !== branch) throw new Error(MOVED);
+  // git would go on looking for that one in the old folder, and forget it at its next clean-up
+  if (to !== path && nestedIn(worktree, all)) throw new Error(NESTED);
   const inside = sessionsIn(all, path, spaces(), machine, panes());
   const move = (from, into) => git(["worktree", "move", "--", from, into], at);
   if (to !== path) {

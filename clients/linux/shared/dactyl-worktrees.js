@@ -124,10 +124,11 @@ export function renameRefusal(w, worktrees) {
   if (!w.branch) return "It has no branch to rename";
   if (w.missing) return "Its folder is gone";
   if (w.locked) return "This worktree is locked";
+  if (folderAfter(w.path, w.branch, "") !== w.path && nestedIn(w, worktrees)) return NESTED;
   return worktrees.filter((x) => x.branch === w.branch).length > 1 ? `${w.branch} is checked out in another worktree too` : "";
 }
 
-// git deletes a worktree with whatever lies in the folders it ignores
+// git moves or deletes a worktree with whatever lies in the folders it ignores
 export const nestedIn = (w, worktrees) => worktrees.some((x) => x.path !== w.path && !x.missing && within(w.path, x.path));
 export const NESTED = "Another worktree is inside its folder";
 

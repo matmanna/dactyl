@@ -182,7 +182,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - the branch gets the new name. so do the folder and the session, when they were named after the branch; ones you named yourself stay
   - terminals in it keep running. a shell shows the old path until its next `cd`. when another program is running there, it is named and a second <Keys>enter</Keys> renames
   - a branch that was pushed also takes a second <Keys>enter</Keys>. the remote branch keeps its name and stays the upstream
-  - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, and a name or folder that is taken
+  - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, a folder to move that has another worktree inside, and a name or folder that is taken
 - <Keys>ctrl-d</Keys> says what deleting the selected worktree takes with it, and a second <Keys>ctrl-d</Keys> does it: the folder goes, its session closes and the branch stays
   - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
   - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, one with another worktree inside its folder, and one with commits on no branch
@@ -193,7 +193,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
 - new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
 - on a remote machine it uses that machine's git. on windows it needs git 2.45 or newer
 - from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rename feat/cart feat/basket`, `dactyl worktree rm feat/cart`
-  - `rm --branch` deletes the branch too. `rm` also refuses while terminals are in the worktree
+  - `rm --branch` deletes the branch too. `rm` also refuses while terminals or another worktree are in the worktree, and `--branch` while another worktree uses the branch
   - `rename` does not ask: it prints the new folder, and says when a remote branch keeps the old name
 
 ## connect an app over mcp

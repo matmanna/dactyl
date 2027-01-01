@@ -1801,6 +1801,69 @@ G -C "$WD/shop" worktree add -q --detach "$W/loose"
 G -C "$W/loose" commit -q --allow-empty -m loose
 has "worktree rm of commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
 G -C "$WD/shop" worktree remove "$W/loose"
+echo .trees >>"$WD/shop/.git/info/exclude"
+G -C "$WD/shop" worktree add -q -b outer "$W/outer"
+G -C "$WD/shop" worktree add -q -b inner "$W/outer/.trees/inner"
+has "worktree rm with another one inside" "$(RW rm outer 2>&1)" "another worktree is inside its folder"
+code "worktree rm with another one inside" 1 RW rm --branch outer
+has "worktree rename with another one inside" "$(RW rename outer moved 2>&1)" "another worktree is inside its folder"
+eq "both stay" "$(ls -d "$W/outer/.trees/inner") $(G -C "$WD/shop" branch --list outer --format='%(refname:short)')" "$W/outer/.trees/inner outer"
+G -C "$WD/shop" worktree add -q -b still "$WD/own"
+G -C "$WD/shop" worktree add -q -b deep "$WD/own/.trees/deep"
+eq "one whose folder does not move is renamed" "$(RW rename still stays)" "$WD/own"
+rm -r "$W/outer/.trees/inner"
+code "one that is missing is no hindrance" 0 RW rm outer
+G -C "$WD/shop" worktree prune
+# a branch that another worktree rebases or bisects
+G -C "$WD/shop" worktree add -q -b used "$W/used"
+for n in 1 2 3 4; do G -C "$W/used" commit -q --allow-empty -m "$n"; done
+G -C "$WD/shop" tag used-kept used
+G -C "$WD/shop" worktree add -q -f "$W/second" used
+G -C "$W/second" bisect start used main >/dev/null
+has "worktree rm --branch of one being bisected" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+G -C "$W/second" bisect reset >/dev/null 2>&1
+G -C "$W/second" -c sequence.editor="sed -i.old 1ibreak" rebase -q -i main >/dev/null 2>&1
+eq "a rebase is under way" "$(G -C "$W/second" branch --show-current)$(cat "$(G -C "$W/second" rev-parse --git-path rebase-merge/head-name)")" "refs/heads/used"
+has "worktree rm --branch of one being rebased" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
+eq "the worktree stays too" "$(ls -d "$W/used")" "$W/used"
+G -C "$W/second" rebase --abort; G -C "$WD/shop" worktree remove "$W/second"
+G -C "$WD/shop" config branch.used.description words
+code "worktree rm --branch once it is free" 0 RW rm --branch used
+eq "leaves no settings or log of the branch" "$(G -C "$WD/shop" config --get-regexp '^branch[.]used' ; ls "$WD/shop/.git/logs/refs/heads" | grep -x used)" ""
+# what changes while the command runs: a git that first does what is in git-hook, once
+REAL_GIT="$(command -v git)"
+cat >"$D/bin/git" <<EOF
+#!/bin/sh
+if [ -e "$D/app/git-hook" ]; then
+  read -r word <"$D/app/git-hook"
+  case " \$* " in *" \$word "*)
+    mv "$D/app/git-hook" "$D/app/git-hook-ran"
+    [ "\$word" != remove ] || "$REAL_GIT" "\$@" || exit
+    PATH="$PATH" sh -c "\$(sed 1d "$D/app/git-hook-ran")"
+    [ "\$word" != remove ] || exit 0 ;;
+  esac
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$D/bin/git"
+AS="$REAL_GIT -c user.name=t -c user.email=t@example.invalid"
+hook() { printf '%s\n' "$@" >"$D/app/git-hook"; }
+G -C "$WD/shop" worktree add -q -b swap "$W/swap"
+hook rev-list "$AS -C '$W/swap' switch -qc swapped"
+has "a worktree that changes its branch meanwhile stays" "$(RW rm --branch swap 2>&1)" "another branch is checked out there now"
+eq "with both branches" "$(ls -d "$W/swap") $(G -C "$WD/shop" branch --list 'swap*' --format='%(refname:short)' | xargs)" "$W/swap swap swapped"
+G -C "$WD/shop" worktree add -q --detach "$W/loose"
+hook rev-list "$AS -C '$W/loose' commit -q --allow-empty -m late"
+# the first count is taken before the commit is seen
+has "so does one that gets commits on no branch" "$(RW rm "$W/loose" 2>&1)" "1 commit on no branch"
+eq "its folder is there" "$(ls -d "$W/loose")" "$W/loose"
+G -C "$WD/shop" worktree remove "$W/loose"
+G -C "$WD/shop" worktree add -q -b late "$W/late"
+hook remove "$AS -C '$WD/shop' update-ref refs/heads/late \$($AS -C '$WD/shop' commit-tree -p main -m late 'main^{tree}')"
+OUT="$(RW rm --branch late 2>&1)"; CODE=$?
+eq "a branch that gets a commit at the last moment stays, and that is a failure" "$CODE $(G -C "$WD/shop" log -1 --format=%s late)" "1 late"
+has "it says what is gone and what is not" "$OUT" 'the worktree is deleted; its branch "late" stays'
+rm -f "$D/bin/git" "$D/app/git-hook" "$D/app/git-hook-ran"
 has "worktree outside a repository" "$(cd "$D/home" && R worktree ls 2>&1)" "not a git repository"
 
 R kill "$SID"

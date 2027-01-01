@@ -529,7 +529,30 @@ for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}
   G(at, "worktree", "add", "-q", "-f", second, "cart");
   sh("git", ["rebase", "base"], second);
   const said = await work.removeWorktree({ path: folder(at, "cart"), main: at, machine: null, branch: "cart", withBranch: true }, cx).catch((e) => e.message);
+  const tried = await work.renameWorktree({ path: second, to: second, main: at, machine: null, branch: "cart", name: "new" }, cx).catch((e) => e.message);
+  check("a worktree that changed its branch since is not renamed", tried === "Another branch is checked out there now" && branches(at).includes("cart") && !branches(at).includes("new"), tried);
   check("a branch being rebased elsewhere is kept", G(second, "branch", "--show-current") === "" && /in use in another worktree/.test(said) && branches(at).includes("cart"), said);
+}
+{
+  const at = repository("cart");
+  for (let i = 0; i < 4; i++) commit(folder(at, "cart"));
+  G(at, "tag", "kept", "cart");
+  const second = folder(at, "second");
+  G(at, "worktree", "add", "-q", "-f", second, "cart");
+  G(second, "bisect", "start", "cart", "main");
+  const said = await work.removeWorktree({ path: folder(at, "cart"), main: at, machine: null, branch: "cart", withBranch: true }, cx).catch((e) => e.message);
+  check("so is one being bisected", G(second, "branch", "--show-current") === "" && /in use in another worktree/.test(said) && branches(at).includes("cart"), said);
+}
+{
+  const at = repository("cart");
+  const bare = join(at, "../bare.git");
+  G(at, "clone", "-q", "--bare", at, bare);
+  G(bare, "worktree", "add", "-q", join(at, "../linked"), "cart");
+  session("bare", "bare", bare);
+  for (const verb of ["rename", "delete"]) {
+    const d = await Driver.open(at, [verb, "bare"]);
+    check(`${verb} for a session in no worktree says so`, d.view.problem === "This session is in none of these worktrees" && !d.view.act, d.view.problem);
+  }
 }
 {
   const at = repository("outer");
@@ -542,7 +565,17 @@ for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}
   await d.key("ctrl-d");
   check("a worktree with another inside is refused", d.view.problem === "Another worktree is inside its folder" && !d.view.act, d.view.problem);
   const said = await work.removeWorktree({ path: folder(at, "outer"), main: at, machine: null, branch: "outer" }, cx).catch((e) => e.message);
-  check("also when it came after the question", said === "Another worktree is inside its folder" && existsSync(join(inner, "new.txt")), said);
+  await d.key("ctrl-r");
+  check("nor is it renamed, as that moves the other", d.view.problem === "Another worktree is inside its folder" && !d.view.act, d.view.problem);
+  const job = { path: folder(at, "outer"), main: at, machine: null, branch: "outer", name: "new" };
+  const moved = await work.renameWorktree({ ...job, to: folder(at, "new") }, cx).catch((e) => e.message);
+  check("also when it came after the name was asked", moved === "Another worktree is inside its folder" && existsSync(inner) && branches(at).includes("outer"), moved);
+  const own = join(at, "../own");
+  G(at, "worktree", "add", "-q", "-b", "stays", own);
+  G(at, "worktree", "add", "-q", "-b", "deep", join(own, ".trees/deep"));
+  const kept = await work.renameWorktree({ ...job, path: own, to: own, branch: "stays", name: "stayed" }, cx).catch((e) => e.message);
+  check("one whose folder stays can be", kept === undefined && branches(at).includes("stayed"), kept);
+  check("a delete refuses too when it came after the question", said === "Another worktree is inside its folder" && existsSync(join(inner, "new.txt")), said);
 }
 {
   const at = three();
