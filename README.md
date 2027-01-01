@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="https://dactyl.fly">docs</a> |
-  <a href="DESIGN.md">design</a>
+  <a href="DESIGN.md">design</a> |
+  ⭐'s appreciated on <a href="https://github.com/matmanna/dactyl">github</a>! :D
 </p>
 
 a desktop terminal for people who run several coding agents across a client and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source. it is a beta: [what works](https://dactyl.fly/compare) and [is missing](https://dactyl.fly/roadmap).
