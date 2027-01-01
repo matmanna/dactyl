@@ -50,17 +50,18 @@ when they have to choose, review or compare, write a `NAME.block.json` and run `
   "foot": [ { "part": "button", "label": "Send rejected", "key": "s", "send": { "text": "Draw these again:\n{icons:rejected}" } } ] }
 ```
 
-- parts: `text` (`size`: `title` or `small`), `picture` (`file` or `of`, `height`), `button`, `check`, `field`, `list`, `grid`, `bars`, `numbers`, `row`, `column`, `line`
-- `list`: `id`, `label`, `ticks`, `add` (the placeholder of a field for new items), `empty`, `items` with `id`, `text`, `note`, `ticked`, `done`, `plus`, `minus`
+- parts: `text` (`size`: `title` or `small`), `picture` (`file` or `of`, `height` in pixels, 200 without one), `button`, `check`, `field`, `list`, `grid`, `bars`, `numbers`, `row`, `column`, `line`
+- `list`: `id`, `label`, `ticks`, `add` (the placeholder of a field for new items), `empty`, `items` with `id`, `text`, `note`, `ticked`, `done`, `plus`, `minus`. `ticked` is a tick set in advance. `done` is your own state: the item shows as done, cannot be ticked, and is left out of `{ID}`
 - `grid`: `id`, `label`, `size` of a picture in pixels, `filter`, `empty`, `states`, `items` with `id`, `name`, `file`, `note`, `state`
-- `bars`: `label`, `unit`, `height`, `limit` (`value`, `label`), `items` with `label`, `value`, `tone`
+- `bars`: `label`, `unit`, `height` (140 pixels without one), `limit` (`value`, `label`), `items` with `label`, `value`, `tone`
 - `numbers`: `unit`, `better` (`lower` or `higher`), `items` with `label`, `value`, `points`, `change` in percent
 - `field`: `id`, `label`, `text`, `hint` (its placeholder). `check`: `id`, `label`, `on`. tones: `good`, `bad`, `warn`, `accent`, `dim`
-- a `send` button puts its text in your input, and the person presses enter. `to` names one agent, such as `"claude"`. `{ID}` is what was ticked or typed in that part
+- a `send` button, `"send": { "text": "Build:\n{ideas}", "to": "claude" }`, puts its text in your input, and the person presses enter. that is how you learn that they are finished. without `to` the nearest agent gets it
+- `{ID}` in that text: a line `- text` for each ticked item of a list, the words of a field, `yes` or `no` for a check, a line `- name (file)` for each picture of a grid, or with `{ID:STATE}` for those with that mark. an empty one is `(none)`, and nothing is sent when all are empty
 - an `id` is letters, digits, `-` and `_`. an item without one has its text or name as its id, and `block answers` prints the ids. give items ids of their own when you read the answers
-- answers are kept by the path of the file, for the words they were given to. when the label of a part, the text of an item or a picture changes, that one is unanswered again. write a tool for another question to a new path
+- answers are kept by the path of the file. typed text and added items stay with the `id` of the part. a tick goes with the text of its item, a check with its label, a mark with that version of the picture. write a tool for another question to a new path
 - put the list or grid last in `parts`: it takes the room that is left
-- `dactyl block check FILE` names what is wrong, with the fields a part has. `dactyl block answers FILE` prints what the person ticked, typed and marked, and the values of the file for the rest
+- `dactyl block check FILE` names what is wrong, with the fields a part has. `dactyl block answers FILE` prints the answers so far as json by `id`, with the values of the file for the rest: `{"ideas": {"ticked": [IDS], "added": [TEXTS]}, "note": TEXT, "ok": true, "icons": {STATE: [IDS]}}`
 - the focus stays with you. `--focus` gives it to the block. `dactyl block close NAME` closes it
 
 ## clean up
