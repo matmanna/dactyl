@@ -203,14 +203,17 @@ Glass ships as two optional layouts, glass and frost. The window uses the compos
 
 **Dialogs** (`dactyl-confirm`, the telemetry question, block options, the core picker, a menu's own rename and delete): `menu` ground, 1px `hairline`, `radius-menu`. A question that needs one answer is 320px wide with 12px padding, a 13px medium title and a 12px `ink-2` line under it; a dialog with content of its own uses the 15px lead for its title and 16px padding. Cancel comes first and the button that does it is last, also inside Settings. The card is `popupCard` in `clients/linux/shared/dactyl-look.js`.
 
-**Buttons**: all from `clients/linux/shared/dactyl-button.js`; `clients/linux/tools/test-buttons.mjs` finds one that is not.
-- `dialogButton`, 28px: the one Enter takes is a wash of `ink` with its key beside the label, the other is plain `ink-2` text with `Esc`. This wash is the primary button everywhere but on the welcome page. No accent fill: the same popups mark the selected row with the accent, and some themes have a red one.
+**Buttons**: all from `clients/linux/shared/dactyl-button.js`; `clients/linux/tools/test-buttons.mjs` is a reminder: it catches the usual copies, and a button written another way gets past it.
+- `dialogButton`, 28px: the one Enter takes is a wash of `ink` (16%, 22% under the pointer) with its key beside the label, strong enough to lead over the "on" choice of a set; the other is plain `ink-2` text with `Esc`. This wash is the primary button everywhere but on the welcome page. No accent fill: the same popups mark the selected row with the accent, and some themes have a red one.
 - `outlineButton`, 28px: does one thing at the end of a Settings row or beside a field. Beside a field whose Enter does the same it is the wash, without the key.
 - `rowButton`, 24px: one of several in a list's row, plain `ink-2` text.
 - `segment`, 28px: one of a set where one is on.
 - `escButton`: closes a popup, top right.
-- A button that deletes looks like any other. The question above it says what goes, and red stays with what failed.
-- A field in a popup is `fieldBox` in `clients/linux/shared/dactyl-field.js`: 30px, `well` ground, hairline edge, accent edge while it has the keyboard, `failed` edge and text when it is wrong.
+- A button that deletes looks like any other. Once it asks, it is the wash, and a second press right after the first does nothing. The question above it says what goes, and red stays with what failed.
+- The main button fades only while its work runs. In a form that is not ready it goes to the field that needs a value.
+- Esc in the corner does what the Esc key does at that moment, such as clearing a search first.
+- A field in a popup is `fieldBox` in `clients/linux/shared/dactyl-field.js`: 30px, the theme's `background`, hairline edge, accent edge while it has the keyboard, `failed` edge and text when it is wrong. That ground is darker than the popup in the dark themes, the same white or cream in most light ones and clear in glass and frost, so the edge has to show the field.
+- The selected row of a list has the accent, in quick look too. In the core picker the accent is the dot of the chosen core, so the row the keyboard is on is `selected` grey.
 
 **Pane header**: small icon + program name + dim `ink-2` path, overflow "..." button; active/inactive states quiet; a divider line marks "Resumed after restart, 9:12 AM".
 

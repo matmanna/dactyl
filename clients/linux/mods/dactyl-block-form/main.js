@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
-import { newField, field, fieldBox } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
@@ -74,8 +74,13 @@ export default class DactylBlockForm extends View {
   }
 
   open(cx) {
-    const { options, ready } = this.check();
-    if (!ready || this.busy || !this.block) return;
+    if (this.busy || !this.block) return;
+    const { options, errors, empty, ready } = this.check();
+    if (!ready) {
+      this.tried = true;
+      this.focus(this.fields.findIndex((f) => errors[f.name] || empty.includes(f.name)));
+      return cx.notify();
+    }
     this.busy = true;
     this.error = "";
     cx.notify();
@@ -123,15 +128,16 @@ export default class DactylBlockForm extends View {
         onChange: (next, cx) => { this.values[f.name] = next; cx.notify(); },
       })));
     }
+    const wrong = errors[f.name] ? [div().text_size(12).text_color(t.failed ?? t.blocked).child(errors[f.name])] : [];
     if (f.kind === "choice") {
       const options = f.choices.map((_c, n) => [n, choiceName(f, n)]);
       return box.child(head).child(this.segments(t, `bf-${f.name}`, options, this.values[f.name], (n) => {
         this.values[f.name] = this.values[f.name] === n && !f.required ? -1 : n;
-      }));
+      })).children(wrong);
     }
     return box.child(head)
-      .child(fieldBox(t, field(t, this.inputs[f.name]), { on: this.at === i, wrong: Boolean(errors[f.name]) }).w_full())
-      .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.failed ?? t.blocked).child(errors[f.name])));
+      .child(fieldBox(t, this.inputs[f.name], { wrong: Boolean(errors[f.name]) }).w_full())
+      .children(wrong);
   }
 
   render() {
@@ -139,7 +145,8 @@ export default class DactylBlockForm extends View {
     const block = this.block;
     const shell = popupCard(t, v_flex().id("dactyl-block-form")).track_focus(this.handle).w(440).py(14).gap(8);
     if (!block) return this.appear.on(shell);
-    const { errors, ready } = this.check();
+    const { errors, empty } = this.check();
+    if (this.tried) for (const name of empty) errors[name] = "Needs a value";
     const last = this.fields.length;
     const turn = (by) => (_e, cx) => { this.focus((this.at + by) % (last + 1)); cx.notify(); };
     return covers(this.appear.on(shell))
@@ -175,6 +182,6 @@ export default class DactylBlockForm extends View {
       .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))
-        .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(ready && !this.busy ? 1 : 0.4).on_click((_e, cx) => this.open(cx))));
+        .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(this.busy ? 0.4 : 1).on_click((_e, cx) => this.open(cx))));
   }
 }

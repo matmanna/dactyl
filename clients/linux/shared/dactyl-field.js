@@ -21,6 +21,7 @@ export function newField(cx, options, State = InputState) {
   const state = State.new(options);
   fields.set(state, { menu: null, text: state.value(), past: [], future: [], at: 0, chosen: null });
   state.on("change", (_e, cx) => changed(state, cx));
+  for (const way of ["focus", "blur"]) state.on(way, (_e, cx) => { fields.get(state).on = way === "focus"; cx.notify(); });
   return state;
 }
 
@@ -111,9 +112,9 @@ function card(state, menu) {
     }));
 }
 
-// the box a field sits in. on: it has the keyboard.
-export const fieldBox = (t, el, { on = false, wrong = false } = {}) => h_flex().h(30).px(10).items_center().rounded(8).bg(t.background)
-  .border(1).border_color(wrong ? t.failed ?? t.blocked : on ? t.select ?? t.accent : t.border).child(el);
+// a field in its box, with the accent on the edge while it has the keyboard
+export const fieldBox = (t, state, { wrong = false } = {}) => h_flex().h(30).px(10).items_center().rounded(8).bg(t.background)
+  .border(1).border_color(wrong ? t.failed ?? t.blocked : fields.get(state).on ? t.select ?? t.accent : t.border).child(field(t, state));
 
 // draw(state) is the bare field, for one that is not a line of text
 export function field(t, state, size = 13, { color = t.foreground, draw = (s) => Input.new(s).h_full() } = {}) {

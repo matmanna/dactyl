@@ -9,7 +9,7 @@ import { onPopover, popupCard } from "./dactyl-look.js";
 import { outlineButton, rowButton } from "./dactyl-button.js";
 import { onTab, Stops } from "./dactyl-tabs.js";
 import { openOutside } from "./dactyl-desktop.js";
-import { newField, field, fieldBox } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 import { ask, transfers, remotePane, wantedPath, nameOf, percent, size, stateLine } from "./dactyl-transfers.js";
@@ -95,7 +95,7 @@ export default class DactylFiles extends View {
 
   field(t, id, input, ...buttons) {
     return h_flex().id(id).w_full().px(10).pb(6).gap(6).items_center().flex_none()
-      .child(fieldBox(t, field(t, input)).flex_1().min_w(0))
+      .child(fieldBox(t, input).flex_1().min_w(0))
       .children(buttons);
   }
 

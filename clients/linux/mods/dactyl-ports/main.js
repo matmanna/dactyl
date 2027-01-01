@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, checking, closeOverlay, props, shared, setShared } from "herdr";
-import { newField, field, fieldBox } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
@@ -306,6 +306,13 @@ export default class DactylPorts extends View {
     return div().id(id).w_full().px(10).pb(6).flex_none().text_size(12).text_color(color).child(text);
   }
 
+  // a long machine name is cut, never the port
+  end(text, far) {
+    const at = far ? text.lastIndexOf(":") : -1;
+    if (at < 0) return div().when(!far, (e) => e.flex_none()).when(far, (e) => e.min_w(0).truncate()).child(text);
+    return h_flex().min_w(0).child(div().min_w(0).truncate().child(text.slice(0, at))).child(div().flex_none().child(text.slice(at)));
+  }
+
   forwardRow(t, f) {
     const id = `pf-${f.id}`;
     const over = OVER.has(f.state);
@@ -314,8 +321,9 @@ export default class DactylPorts extends View {
     let el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
       .hover((s) => s.bg(t.hover))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_none().text_size(13).text_color(over ? t.muted : t.foreground).child(from))
-        .child(div().truncate().text_size(12.5).text_color(t.muted).child(`-> ${to}`))
+        .child(this.end(from, !f.here).text_size(13).text_color(over ? t.muted : t.foreground))
+        .child(div().flex_none().text_size(12.5).text_color(t.muted).child("->"))
+        .child(this.end(to, f.here).text_size(12.5).text_color(t.muted))
         .when(f.reach === "any", (e) => e.child(div().flex_none().text_size(12).text_color(t.needs ?? t.blocked).child("all interfaces"))));
     if (over) el = el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended"));
     else if (f.state !== "active") el = el.child(div().px(8).flex_none().child(workingDots(t)));
@@ -328,7 +336,7 @@ export default class DactylPorts extends View {
     const out = [
       this.label(t, "pt-send-label", `Send a port of this computer to ${machine}`),
       h_flex().id("pt-send").w_full().px(10).pb(6).gap(6).items_center().flex_none()
-        .child(fieldBox(t, field(t, this.input)).flex_1().min_w(0))
+        .child(fieldBox(t, this.input).flex_1().min_w(0))
         .child(this.sending ? div().px(8).flex_none().child(workingDots(t)) : this.button(t, "pt-send-go", "Send", (cx) => cx.spawn((cx) => this.send(cx)), outlineButton)),
     ];
     if (this.sendError) out.push(this.note(t, "pt-send-err", this.sendError));

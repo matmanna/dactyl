@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, closeOverlay, props, checking } from "herdr";
-import { newField, field, fieldBox } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { aboveBar, workingDots } from "./dactyl-status.js";
 import { rex, servers, loadServers, STATE_WORDS } from "./dactyl-rexhost.js";
@@ -132,7 +132,7 @@ export default class DactylRex extends View {
       .child(h_flex().id("rx-head").w_full().h(30).px(10).items_center().flex_none()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
       .child(h_flex().id("rx-add").w_full().px(10).gap(6).pb(6).items_center().flex_none()
-        .child(fieldBox(t, field(t, this.input)).flex_1().min_w(0))
+        .child(fieldBox(t, this.input).flex_1().min_w(0))
         .child(outlineButton(t, "rx-go", "Connect", { strong: true }).on_click((_e, cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(fitHeight(440, 90)).overflow_y_scroll()).children(this.elastic.rows(rows)), false, 8)));

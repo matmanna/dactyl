@@ -1,7 +1,7 @@
 // run: node clients/linux/tools/test-blocks.mjs
 import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
 import { fieldsOf, initialValues, checkValues, fullPath, choiceName } from "../shared/dactyl-blockform.js";
-import { eq, finish } from "./harness.mjs";
+import { eq, fakeHost, finish } from "./harness.mjs";
 
 const shell = { flavor: "com.superlogical.terminal.shell", title: "Shell", state: "available" };
 const listed = (types, creators) => parseBlocks(JSON.stringify({ block_types: [shell, ...types], creators }));
@@ -52,10 +52,10 @@ eq("a type's settings are kept apart from its options", listed([{ ...clock, sett
 const start = initialValues(all);
 eq("defaults are filled in", [start.name, start.color, start.loud], ["", 1, false]);
 eq("a default lost on the way to null is still none", initialValues(all.map((f) => ({ ...f, fallback: f.fallback ?? null }))), start);
-eq("empty required fields are not ready", checkValues(all, start).ready, false);
+eq("empty required fields are not ready, and named", [checkValues(all, start).ready, checkValues(all, start).empty], [false, ["name", "count"]]);
 const done = { ...start, name: "a b", count: "3", folder: "~/x", ratio: "0.5", tags: '["a"]' };
 eq("what is sent", checkValues(all, done, { home: "/h/u", cwd: "/w" }), {
-  options: { name: "a b", count: 3, color: "green", folder: "/h/u/x", loud: false, ratio: 0.5, tags: ["a"] }, errors: {}, ready: true,
+  options: { name: "a b", count: 3, color: "green", folder: "/h/u/x", loud: false, ratio: 0.5, tags: ["a"] }, errors: {}, empty: [], ready: true,
 });
 eq("empty optional fields are left out", Object.keys(checkValues(all, { ...start, name: "n", count: "1", color: -1 }).options), ["name", "count", "loud"]);
 eq("wrong types are named", checkValues(all, { ...done, count: "1.5", ratio: "x", tags: "{}" }).errors,
@@ -101,5 +101,33 @@ eq("split down", placeCommand("down", ["x"], to), ["pane.split", { direction: "d
 eq("new tab", placeCommand("tab", ["x"], to), ["tab.new", { space: "s1", argv: ["x"] }]);
 eq("with no session, a new one", placeCommand("right", ["x"], targetFor([], [])), ["space.new", { argv: ["x"] }]);
 eq("a session with nothing to split gets a tab", placeCommand("right", ["x"], { space: { id: "s1" }, pane: null }), ["tab.new", { space: "s1", argv: ["x"] }]);
+
+const wanting = { flavor: "x", title: "Log", fields: [
+  { name: "level", label: "Level", kind: "choice", choices: ["info", "warning"], required: true },
+  { name: "lines", label: "Lines", kind: "integer", min: null, max: null },
+] };
+const kept = { "dactyl.blocks": [wanting], "dactyl.blocks.form": { flavor: "x", at: Date.now() } };
+globalThis.H = { shared: (k) => kept[k] ?? null, setShared() {}, checking: () => false, settings: () => ({}), layoutOptions: () => ({ reduce_motion: "on" }), props: () => ({}), window: () => ({}),
+  theme: () => ({ foreground: "#EEEEEE", popover: "#222222" }), panes: () => [], spaces: () => [], home: () => "/home/me" };
+const { default: Form } = await fakeHost({ "main.js": "mods/dactyl-block-form/main.js" })("main.js");
+const started = [];
+const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn: (f) => started.push(f) };
+const form = new Form();
+form.init(null, cx);
+const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
+const text = (el) => (typeof el === "string" ? el : Array.isArray(el) ? el.map(text).join(" ") : el?.kids ? text(el.kids) : "");
+const press = () => named(form.render(), "bf-open").calls.find((c) => c[0] === "on_click")[1]({}, cx);
+const faded = () => named(form.render(), "bf-open").calls.find((c) => c[0] === "opacity")[1];
+eq("a form that is not filled in says nothing yet, and Open is not faded", [text(form.render()).includes("Needs a value"), faded()], [false, 1]);
+form.at = 1;
+press();
+eq("Open goes to the field that needs a value and says so", [form.at, text(form.render()).includes("Needs a value"), started.length], [0, true, 0]);
+form.values.level = 0;
+form.values.lines = "many";
+press();
+eq("or to the one that is wrong", [form.at, text(form.render()).includes("Needs a value"), started.length], [1, false, 0]);
+form.values.lines = "5";
+press();
+eq("and starts the block once it can", [started.length, faded()], [1, 0.4]);
 
 finish();

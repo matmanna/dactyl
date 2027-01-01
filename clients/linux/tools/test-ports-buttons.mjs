@@ -145,6 +145,8 @@ check("a port of another host behind the machine is not the machine's own", !tex
 globalThis.H.theme = () => ({});
 const drawn = text(view.panel());
 check("both ends are headed by where they are open", drawn.includes("Open on this computer") && drawn.includes("Open on box") && drawn.includes("all interfaces"), drawn);
+const cut = (el) => [el].flat().flatMap((e) => (e?.calls?.some((c) => c[0] === "truncate") ? [text(e)] : e?.kids ? cut(e.kids) : []));
+eq("only the machine's name is cut when there is no room, never a port", [list[0], list[1]].map((f) => cut(view.forwardRow({}, f))), [["box"], ["box"]]);
 
 ran.length = 0;
 view.forwardRow({}, list[2]);

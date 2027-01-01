@@ -9,7 +9,7 @@ const inkOf = (t) => (alpha) => (HEX.test(t.foreground ?? "") ? t.foreground.sli
 const box = (id) => h_flex().id(id).flex_none().h(28).items_center().justify_center().rounded(8).text_size(13);
 const washed = (el, t) => {
   const ink = inkOf(t);
-  return el.bg(ink("1A")).text_color(t.foreground).font_medium().hover((s) => s.bg(ink("29")));
+  return el.bg(ink("29")).text_color(t.foreground).font_medium().hover((s) => s.bg(ink("38")));
 };
 const plain = (el, t) => el.text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground));
 const pressed = (el) => el.active((s) => s.opacity(0.8));
@@ -18,7 +18,7 @@ const pressed = (el) => el.active((s) => s.opacity(0.8));
 export function dialogButton(t, id, label, { key = "", strong = false, ring = false } = {}) {
   const el = ringed(box(id).px(9).gap(8), ring, t);
   return pressed((strong ? washed : plain)(el, t))
-    .child(label).when(Boolean(key), (e) => e.child(div().text_size(11).text_color(t.dim).child(key)));
+    .child(label).when(Boolean(key), (e) => e.child(div().text_size(11).text_color(strong ? inkOf(t)("D9") : t.dim).child(key)));
 }
 
 // does something at once, at the end of a row or beside a field. its edge is ink: several themes' border is the popup's own color

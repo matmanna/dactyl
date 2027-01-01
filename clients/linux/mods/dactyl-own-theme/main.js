@@ -5,8 +5,8 @@ import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
-import { newField, field, fieldBox } from "./dactyl-field.js";
-import { onPopover, paletteOf } from "./dactyl-look.js";
+import { newField, fieldBox } from "./dactyl-field.js";
+import { onPopover, paletteOf, popupCard } from "./dactyl-look.js";
 import { dialogButton, escButton, outlineButton, segment } from "./dactyl-button.js";
 import { themeTitle } from "./dactyl-themes.js";
 import { openSettings } from "./dactyl-open-settings.js";
@@ -14,7 +14,6 @@ import { shownTheme } from "./dactyl-wear.js";
 import { themePicture } from "./dactyl-own-theme.js";
 import { ask, mine, onGlass, putOn, takeAway } from "./apply.js";
 import { FIELDS, GAP, HUES, MAIN, MANY, colorName, colorsOf, gridIn, groupsOf, linesOf, moved, valuesOf } from "./model.js";
-import { popupCard } from "./dactyl-look.js";
 
 const WAIT_MS = 120;
 const MORE = 60;
@@ -302,10 +301,12 @@ export default class DactylOwnTheme extends View {
   press(cx, name, part) {
     if (!name || this.busy) return;
     if (this.asking === name) {
-      if (part) return this.remove(cx, name);
+      // the second click of a double click is not an answer
+      if (part) return Date.now() - this.askedAt > 400 ? this.remove(cx, name) : undefined;
       this.asking = null;
     } else if (part) {
       this.asking = name;
+      this.askedAt = Date.now();
       this.at = this.at.replace(/1$/, "0");
     } else cx.spawn((cx) => this.edit(cx, name));
     cx.notify();
@@ -318,6 +319,14 @@ export default class DactylOwnTheme extends View {
     cx.notify();
   }
 
+  escape(cx) {
+    if (this.at !== "filter" || !this.query) return this.leave(cx);
+    this.inputs.filter.put("");
+    this.query = "";
+    this.tile = 0;
+    cx.notify();
+  }
+
   key(e, cx) {
     const k = e.key;
     const m = e.modifiers ?? {};
@@ -325,7 +334,7 @@ export default class DactylOwnTheme extends View {
     const typing = Boolean(this.inputs[this.at]);
     const arrow = ["up", "down", "left", "right"].includes(k);
     if (k === "escape") {
-      if (this.at === "filter" && this.query) { this.inputs.filter.put(""); this.query = ""; this.tile = 0; } else this.leave(cx);
+      this.escape(cx);
     } else if ((k === "enter" || k === "space") && !typing) this.enter(cx);
     else if (!arrow || (typing && (k === "left" || k === "right"))) {
       if (this.at !== "grid" || !this.many() || !(e.key_char || k === "backspace")) return;
@@ -372,12 +381,12 @@ export default class DactylOwnTheme extends View {
     }));
   }
 
-  button(t, id, label, press) {
-    return outlineButton(t, `ot-${id}`, label, { ring: this.at === id }).on_click((_e, cx) => press(cx));
+  button(t, id, label, press, strong = false) {
+    return outlineButton(t, `ot-${id}`, label, { ring: this.at === id, strong }).on_click((_e, cx) => press(cx));
   }
 
   box(t, id, wide, wrong) {
-    return fieldBox(t, field(t, this.inputs[id]), { on: this.at === id, wrong: Boolean(wrong) })
+    return fieldBox(t, this.inputs[id], { wrong: Boolean(wrong) })
       .when(Boolean(wide), (e) => e.w(wide).flex_none()).when(!wide, (e) => e.flex_1().min_w(0));
   }
 
@@ -453,12 +462,12 @@ export default class DactylOwnTheme extends View {
     const c = s.colors;
     const font = settings()?.font ?? "JetBrains Mono";
     const line = (...parts) => h_flex().gap(8).children(parts.map(([text, color]) => div().text_size(12).font_family(font).whitespace_nowrap().text_color(color).child(text)));
+    const row = (text, lit) => div().h(24).px(8).flex().items_center().rounded(6).text_size(12)
+      .text_color(lit ? c.accent_foreground : c.foreground).when(Boolean(lit), (e) => e.bg(c.select ?? c.accent)).child(text);
     return v_flex().id("ot-sample").w_full().rounded(9).overflow_hidden().border(1).border_color(c.border).bg(c.background)
       .child(h_flex().h(32).flex_none().px(8).gap(4).items_center().bg(c.chrome)
         .child(div().h(22).px(8).flex().items_center().rounded(6).bg(c.selected).text_size(12).text_color(c.foreground).child("storefront"))
-        .child(div().h(22).px(8).flex().items_center().text_size(12).text_color(c.muted).child("docs"))
-        .child(div().flex_1())
-        .child(div().h(20).px(8).flex().items_center().rounded(6).bg(c.accent).text_size(11).text_color(c.accent_foreground).child("Open")))
+        .child(div().h(22).px(8).flex().items_center().text_size(12).text_color(c.muted).child("docs")))
       .child(v_flex().px(12).py(10).gap(5).overflow_hidden()
         .child(line(["~/storefront", s.ansi[4]], ["main", s.ansi[5]]))
         .child(line(["$", s.ansi[8]], ["git status --short", s.foreground]))
@@ -466,7 +475,9 @@ export default class DactylOwnTheme extends View {
           .child(line(["M", s.ansi[3]], ["src/cart.js", s.foreground]))
           .child(line(["D", s.ansi[1]], ["src/old-cart.js", s.foreground]))
           .child(line(["2 tests passed", s.ansi[10]], ["in 1.2s", s.ansi[6]])))
-        .child(v_flex().pt(4).gap(4).children([0, 8].map((from) => h_flex().gap(4).children(s.ansi.slice(from, from + 8).map((a) => div().size(14).rounded(4).bg(a)))))));
+        .child(v_flex().pt(4).gap(4).children([0, 8].map((from) => h_flex().gap(4).children(s.ansi.slice(from, from + 8).map((a) => div().size(14).rounded(4).bg(a)))))))
+      .child(v_flex().id("ot-menu").flex_none().mx(12).mb(12).p(4).rounded(8).bg(c.popover ?? c.chrome).border(1).border_color(c.border)
+        .child(row("New tab", true)).when(!narrow, (e) => e.child(row("New session"))));
   }
 
   colors(t, narrow) {
@@ -501,7 +512,7 @@ export default class DactylOwnTheme extends View {
         .child(div().w(92).flex_none().child(themePicture(item.colors, t.border)))
         .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.foreground).child(asking ? `Remove ${title}?` : title))
         .child(this.button(t, `row-${i}-0`, asking ? "Cancel" : "Edit", (cx) => { this.at = `row-${i}-0`; this.press(cx, item.name, 0); }))
-        .child(this.button(t, `row-${i}-1`, this.busy === item.name ? "Removing" : "Remove", (cx) => { this.at = `row-${i}-1`; this.press(cx, item.name, 1); }));
+        .child(this.button(t, `row-${i}-1`, this.busy === item.name ? "Removing" : "Remove", (cx) => { this.at = `row-${i}-1`; this.press(cx, item.name, 1); }, asking));
     });
     return [scrollbar("ot-mine", this.elastic.attach(v_flex().id("ot-mine").flex_1().min_h(0).w_full().gap(2).overflow_y_scroll()).children(this.elastic.rows([...rows, div().h(10).flex_none()])), true)];
   }
@@ -518,7 +529,7 @@ export default class DactylOwnTheme extends View {
       })
       .child(h_flex().flex_none().pl(20).pr(12).pt(12).pb(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child(this.editing ? `Edit ${themeTitle(this.editing)}` : "Add a theme"))
-        .child(escButton(t, "ot-close", () => this.close())))
+        .child(escButton(t, "ot-close", (cx) => this.escape(cx))))
       .when(!this.editing && Boolean(this.view), (e) => e.child(this.segments(t)))
       .child(div().h(12).flex_none())
       .children(body)

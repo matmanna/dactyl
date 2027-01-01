@@ -181,6 +181,12 @@ export class KeysPanel {
     return element.key_context(ASKING).on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); });
   }
 
+  escape(cx) {
+    if (this.record) { this.record = null; cx.notify(); }
+    else if (this.clash || this.confirm || this.query) this.back(cx);
+    else this.screen.dismiss();
+  }
+
   // escape, one step at a time
   back(cx) {
     if (this.clash || this.confirm) {
@@ -277,8 +283,7 @@ export class KeysPanel {
     const cells = item ? this.cells(item) : [];
     const cell = cells[Math.min(this.cell, cells.length - 1)];
     if (k === "escape") {
-      if (this.clash || this.confirm || this.query) this.back(cx);
-      else this.screen.dismiss();
+      this.escape(cx);
     } else if (k === "down") this.select(cx, this.sel + 1);
     else if (k === "up") this.select(cx, this.sel - 1);
     else if (k === "tab") this.select(cx, wrapped(this.sel + (mods.shift ? -1 : 1), this.items().length));

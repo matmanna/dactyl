@@ -70,7 +70,7 @@ export class View {}
 export const Popup = { new: (...a) => make("popup", a) };
 export const Scrollbar = { vertical: (...a) => make("scrollbar", a) };
 export const Input = { new: (...a) => make("input", a) }, Checkbox = { new: (...a) => make("checkbox", a) };
-export const InputState = { new: () => { let text = ""; return { on() {}, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
+export const InputState = { new: () => { let text = ""; const heard = []; return { on: (way, run) => heard.push([way, run]), fire: (way, cx) => { for (const [w, run] of heard) if (w === way) run({}, cx); }, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
 export const Textarea = { new: (...a) => make("textarea", a) };
 export const TextareaState = { new: () => { let text = ""; return { on(_e, f) { this.changed = f; }, value: () => text, set_value: (v) => { text = v; }, focus() {}, blur() {}, release() {}, set_auto_grow() {} }; } };
 export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }), scroll_to_item() {} }) };

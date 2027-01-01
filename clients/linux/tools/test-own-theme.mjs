@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-own-theme.mjs
-import { check, eq, finish, fakeHost } from "./harness.mjs";
+import { check, eq, fakeClock, finish, fakeHost } from "./harness.mjs";
 
 const mod = "mods/dactyl-own-theme/";
 const load = fakeHost({ "main.js": `${mod}main.js`, "model.js": `${mod}model.js`, "apply.js": `${mod}apply.js` });
@@ -172,8 +172,35 @@ await p.show(cx, "mine");
 p.at = "row-0-1";
 p.enter(cx);
 check("removing asks first, with the keyboard on Keep", texts(p.render(cx)).includes("Remove Pine?") && p.at === "row-0-0" && !world.asked.some((x) => x.do === "remove"));
+const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
+const click = (id) => named(p.render(cx), id).calls.find((c) => c[0] === "on_click")[1]({}, cx);
+const filled = (id) => named(p.render(cx), id).calls.some((c) => c[0] === "bg");
+eq("the button that removes leads, and only while it asks", [filled("ot-row-0-1"), filled("ot-row-0-0")], [true, false]);
 p.key({ key: "escape" }, { ...cx, stop_propagation() {} });
-check("escape takes the question back", p.asking === null && !world.closed);
+check("escape takes the question back", p.asking === null && !world.closed && !filled("ot-row-0-1"));
+const clock = fakeClock();
+click("ot-row-0-1");
+click("ot-close");
+check("so does a click on Esc", p.asking === null && !world.closed);
+click("ot-row-0-1");
+clock.pass(150, cx);
+click("ot-row-0-1");
+check("the second click of a double click removes nothing", p.asking === "dactyl-my-pine" && !p.busy);
+clock.pass(500, cx);
+click("ot-row-0-1");
+await cx.last;
+eq("a later one does", world.asked.filter((x) => x.do === "remove").map((x) => x.name), ["dactyl-my-pine"]);
+world.themes.push(theme("dactyl-my-pine", false));
+await p.show(cx, "mine");
+await p.edit(cx, "dactyl-my-pine");
+click("ot-close");
+await cx.last;
+check("a click on Esc leaves an edit for the list, as the key does", p.view === "mine" && !p.editing && !world.closed);
+await p.show(cx, "ghostty");
+p.at = "filter";
+p.query = "pap";
+click("ot-close");
+check("and clears the filter first", p.query === "" && !world.closed);
 p.leave(cx);
 eq("it goes back to settings when it came from there", world.opened.map((o) => o.mod), ["dactyl-settings"]);
 

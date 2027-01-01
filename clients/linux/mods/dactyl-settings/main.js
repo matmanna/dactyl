@@ -430,6 +430,14 @@ export default class DactylSettings extends View {
     this.restore(cx, back);
   }
 
+  escape(cx) {
+    if (this.keyboard()) this.keys.escape(cx);
+    else if (this.pick) this.closePick(cx);
+    else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
+    else if (this.block) this.back(cx);
+    else this.dismiss();
+  }
+
   openPick(cx, row) {
     const text = row.text ?? "";
     const options = row.typed ? row.typed(text) : typeof row.options === "function" ? row.options() : row.options;
@@ -527,10 +535,7 @@ export default class DactylSettings extends View {
     const mods = e.modifiers ?? {};
     if (mods.control || mods.alt || mods.platform) return;
     if (k === "escape") {
-      if (this.pick) this.closePick(cx);
-      else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
-      else if (this.block) this.back(cx);
-      else this.dismiss();
+      this.escape(cx);
     } else if (k === "down") this.select(cx, this.sel + 1, rows.length);
     else if (k === "up") this.select(cx, this.sel - 1, rows.length);
     else if (k === "tab") {
@@ -672,7 +677,7 @@ export default class DactylSettings extends View {
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
       .child(field(t, this.field(), 14))
-      .child(escButton(t, "set-close", () => this.dismiss()));
+      .child(escButton(t, "set-close", (cx) => this.escape(cx)));
     const nested = Boolean(this.pick ?? this.block);
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
