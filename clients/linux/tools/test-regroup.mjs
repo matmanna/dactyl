@@ -87,6 +87,50 @@ lit = await drag(view, "space-loose", "-group-b");
 eq("and the session is back where it was", lit.bg, true);
 refuse = false;
 
+view = await start();
+files[PATH] = "{ broken";
+await drag(view, "space-loose", "space-b1");
+lit = await drag(view, "space-loose", "-group-b");
+eq("with a broken file nothing is written or moved, and the session is back", [files[PATH], ran(), lit.bg], ["{ broken", [], true]);
+
+view = await start();
+files[PATH] = JSON.stringify({ list: [{ id: "a", name: "Alpha" }], of: {} });
+await drag(view, "space-loose", "-group-b");
+eq("a group deleted meanwhile gets nobody", of(), {});
+
+view = await start();
+delete files[PATH];
+await drag(view, "space-loose", "-group-b");
+eq("a file that went away is not made again without its groups", files[PATH], undefined);
+
+const gone = world.spaces[3];
+view = await start();
+before = files[PATH];
+fire(byId(view(), "space-loose"), "on_mouse_down", "left", held);
+fire(byId(view(), "-group-b"), "on_mouse_move", held);
+world.spaces.splice(3, 1);
+fire(byId(view(), "-group-b"), "on_mouse_up", "left", held);
+await settle();
+eq("a session closed during the drag is not written", files[PATH] === before, true);
+world.spaces.splice(3, 0, gone);
+
+// live sessions of a Rex server have no machine
+world.spaces.push(space("rx0123abcd-1", 8, { machine: null }), space("rx0123abcd-2", 9, { machine: null }));
+view = await start();
+before = files[PATH];
+ran();
+lit = await drag(view, "space-a1", "space-rx0123abcd-1");
+await drag(view, "space-rx0123abcd-1", "space-a1");
+await drag(view, "space-rx0123abcd-1", "-group-b");
+eq("a live Rex session takes no part", [files[PATH] === before, ran(), lit.line], [true, [], false]);
+await drag(view, "space-rx0123abcd-1", "space-rx0123abcd-2");
+eq("but moves among its server's", [files[PATH] === before, ran()], [true, ["space.move rx0123abcd-1"]]);
+
+fire(byId(view(), "space-loose"), "on_mouse_down", "left", held);
+fire(byId(view(), "-group-b"), "on_mouse_move", held);
+for (const [f] of calls(byId(view(), "-group-b"), "on_hover")) f(false, cx);
+eq("a name that the pointer left is not lit", calls(byId(view(), "-group-b"), "bg").length, 0);
+
 world.spaces[0].tabs.push(tab("t-more", 1));
 view = await start();
 ran();

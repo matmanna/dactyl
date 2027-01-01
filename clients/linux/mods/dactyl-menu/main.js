@@ -6,6 +6,7 @@ import { editJson } from "./dactyl-save.js";
 import { editGroups, groupsFile, regroup } from "./dactyl-groups.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
+import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -210,7 +211,7 @@ export default class DactylMenu extends View {
       ];
     }
     const space = spaces().find((s) => s.id === id);
-    const local = space && !space.machine;
+    const local = space && !space.machine && !serverIdOf(space);
     const current = this.of[id];
     const out = [
       { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },

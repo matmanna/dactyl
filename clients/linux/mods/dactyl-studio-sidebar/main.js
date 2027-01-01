@@ -47,7 +47,9 @@ function panesByTab(allPanes) {
 
 const groupOf = (section) => (section.startsWith("group-") ? section.slice(6) : null);
 
-// groups are only for this computer's sessions, which have no machine before the slash
+// what stands before the slash in a row's group. this computer's own sessions have nothing there, and only they have groups
+const machineOf = (space) => (serverIdOf(space) ? `rex:${serverIdOf(space)}` : space.machine ?? "");
+
 const takes = (from, kind, group) => from.kind === kind && (from.group === group || (kind === "space" && from.group.startsWith("/") && group.startsWith("/")));
 
 export default class DactylStudioSidebar extends View {
@@ -158,11 +160,12 @@ export default class DactylStudioSidebar extends View {
         .text_color(state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : t.dim)
         .child(urgent || line ? line : p))
       .when(Boolean(mark), (el) => el.child(mark))
-      .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
+      .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${machineOf(space)}/${section}`, space.index, t,
       (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
       (from, cx) => {
-        run("space.move", { id: from.id, index: space.index });
-        if (!space.machine && from.group !== `/${section}`) this.toGroup(from.id, groupOf(section), cx);
+        const move = () => run("space.move", { id: from.id, index: space.index });
+        if (from.group === `${machineOf(space)}/${section}`) move();
+        else this.toGroup(from.id, groupOf(section), cx, move);
       },
       () => this.menu("space", { id: space.id }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });
@@ -196,13 +199,20 @@ export default class DactylStudioSidebar extends View {
     });
   }
 
-  toGroup(id, group, cx) {
+  toGroup(id, group, cx, then) {
+    if (!spaces().some((s) => s.id === id)) return;
+    const was = this.groups.of[id] ?? null;
     regroup(this.groups, id, group);
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await editGroups((g) => regroup(g, id, group));
+        await editGroups((g) => {
+          if (group && !g.list.some((x) => x.id === group)) throw new Error("The group is no longer there");
+          regroup(g, id, group);
+        });
+        then?.();
       } catch (e) {
+        regroup(this.groups, id, was);
         notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
         this.loadGroups(cx);
       }
@@ -267,6 +277,7 @@ export default class DactylStudioSidebar extends View {
     const from = this.pressed;
     return el
       .when(Boolean(from) && this.over === key, (e) => e.rounded(8).bg(t.selected).text_color(t.foreground))
+      .on_hover((h, cx) => { if (!h && this.over === key) { this.over = null; cx.notify(); } })
       .on_mouse_move((ev, cx) => {
         if (!ev.pressed_button) this.pressed = null;
         const cur = this.pressed;
@@ -420,7 +431,7 @@ export default class DactylStudioSidebar extends View {
     }
     const byMachine = new Map();
     for (const s of list) {
-      const key = serverIdOf(s) ? `rex:${serverIdOf(s)}` : s.machine ?? "";
+      const key = machineOf(s);
       const arr = byMachine.get(key) ?? [];
       arr.push(s);
       byMachine.set(key, arr);
