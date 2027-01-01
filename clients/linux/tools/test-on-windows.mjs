@@ -121,7 +121,7 @@ globalThis.H = {
   run: (command, args) => { world.done.push([command, args]); if (command.startsWith("dactyl-topbar.")) commands.run(command.slice(14), cx); if (command === "space.close") setTimeout(() => { world.live = ["t1"]; }, 20); }, updates: () => ({ app: { version: "0.1.21" } }),
 };
 let jobs = [];
-const cx = { notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { after() {} }, write_to_clipboard: (t) => { world.clipboard = t; },
+const cx = { notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, write_to_clipboard: (t) => { world.clipboard = t; },
   spawn: (f) => { jobs.push(f({ ...cx, sleep: () => new Promise((r) => setTimeout(r, 1)) })); } };
 const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };
 const at = (cwd) => {

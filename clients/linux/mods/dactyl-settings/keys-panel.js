@@ -8,7 +8,7 @@ import { editJson } from "./dactyl-save.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
 import * as model from "./keys-model.js";
-import { wrapped } from "./dactyl-tabs.js";
+import { bindAgain, wrapped } from "./dactyl-tabs.js";
 import { outlineButton } from "./dactyl-button.js";
 
 const CONTEXT = "DactylRecord";
@@ -82,6 +82,7 @@ export class KeysPanel {
       cx.notify();
       // long enough for the window to have read the file again
       await cx.sleep(600);
+      bindAgain(cx);
       this.bindEscape(cx);
       cx.notify();
     });

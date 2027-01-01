@@ -9,7 +9,7 @@ import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { outlineButton, rowButton } from "./dactyl-button.js";
-import { covers } from "./dactyl-tabs.js";
+import { Stops } from "./dactyl-tabs.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 const WIDTH = 420;
@@ -33,9 +33,11 @@ export default class DactylRex extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.connect(this.query, cx));
+    const handle = cx.focus_handle();
+    this.stops = new Stops(cx, handle, this.input);
     this.input.focus();
     if (checking()) return;
-    cx.timer.after(300, () => this.input.focus());
+    cx.timer.after(300, () => { if (this.stops.at < 0) this.input.focus(); });
     cx.spawn(async (cx) => {
       try { this.hosts = JSON.parse((await rex("hosts", "--json")).stdout); } catch {}
       cx.notify();
@@ -115,7 +117,8 @@ export default class DactylRex extends View {
   }
 
   render() {
-    return aboveBar(this.panel());
+    return this.stops.on(aboveBar(this.panel()), [(cx) => this.connect(this.query, cx)]).track_focus(this.stops.handle)
+      .on_key_down((e, cx) => this.stops.key(e, cx));
   }
 
   panel() {
@@ -128,12 +131,12 @@ export default class DactylRex extends View {
     if (known.length) rows.push(...known.map((s) => this.serverRow(t, s)));
     if (known.length && suggested.length) rows.push(div().id("rx-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     if (suggested.length) rows.push(this.label(t, "rx-ssh", "From your ssh config"), ...suggested.map((h) => this.hostRow(t, h)));
-    return covers(this.appear.on(popupCard(t, v_flex().id("dactyl-rex")))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).overflow_hidden()
+    return this.appear.on(popupCard(t, v_flex().id("dactyl-rex"))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).overflow_hidden()
       .child(h_flex().id("rx-head").w_full().h(30).px(10).items_center().flex_none()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Connect to a Rex server")))
       .child(h_flex().id("rx-add").w_full().px(10).gap(6).pb(6).items_center().flex_none()
         .child(fieldBox(t, this.input).flex_1().min_w(0))
-        .child(outlineButton(t, "rx-go", "Connect", { strong: true }).on_click((_e, cx) => this.connect(this.query, cx))))
+        .child(outlineButton(t, "rx-go", "Connect", { strong: true, ring: this.stops.at === 0 }).on_click((_e, cx) => this.connect(this.query, cx))))
       .when(Boolean(this.error), (e) => e.child(div().w_full().px(10).pb(6).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .when(rows.length > 0, (e) => e.child(scrollbar("rx-list", this.elastic.attach(v_flex().id("rx-list").w_full().max_h(fitHeight(440, 90)).overflow_y_scroll()).children(this.elastic.rows(rows)), false, 8)));
   }

@@ -135,7 +135,7 @@ globalThis.H = new Proxy({
 }, { get: (t, k) => t[k] ?? (() => []) });
 const files = Object.fromEntries(readdirSync(`${here}mods/dactyl-settings`).filter((f) => f.endsWith(".js")).map((f) => [f, `mods/dactyl-settings/${f}`]));
 const { default: Settings } = await fakeHost(files)("main.js");
-const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn() {}, stop_propagation() {} };
+const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {}, every() {} }, spawn() {}, stop_propagation() {} };
 const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
 const acting = (el) => el?.calls?.find((c) => c[0] === "on_action" && ["dactyl-step-back", "dactyl-back"].includes(c[1])) ?? el?.kids?.map(acting).find(Boolean);
 // the window closes an overlay on escape unless the page took the key

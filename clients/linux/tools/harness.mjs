@@ -28,6 +28,7 @@ export const fakeClock = () => {
   const clock = {
     now: 1000000, timers: [],
     after: (ms, fn) => clock.timers.push({ at: clock.now + ms, fn }),
+    every() {},
     pass(ms, cx) {
       const until = clock.now + ms;
       for (;;) {
@@ -90,7 +91,7 @@ export const fakeHost = (files = {}) => {
     }));
   for (const f of readdirSync(`${root}shared`)) copy(`shared/${f}`, f);
   for (const [to, from] of Object.entries(files)) copy(from, to);
-  writeFileSync(join(out, "herdr.js"), [...names.herdr].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
+  writeFileSync(join(out, "herdr.js"), [...names.herdr].filter(Boolean).map((n) => `export const ${n} = (...a) => ${n === "keys" ? "(globalThis.H.keys ?? (() => []))" : `globalThis.H.${n}`}(...a);`).join("\n"));
   const other = [...names.gpui].filter((n) => n && !new RegExp(`\\b${n}\\b`).test(GPUI));
   writeFileSync(join(out, "gpui.js"), GPUI + other.map((n) => `export const ${n} = class {};\n`).join(""));
   return (file) => import(join(out, file));

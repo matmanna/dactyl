@@ -53,7 +53,7 @@ globalThis.H = {
     return { code: world.code, stdout: said === null ? "" : JSON.stringify(said), stderr: said === null ? "Traceback\nit broke\n" : "" };
   },
 };
-const cx = { sleep: async () => { if (world.next) { wear(world.next); world.next = null; } }, notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn: (f) => { cx.last = f(cx); } };
+const cx = { sleep: async () => { if (world.next) { wear(world.next); world.next = null; } }, notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {}, every() {} }, spawn: (f) => { cx.last = f(cx); } };
 const a = await load("apply.js");
 
 reset({ reply: { ok: 1 } });

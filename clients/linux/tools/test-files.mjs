@@ -146,7 +146,7 @@ eq("an open popup is left alone", D.boxAt({ x: 10, y: 300 }), null);
 
 globalThis.H.window = () => ({ platform: "linux" });
 const keyboard = [];
-const fieldCx = { spawn() {}, notify() {}, stop_propagation() {}, bind_keys() {}, focus_handle: () => ({ focus() { keyboard.push("panel"); }, is_focused: () => true }) };
+const fieldCx = { spawn() {}, notify() {}, stop_propagation() {}, bind_keys() {}, timer: { after() {}, every() {} }, focus_handle: () => ({ focus() { keyboard.push("panel"); }, is_focused: () => true }) };
 const view = new (await load("files.js")).default();
 view.init({}, fieldCx);
 opened.length = 0;

@@ -278,7 +278,7 @@ export default class DactylPorts extends View {
 
   label(t, id, text) {
     return h_flex().id(id).w_full().h(26).px(10).items_center().flex_none()
-      .child(div().text_size(12).text_color(t.muted).child(text));
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(text));
   }
 
   portRow(t, machine, row, fwd) {

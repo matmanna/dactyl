@@ -10,7 +10,7 @@ import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { dialogButton, segment } from "./dactyl-button.js";
-import { covers } from "./dactyl-tabs.js";
+import { covers, keepBound } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
 const TYPED = ["text", "path", "json", "integer", "number"];
@@ -39,7 +39,7 @@ export default class DactylBlockForm extends View {
       cx.timer.after(0, () => this.close());
       return;
     }
-    cx.bind_keys(TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
+    keepBound(cx, TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
     for (const [i, f] of this.fields.entries()) {
       if (!TYPED.includes(f.kind)) continue;
       const input = newField(cx, { value: this.values[f.name] });
@@ -91,6 +91,8 @@ export default class DactylBlockForm extends View {
       if (!error || (await offerRestart(this.block, { pane: this.ask.pane, space: this.ask.space, place: this.place }, options, error))) return this.close();
       this.busy = false;
       this.error = error;
+      // a click on Open took the keyboard out of the field
+      this.focus(this.at);
       cx.notify();
     });
   }

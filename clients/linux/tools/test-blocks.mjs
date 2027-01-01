@@ -111,7 +111,7 @@ globalThis.H = { shared: (k) => kept[k] ?? null, setShared() {}, checking: () =>
   theme: () => ({ foreground: "#EEEEEE", popover: "#222222" }), panes: () => [], spaces: () => [], home: () => "/home/me" };
 const { default: Form } = await fakeHost({ "main.js": "mods/dactyl-block-form/main.js" })("main.js");
 const started = [];
-const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {} }, spawn: (f) => started.push(f) };
+const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {}, every() {} }, spawn: (f) => started.push(f) };
 const form = new Form();
 form.init(null, cx);
 const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
@@ -129,5 +129,9 @@ eq("or to the one that is wrong", [form.at, text(form.render()).includes("Needs 
 form.values.lines = "5";
 press();
 eq("and starts the block once it can", [started.length, faded()], [1, 0.4]);
+let focused = 0;
+form.inputs.lines.focus = () => { focused++; };
+await started[0](cx);
+eq("a start that fails gives the keyboard back to the field", [Boolean(form.error), form.at, focused], [true, 1, 1]);
 
 finish();

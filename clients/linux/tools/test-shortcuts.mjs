@@ -179,7 +179,10 @@ eq("a used key asks first", [p.clash?.title, await saved().then((f) => f.global[
 const asked = p.cells({ row: row(p, "Rename pane") }).map((c) => c.type);
 eq("Cancel is first, as in every dialog, and Enter still moves it", [asked, asked[p.cell]], [["keep", "move"], "move"]);
 p.move(cx);
+binds.length = 0;
 eq("and moves it when told to", await saved().then((f) => f.global["ctrl-shift-t"]), "pane.rename");
+await new Promise((done) => setTimeout(done, 20));
+eq("the page binds tab and escape again after the save", ["tab", "shift-tab", "escape"].map((k) => binds.some((b) => b.keystroke === k)), [true, true, true]);
 p.remove(cx, row(p, "Rename pane"), "ctrl-shift-t");
 eq("a removed key leaves the file", await saved().then((f) => f.global["ctrl-shift-t"]), undefined);
 p.act(cx, { row: row(p, "Rename pane") }, { type: "reset" });
