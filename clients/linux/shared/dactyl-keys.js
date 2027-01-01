@@ -2,6 +2,7 @@ import { panes, focused, run, terminalRows, settings, setShared } from "herdr";
 import { cyclePane, newPane, bestFit, gridSize, NavHistory } from "./dactyl-nav.js";
 import { ExtraCommands } from "./dactyl-extra.js";
 import { RexActions } from "./dactyl-rexkeys.js";
+import { Moves } from "./dactyl-moves.js";
 
 const OVERLAYS = { host: "host", go_dir: "dir", insert_path: "path" };
 
@@ -37,6 +38,7 @@ export class KeyCommands {
     this.nav = new NavHistory();
     this.extra = new ExtraCommands();
     this.rex = new RexActions();
+    this.moves = new Moves(this.nav);
   }
 
   observe() {
@@ -96,7 +98,7 @@ export class KeyCommands {
     } else if (OVERLAYS[command]) {
       setShared("dactyl.go.mode", { mode: OVERLAYS[command], at: Date.now() });
       run("mod.open", { name: "dactyl-go" });
-    } else return this.rex.run(command, cx) || this.extra.run(command, cx);
+    } else return this.moves.run(command, cx) || this.rex.run(command, cx) || this.extra.run(command, cx);
     return true;
   }
 }

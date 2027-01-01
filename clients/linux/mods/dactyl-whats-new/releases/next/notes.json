@@ -35,6 +35,7 @@
     "In a small window the sidebar folds away and popups fit. The sidebar keeps its width after a restart.",
     "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
     "The command palette puts the row you mean first, uses the same names as menus and settings, and finds settings it could not find before.",
+    "Drag a pane by its header or its dots onto the top bar or the sidebar to make it a tab, at the place that shows. Drag a tab onto a pane to put it into the split. The notice after a move has an Undo button.",
     "The address in a browser pane can be copied: select all or part of it with the mouse or Shift and the arrows, then Ctrl+C. Ctrl+Shift+V pastes one."
   ]
 }

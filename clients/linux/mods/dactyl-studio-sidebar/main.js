@@ -2,7 +2,7 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, notify } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, settings, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
@@ -15,6 +15,7 @@ import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
+import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { editGroups, regroup } from "./dactyl-groups.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
@@ -115,7 +116,7 @@ export default class DactylStudioSidebar extends View {
 
   rowStack(space, allPanes, t, tucked) {
     const { programs } = this.recency.order(space.id, this.sessionPanes(space, allPanes));
-    const ring = this.hover === space.id ? t.hover : space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space)) ? t.raised : t.chrome;
+    const ring = this.hover === space.id ? t.hover : space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)) ? t.raised : t.chrome;
     const dim = Boolean(space.machine) && machines().find((m) => m.name === space.machine)?.layout === "unavailable";
     const el = stack(programs.length ? programs : [null], ROW_TILE, { id: `stack-${space.id}`, ring, ...deckMark(this.hops.was.get(space.id), t), dim });
     const size = stackSize(ROW_TILE);
@@ -127,7 +128,7 @@ export default class DactylStudioSidebar extends View {
     // the row of a lone tab stands for that tab
     const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
-    const active = space.active && ((space.tabs ?? []).length < 2 || this.isFolded(space));
+    const active = space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space));
     const name = space.name ?? pathLabel(space) ?? "session";
     const p = pathLabel(space);
     const state = status?.state ?? null;
@@ -223,17 +224,36 @@ export default class DactylStudioSidebar extends View {
   blockHeight(space) {
     const all = space.tabs ?? [];
     if (!this.listsTabs(space) || this.isFolded(space)) return ROW_H;
-    return ROW_H + all.length * TAB_H;
+    return ROW_H + (all.length + (this.heldIn(space) ? 1 : 0)) * TAB_H;
   }
 
   // a lone tab is its session's row, unless it was put away
   listsTabs(space) {
     const tabs = space.tabs ?? [];
-    return tabs.length > 1 || tabs.some((t) => t.settled);
+    return tabs.length > 1 || tabs.some((t) => t.settled) || Boolean(this.heldIn(space));
+  }
+
+  // a pane pulled over the tabs of this session
+  heldIn(space) {
+    const held = heldPane();
+    return held?.space === space.id ? held : null;
+  }
+
+  heldRow(held, t) {
+    return h_flex().id("tab-held").w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F")
+      .child(div().w(stackSize(TAB_TILE).w).flex_none().flex().justify_center().child(svg(held.icon ?? "mods/dactyl-pane-header/terminal.svg").size(13).text_color(t.muted)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(held.name));
   }
 
   menu(kind, target) {
     openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind, target } });
+  }
+
+  letGo(cx) {
+    if (!this.pressed) return;
+    this.pressed = null;
+    this.over = null;
+    cx.notify();
   }
 
   // press, move over another row that takes it, release: reorder. release in place: select
@@ -367,9 +387,13 @@ export default class DactylStudioSidebar extends View {
       };
       return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
+    const held = this.heldIn(space);
+    const open = shownTabs.filter((x) => !x.settled).map((x) => x.id);
+    if (held) items.splice(open.indexOf(held.after) + 1, 0, { id: "held", data: () => this.heldRow(held, t), size: TAB_H });
     const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing || unseen, skip);
     return [div().id(`tabs-${space.id}`).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
-      .h(folded ? 0 : shownTabs.length * TAB_H).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(rows)];
+      .h(folded ? 0 : items.length * TAB_H)
+      .when(Boolean(held) && !folded, (e) => e.on_window_mouse_move((ev) => aimRows(open, TAB_H * (Number(settings()?.zoom) || 1), ev))).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(rows)];
   }
 
   // rows that open, close and slide; each item's data draws it
@@ -537,11 +561,16 @@ export default class DactylStudioSidebar extends View {
     const lights = window()?.platform === "macos" && corner;
     const controls = corner ? windowButtons(t, "left") : null;
     const panel = v_flex().id("dactyl-studio").relative().size_full().pt(lights || controls ? 44 : 10).px(12).pb(12).gap(0)
-      .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
+      .on_window_mouse_move((e, cx) => { if (e.pressed_button !== "left" || (this.pressed?.kind === "tab" && pullTab(this.pressed, e))) this.letGo(cx); })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)
         .on_mouse_down_out((_e, cx) => this.drag.press(cx))
-        .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)))
+        .on_window_mouse_up("left", (_e, cx) => {
+          this.drag.release(cx);
+          // the row under the pointer has its turn first
+          const was = this.pressed;
+          if (was) cx.timer.after(0, (cx) => { if (this.pressed === was) this.letGo(cx); });
+        }))
       .when(Boolean(controls), (e) => e.child(controls.absolute().top(13).left(12)))
       .when(this.filtering && !activity, (e) => e.child(
         h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)
