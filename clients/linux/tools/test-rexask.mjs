@@ -12,7 +12,7 @@ globalThis.H = {
   shaders: () => false, settings: () => ({}), window: () => ({}), layoutOptions: () => ({}),
 };
 const { Ask } = await load("ask.js");
-const { openAsk } = await load("dactyl-rexask.js");
+const { ASKED, openAsk } = await load("dactyl-rexask.js");
 const { default: Question } = await load("main.js");
 
 const items = [{ id: "/w/one", title: "one", subtitle: "~/work" }, { id: "\0new", title: "New project" }, { id: "dev", title: "develop", detail: "ahead 2" }];
@@ -58,5 +58,18 @@ v = open();
 v.close();
 await null;
 eq("closing without one is a cancel", disk["/app/dactyl/asks/ab12.answer.json"], '{"cancelled":true}');
+
+{
+  shares[ASKED] = { id: "long", spec: { kind: "pick", title: "Long", items: Array.from({ length: 60 }, (_, i) => ({ id: `i${i}`, title: `row ${i}` })) } };
+  const was = H.settings;
+  H.settings = () => ({ zoom: 0.5 });
+  v = open();
+  await null;
+  const find = (node) => (node?.calls?.find((c) => c[0] === "on_scroll_wheel") ? node.calls.find((c) => c[0] === "on_scroll_wheel")[1] : (node?.kids ?? []).reduce((f, k) => f ?? find(k), null));
+  const wheel = find(v.render(cx));
+  wheel({ delta: { x: 0, y: -40 } }, { ...cx, stop_propagation() {} });
+  eq("the wheel moves the list as far on screen at any zoom", v.scroll, 80);
+  H.settings = was;
+}
 
 finish();
