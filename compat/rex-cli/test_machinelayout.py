@@ -96,6 +96,12 @@ try:
     said = ""
 except Main.Fail as e:
     said = str(e)
+old.call = lambda method, params, limit=None: (_ for _ in ()).throw(Main.Fail(4, "rex: terminal.list timed out"))
+try:
+    late = machinelayout.There(Main, old, "box").call("terminal.list")
+except Main.Fail as e:
+    late = (e.code, str(e))
+check("so is one that does not answer", late == (4, "rex: box does not answer"), late)
 check("an older core there is named", said == "rex: box needs a newer Dactyl for this", said)
 
 

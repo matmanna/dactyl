@@ -46,6 +46,8 @@ class There:
         except self.main.Fail as e:
             if getattr(e, "kind", "") == "needs_update":
                 raise self.main.Fail(self.main.FAILED, f"rex: {self.name} needs a newer Dactyl for this")
+            if str(e).endswith("timed out"):
+                raise self.main.Fail(self.main.UNREACHABLE, f"rex: {self.name} does not answer")
             raise
         if method == "terminal.list":
             got = dict(got, terminals=[dict(t, address=t["address"].removeprefix(self.name + "/")) for t in got.get("terminals") or []])
