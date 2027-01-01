@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, terminals, focused, theme, exec, hc, checking, closeOverlay, props, shared, setShared } from "herdr";
-import { newField, field } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { workingDots, aboveBar } from "./dactyl-status.js";
 import { serverOf, servers, loadServers, rexPorts } from "./dactyl-rexhost.js";
@@ -9,8 +9,9 @@ import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { LIST, STOP, TAKEN, parseListing, sessionPorts, hostFor, serverArgument, plainTarget, pickPort, parseForwards, toMachine, endsOf, stateLine, typedPort, takenPorts, lastLine } from "./ports.js";
 import { Appear, MENU } from "./dactyl-motion.js";
-import { Stops, ringed } from "./dactyl-tabs.js";
-import { onPopover } from "./dactyl-look.js";
+import { Stops } from "./dactyl-tabs.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { outlineButton, rowButton } from "./dactyl-button.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { onWindows } from "./dactyl-host.js";
 import { openOutside } from "./dactyl-desktop.js";
@@ -259,15 +260,12 @@ export default class DactylPorts extends View {
     });
   }
 
-  button(t, id, label, action) {
+  button(t, id, label, action, make = rowButton) {
     this.presses.push(action);
     this.ids.push(id);
-    return ringed(div().id(id), id === this.on, t).h(24).px(7).flex().flex_none().items_center().rounded(6).text_size(12).text_color(t.muted)
-      .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .active((s) => s.opacity(0.8))
+    return make(t, id, label, { ring: id === this.on, strong: true })
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
-      .child(label);
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); });
   }
 
   copyButton(t, id, address) {
@@ -280,7 +278,7 @@ export default class DactylPorts extends View {
 
   label(t, id, text) {
     return h_flex().id(id).w_full().h(26).px(10).items_center().flex_none()
-      .child(div().text_size(12).text_color(t.muted).child(text));
+      .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(text));
   }
 
   portRow(t, machine, row, fwd) {
@@ -308,6 +306,13 @@ export default class DactylPorts extends View {
     return div().id(id).w_full().px(10).pb(6).flex_none().text_size(12).text_color(color).child(text);
   }
 
+  // a long machine name is cut, never the port
+  end(text, far) {
+    const at = far ? text.lastIndexOf(":") : -1;
+    if (at < 0) return div().when(!far, (e) => e.flex_none()).when(far, (e) => e.min_w(0).truncate()).child(text);
+    return h_flex().min_w(0).child(div().min_w(0).truncate().child(text.slice(0, at))).child(div().flex_none().child(text.slice(at)));
+  }
+
   forwardRow(t, f) {
     const id = `pf-${f.id}`;
     const over = OVER.has(f.state);
@@ -316,8 +321,9 @@ export default class DactylPorts extends View {
     let el = h_flex().id(id).w_full().h(34).px(10).gap(6).items_center().flex_none().rounded(8)
       .hover((s) => s.bg(t.hover))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_none().text_size(13).text_color(over ? t.muted : t.foreground).child(from))
-        .child(div().truncate().text_size(12.5).text_color(t.muted).child(`-> ${to}`))
+        .child(this.end(from, !f.here).text_size(13).text_color(over ? t.muted : t.foreground))
+        .child(div().flex_none().text_size(12.5).text_color(t.muted).child("->"))
+        .child(this.end(to, f.here).text_size(12.5).text_color(t.muted))
         .when(f.reach === "any", (e) => e.child(div().flex_none().text_size(12).text_color(t.needs ?? t.blocked).child("all interfaces"))));
     if (over) el = el.child(div().flex_none().px(4).text_size(12).text_color(t.dim).child("Ended"));
     else if (f.state !== "active") el = el.child(div().px(8).flex_none().child(workingDots(t)));
@@ -330,9 +336,8 @@ export default class DactylPorts extends View {
     const out = [
       this.label(t, "pt-send-label", `Send a port of this computer to ${machine}`),
       h_flex().id("pt-send").w_full().px(10).pb(6).gap(6).items_center().flex_none()
-        .child(h_flex().flex_1().min_w(0).h(30).px(10).items_center().rounded(8).bg(t.background).border(1).border_color(t.border)
-          .child(field(t, this.input)))
-        .child(this.sending ? div().px(8).flex_none().child(workingDots(t)) : this.button(t, "pt-send-go", "Send", (cx) => cx.spawn((cx) => this.send(cx)))),
+        .child(fieldBox(t, this.input).flex_1().min_w(0))
+        .child(this.sending ? div().px(8).flex_none().child(workingDots(t)) : this.button(t, "pt-send-go", "Send", (cx) => cx.spawn((cx) => this.send(cx)), outlineButton)),
     ];
     if (this.sendError) out.push(this.note(t, "pt-send-err", this.sendError));
     return out;
@@ -375,7 +380,7 @@ export default class DactylPorts extends View {
         rows.push(this.label(t, `pt-fwd-${at}`, `Open on ${at}`), ...listed.flatMap((f) => this.forwardRow(t, f)));
       }
     }
-    return this.appear.on(v_flex().id("dactyl-ports")).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).rounded(12).bg(t.popover ?? t.chrome).border(1).border_color(t.border).overflow_hidden()
+    return this.appear.on(popupCard(t, v_flex().id("dactyl-ports"))).w(fitWidth(WIDTH)).max_h(fitHeight(560)).p(8).overflow_hidden()
       .child(h_flex().id("pt-head").w_full().h(30).px(10).gap(8).items_center().flex_none()
         .child(div().flex_1().text_size(13).font_semibold().text_color(t.foreground).child("Ports"))
         .child(div().flex_none().truncate().max_w(200).text_size(12).text_color(t.muted).child(machine ?? "This computer")))

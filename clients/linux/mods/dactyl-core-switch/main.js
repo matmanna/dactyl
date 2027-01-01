@@ -5,8 +5,8 @@ import { placesOn, chosen, withCore, serverName } from "./core-setting.js";
 import { tilde } from "./dactyl-bar.js";
 import { onWindows, programName, kindOf } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
-import { dialogButton } from "./dactyl-button.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { dialogButton, escButton } from "./dactyl-button.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
@@ -180,7 +180,7 @@ export default class DactylCoreSwitch extends View {
     };
     const count = ORDER.length + (foot?.restart ? 1 : 0);
     const step = (by) => { this.at = (this.at + by + count) % count; };
-    return onTab(this.appear.on(v_flex().id("dactyl-core-switch")), step).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-core-switch"))), step).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).text_size(13)
       .on_key_down((e, cx) => {
         if (e.key === "down") step(1);
         else if (e.key === "up") step(-1);
@@ -192,7 +192,7 @@ export default class DactylCoreSwitch extends View {
       })
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(15).font_medium().text_color(t.foreground).child("Core"))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+        .child(escButton(t, "cs-close", () => this.close()).mr(-8)))
       .child(div().text_color(t.muted).child("The core runs your terminals. Each core keeps its own sessions, and running programs do not move between cores."))
       .child(v_flex().gap(2).children(ORDER.map(row)))
       .when(Boolean(foot), (e) => e.child(h_flex().pt(12).gap(12).items_center().border_t_1().border_color(t.border)

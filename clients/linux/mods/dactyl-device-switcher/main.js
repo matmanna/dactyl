@@ -13,6 +13,7 @@ import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { eachOnce, listComing } from "./dactyl-bar.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
+import { popupCard } from "./dactyl-look.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -177,7 +178,6 @@ export default class DactylDeviceSwitcher extends View {
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
 
-    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(fitWidth(300)).p(8).rounded(12).bg(t.popover)
-      .border(1).border_color(t.border).children(rows);
+    return this.appear.on(popupCard(t, v_flex().id("dactyl-device-switcher"))).w(fitWidth(300)).p(8).children(rows);
   }
 }

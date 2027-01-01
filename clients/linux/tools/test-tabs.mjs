@@ -14,7 +14,7 @@ const { Stops, wrapped, onTab } = await load("dactyl-tabs.js");
 
 let focused = "";
 const bound = [];
-const cx = { bind_keys: (b) => bound.push(...b), stop_propagation() {}, notify() {}, focus_handle: () => ({ focus() { focused = "dialog"; } }), timer: { after() {} } };
+const cx = { bind_keys: (b) => bound.push(...b), stop_propagation() {}, notify() {}, focus_handle: () => ({ focus() { focused = "dialog"; } }), timer: { after() {}, every() {} } };
 const calls = (el, name) => el.calls.filter((c) => c[0] === name);
 const act = (el, action) => calls(el, "on_action").find((c) => c[1] === action)[2]({}, cx);
 const find = (el, id) => (el?.args && calls(el, "id").some((c) => c[1] === id) ? el : el?.kids?.map((k) => find(k, id)).find(Boolean));
@@ -55,6 +55,17 @@ eq("escape closes after a tab", [had.closed, had.ran], [1, []]);
 view = open();
 press("enter");
 eq("enter with no ring still confirms", had.ran, [["pane.close", {}]]);
+
+let bindings = [{ section: "global", keys: "ctrl-t", action: "tab.new" }];
+globalThis.H.keys = () => bindings;
+const looks = [];
+const opens = { ...cx, timer: { after() {}, every: (_ms, f) => looks.push(f) } };
+new Confirm().init({}, opens);
+const look = () => { bound.length = 0; for (const f of looks) f(opens); return bound.map((b) => b.keystroke); };
+eq("nothing is bound again while keys.json stays as it is", look(), []);
+bindings = [{ section: "global", keys: "alt-1", action: "tab.new" }];
+eq("once it was read again, tab and the step back are", look(), ["tab", "tab", "shift-tab", "shift-tab", "escape", "escape"]);
+eq("for a while, as the window can forget a little later", Array.from({ length: 6 }, () => look().length), [6, 6, 6, 6, 0, 0]);
 
 const field = { focus() { focused = "field"; } };
 const stops = new Stops(cx, cx.focus_handle(), field);

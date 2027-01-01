@@ -30,6 +30,7 @@ pub const FEATURES: &[&str] = &[
     "read_formats",
     "resume_records",
     "viewer_list",
+    "hold_size",
     "restart_environment",
     "put_chunks",
     "interrupt_unless_blocked",
@@ -51,7 +52,7 @@ mod types;
 use callbacks::*;
 use doc::*;
 use extras::*;
-pub use extras::{ReadFormat, ResumeRecord};
+pub use extras::{HoldSizeParams, ReadFormat, ResumeRecord};
 use network::*;
 use put::*;
 pub use put::{begin_read, forget_puts};
@@ -266,6 +267,9 @@ methods! { Ctx<'_>;
     "viewer.list" => viewer_list, Empty => ViewerListResult,
         "Connections attached to a terminal here, and which terminals. Local only.",
         errors ["denied"];
+    "viewer.hold_size" => hold_size, HoldSizeParams => HoldSizeResult,
+        "For `ms`, sizes from viewers wait and programs keep their grid; then each gets the latest one. For a window that is about to move its panes. Local only.",
+        errors ["denied", "invalid_params"];
 }
 
 fn version() -> String {

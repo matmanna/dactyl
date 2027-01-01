@@ -3,8 +3,10 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, props, openOverlay, closeOverlay, theme, themes, layout, spaces, panes, terminals, appHome, readTextFile, setShared, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { editJson } from "./dactyl-save.js";
+import { editGroups, groupsFile, regroup } from "./dactyl-groups.js";
 import { askClose } from "./dactyl-close.js";
 import { shortcut } from "./dactyl-shortcut.js";
+import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { themeGroup, themeLabel, themeTitle } from "./dactyl-themes.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -18,19 +20,10 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { away, whyNotTab } from "./dactyl-pull.js";
+import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
-
-const FILE = () => `${appHome()}/dactyl/groups.json`;
-
-async function editGroups(change) {
-  await editJson(FILE(), (data) => {
-    const g = Array.isArray(data?.list) ? { ...data, of: data.of ?? {} } : { list: [], of: {} };
-    change(g);
-    return g;
-  });
-  setShared("dactyl.groups.rev", Date.now());
-}
 
 // app.theme stores the theme for its half; appearance decides which half shows
 function setAppearance(value) {
@@ -67,7 +60,7 @@ export default class DactylMenu extends View {
     bindTabs(cx);
     cx.spawn(async (cx) => {
       try {
-        const g = JSON.parse((await readTextFile(FILE())) ?? "null");
+        const g = JSON.parse((await readTextFile(groupsFile())) ?? "null");
         if (g && Array.isArray(g.list)) { this.groups = g.list; this.of = g.of ?? {}; }
       } catch {}
       cx.notify();
@@ -130,6 +123,8 @@ export default class DactylMenu extends View {
         item("Split right", "pane.split", { direction: "right", pane }),
         item("Split down", "pane.split", { direction: "down", pane }),
         item("Zoom pane", "pane.zoom", { pane }),
+        ...(whyNotTab(pane) ? [] : [{ label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
+        ...(takers({ pane }).length ? [{ label: "Move pane to session...", key: shortcut("dactyl-topbar.pane_to_session"), go: () => run(`dactyl-topbar.pane_to_session:${pane}`) }] : []),
       ] : []),
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
@@ -158,8 +153,13 @@ export default class DactylMenu extends View {
     const id = p.target?.id;
     // the app opens this as the terminal's right-click menu too, with { tab: "pane", target }
     if (p.tab === "pane") return this.paneItems(p.target ?? {});
+    if (this.splitting) {
+      return [["Left", "left"], ["Right", "right"], ["Above", "up"], ["Below", "down"]].map(([label, way]) => (
+        { label, key: shortcut(`dactyl-topbar.tab_split_${way}`), go: () => run(`dactyl-topbar.tab_split_${way}:${id}`) }));
+    }
     if (p.kind === "tab") {
-      const tabs = spaces().find((s) => s.id === p.target.space)?.tabs ?? [];
+      const space = spaces().find((s) => s.id === p.target.space);
+      const tabs = space?.tabs ?? [];
       const tab = tabs.find((x) => x.id === id);
       const movable = tab && !tab.settled && tabs.filter((x) => !x.settled).length > 1;
       const move = (label, by) => ({ label, key: shortcut("tab.move", { by }), go: () => run("tab.move", { id, by }) });
@@ -170,6 +170,8 @@ export default class DactylMenu extends View {
           ? { label: "Bring tab back", go: () => run("tab.unsettle", { id }) }
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
         ...(movable ? [move("Move tab left", -1), move("Move tab right", 1)] : []),
+        ...(movable && !away(space) ? [{ label: "Move tab into split...", keep: true, go: () => { this.splitting = true; this.at = 0; } }] : []),
+        ...(takers({ tab: id }).length ? [{ label: "Move tab to session...", key: shortcut("dactyl-topbar.tab_to_session"), go: () => run(`dactyl-topbar.tab_to_session:${id}`) }] : []),
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
@@ -220,7 +222,7 @@ export default class DactylMenu extends View {
       ];
     }
     const space = spaces().find((s) => s.id === id);
-    const local = space && !space.machine;
+    const local = space && !space.machine && !serverIdOf(space);
     const current = this.of[id];
     const out = [
       { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
@@ -228,14 +230,14 @@ export default class DactylMenu extends View {
     ];
     if (local) {
       this.groups.filter((g) => g.id !== current).forEach((g, i) => out.push({
-        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => { d.of[id] = g.id; }),
+        label: `Move to ${g.name}`, sep: i === 0, work: () => editGroups((d) => regroup(d, id, g.id)),
       }));
       out.push({ label: "Move to new group", sep: this.groups.length === (current ? 1 : 0), keep: true, go: (cx) => this.ask("name", "", (g, name) => {
         const gid = newId();
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
       }, cx) });
-      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
+      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, null)) });
     }
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
