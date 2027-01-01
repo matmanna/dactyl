@@ -102,6 +102,26 @@ class Keys(Home):
         self.assertEqual(after["global"]["ctrl-,"], "app.settings")
         self.assertIsNone(after["terminal"]["shift-pageup"])
 
+    def test_the_key_to_the_windows_own_layouts_goes(self):
+        switch = "layout.switch"
+        self.assertNotIn(switch, self.install()["global"].values())
+        self.assertNotIn(switch, json.loads((self.home / "dactyl/keys-default.json").read_text())["global"].values())
+        # as an install before this one left it
+        keys = self.keys()
+        keys["global"]["ctrl-shift-l"] = switch
+        self.write(keys)
+        shipped = self.home / "dactyl/keys-shipped.json"
+        record = json.loads(shipped.read_text())
+        record["global"]["ctrl-shift-l"] = switch
+        shipped.write_text(json.dumps(record))
+        self.assertNotIn("ctrl-shift-l", self.install()["global"])
+        # bound again by the person, or to something else
+        for value in (switch, "pane.zoom"):
+            keys = self.keys()
+            keys["global"]["ctrl-shift-l"] = value
+            self.write(keys)
+            self.assertEqual(self.install()["global"]["ctrl-shift-l"], value)
+
     def test_a_deleted_key_stays_deleted(self):
         keys = self.install()
         del keys["global"]["ctrl-,"]

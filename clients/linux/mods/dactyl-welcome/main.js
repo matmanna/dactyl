@@ -12,7 +12,7 @@ import { behind } from "./dactyl-repeat.js";
 import { questions } from "./dactyl-system.js";
 import { indicator } from "./dactyl-status.js";
 import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
-import { WELCOME, FILM, LAND, LONGEST, filming, alone, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
+import { WELCOME, FILM, LAND, LONGEST, filming, alone, playOpening, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
 import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
 import { cardsOf, nameOf, REX } from "./cards.js";
 
@@ -47,6 +47,7 @@ export default class DactylWelcome extends View {
     const { overlay } = props() ?? {};
     if (overlay) {
       // a key, the palette or the window's own welcome asked for the page as a dialog
+      if (!reduced()) playOpening();
       cx.spawn(async (cx) => {
         await openWelcome(cx);
         closeOverlay(overlay);
@@ -393,7 +394,7 @@ export default class DactylWelcome extends View {
       const mine = chosen(source);
       const working = mine.find((r) => progressOf(r, this.lines, this.now)?.state === "working");
       const all = mine.map((r) => ({ label: r.label, ...progressOf(r, this.lines, this.now) })).filter((p) => p.state);
-      const wrong = all.filter((p) => p.state === "failed").map((p) => `${p.label}: ${p.text}`);
+      const wrong = all.filter((p) => p.state === "failed").map((p) => `${p.label}: ${p.text.replace(/^(Could|The|It) /, (w) => w.toLowerCase())}`);
       const progress = working ? { state: "working" } : wrong.length ? { state: "failed" } : all.length === mine.length && all.length ? { state: "done" } : null;
       const some = mine.length > 0;
       const can = source.rows.some((r) => r.state === "ready");
@@ -457,7 +458,8 @@ export default class DactylWelcome extends View {
             .children(more ? [div().truncate().text_size(13).text_color(progress?.state === "failed" ? t.failed : t.dim).child(more)] : [])))
         .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8, 0)];
     });
-    return { title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
+    const back = this.backButton(t, 0);
+    return { back, title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
   }
 
   card(t, i, picked, w) {
@@ -504,9 +506,17 @@ export default class DactylWelcome extends View {
     ].map(([label, key, list, now], i) => [56, h_flex().w(w).h(56).flex_none().items_center().justify_between().border_t(1).border_color(t.hairline ?? t.border)
       .child(div().text_size(15).font_medium().text_color(t.foreground).child(label))
       .child(this.segments(t, key, list, now, (v, cx) => this.choose(key, v, cx), 2 + i))]);
-    const buttons = ready(this.sources) ? [this.button(t, "back", "Back", (cx) => this.go("bring", cx), 5)] : [];
-    buttons.push(this.button(t, "done", "Done", (cx) => this.finish(cx), 5, true));
-    return { icon: this.first === "look", title: "Make it yours", gap: 36, blocks: [[124, strip], ...settingsRows], between: 32, foot: 28, buttons };
+    const back = ready(this.sources) ? this.backButton(t, 0) : null;
+    const buttons = [this.button(t, "done", "Done", (cx) => this.finish(cx), 5, true)];
+    return { back, icon: this.first === "look", title: "Make it yours", gap: 36, blocks: [[124, strip], ...settingsRows], between: 32, foot: 28, buttons };
+  }
+
+  // in the corner of every page after the first
+  backButton(t, row) {
+    const back = (cx) => this.back(cx);
+    return this.ring(t, this.control("back", back, undefined, row), h_flex().id("welcome-back").h(32).pl(6).pr(10).gap(4).items_center().rounded(8).text_size(14).font_medium().text_color(t.muted)
+      .hover((s) => s.bg(wash(t, "0F")).text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); back(cx); })
+      .child(svg("mods/dactyl-welcome/back.svg").size(16).text_color(t.muted)).child("Back"), 8);
   }
 
   page(t, width) {
@@ -542,8 +552,8 @@ export default class DactylWelcome extends View {
       return { icon: true, title: true, rows: true };
     }
     this.behindFilm = true;
-    if (at.icon && !this.told) {
-      this.told = true;
+    if (at.icon && this.told !== film.at) {
+      this.told = film.at;
       cx.timer.after(0, () => setShared(LAND, { top: at.top, size: at.icon }));
     }
     const since = film.shrink ? Date.now() - film.shrink : -1;
@@ -562,6 +572,11 @@ export default class DactylWelcome extends View {
     if (shared(ASKED) !== this.asking) {
       this.asking = shared(ASKED);
       this.hold(cx);
+      // the opening lands on the icon, which only the top of the first step has
+      if (filming() && this.first && !this.copying && !this.turning) {
+        if (this.step !== this.first) this.enter(this.first);
+        this.scroll.scroll_to_item(0);
+      }
     }
     const t = theme();
     const root = onTab(div().id("welcome"), (by) => this.move(by)).relative().size_full().bg(t.background).track_focus(this.handle)
@@ -574,10 +589,11 @@ export default class DactylWelcome extends View {
     const page = this.page(t, this.size.width - 2 * EDGE);
     const at = this.measure(page);
     const shown = this.followFilm(cx, at);
-    const head = v_flex().w_full().flex_none().items_center().pt(at.top)
+    const head = v_flex().relative().w_full().flex_none().items_center().pt(at.top)
       .when(at.icon > 0, (e) => e.child(div().size(at.icon).flex_none().mb(at.under)
         .children(shown.icon ? [image("mods/dactyl-opening/icon-224.webp").size(at.icon).rounded((at.icon * 15) / 64)] : [])))
-      .child(this.come(this.title(t, page.title), shown.title));
+      .child(this.come(this.title(t, page.title), shown.title))
+      .children(page.back ? [div().absolute().left(16).top(16).child(this.come(page.back, shown.rows))] : []);
     const row = (el, above) => this.come(h_flex().w_full().flex_none().justify_center().pt(above).child(el), shown.rows);
     const body = page.blocks.map(([, el], i) => row(el, i === 0 ? page.gap : i === 1 ? page.between ?? 0 : 0));
     body.push(row(h_flex().h(44).gap(28).items_center().children(page.buttons), page.foot).pb(EDGE));

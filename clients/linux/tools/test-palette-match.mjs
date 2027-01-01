@@ -229,7 +229,7 @@ eq("a command shows the shortcut of its twin", Object.keys(KEYED).filter((id) =>
 // one action has one name in the palette and in the keyboard settings
 const { nameFor } = await fakeHost({ "keys-names.js": "mods/dactyl-settings/keys-names.js" })("keys-names.js");
 const spelled = (id) => { const [, name, args] = id.match(/^cmd:([^:]+):(.*)$/); return args === "{}" ? name : JSON.stringify({ command: name, args: JSON.parse(args) }); };
-const other = ["Welcome: look and layout", "Toggle files and changes panel"];
+const other = ["Toggle files and changes panel"];
 eq("and the keyboard settings use the same names", entries.filter((e) => e.id.startsWith("cmd:") && !other.includes(e.title))
   .map((e) => [e.title, nameFor(spelled(e.id)).title]).filter(([a, b]) => a !== b), []);
 

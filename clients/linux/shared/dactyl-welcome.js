@@ -45,6 +45,14 @@ export const alone = () => shared(OPEN) === "alone";
 // the opening still fills the window. what shows for a moment before it is there stays empty
 export const covered = () => Boolean(filming()) && !filming().shrink;
 
+// the picture that fills the window and shrinks into the page's icon
+export function playOpening() {
+  if (filming()) return;
+  setShared(LAND, null);
+  setShared(FILM, { at: Date.now() });
+  openOverlay({ mod: "dactyl-opening", kind: "window", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 } });
+}
+
 // shows the page that is open, or opens it. a new space comes with a terminal, which goes once the page is there
 export async function openWelcome(cx) {
   if (!(await ready(cx))) return;
@@ -118,9 +126,7 @@ export function welcomeOnce(cx) {
   greeted = true;
   setShared("dactyl.first_run", false);
   setShared(OPEN, true);
-  setShared(LAND, null);
-  setShared(FILM, { at: Date.now() });
-  openOverlay({ mod: "dactyl-opening", kind: "window", frame: "none", width: 1, height: 1, at: { x: 0, y: 0 } });
+  playOpening();
   cx.spawn(openWelcome);
   return true;
 }
