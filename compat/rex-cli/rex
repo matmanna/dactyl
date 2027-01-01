@@ -1752,7 +1752,7 @@ def block_types():
                           "description": entry.get("description") or "a block of the plugin " + decl["name"],
                           "state": "unavailable: " + down["reason"] if down else "available",
                           "plugin": decl["name"], "options_schema": entry.get("options_schema")})
-    return types, module, found
+    return types + importlib.import_module("blockfile").types(), module, found
 
 
 def cmd_block_types(ctx, opts, pos, command):
@@ -1826,6 +1826,12 @@ def cmd_block_new(ctx, opts, pos, command):
     if opts.get("print") and pos[0] in (FLAVOR, CREATOR_ALIAS + ".shell"):
         raise Fail(USAGE, "rex: --print is for the block types of the configuration file")
     options = json_arg(pos[1] if len(pos) > 1 else None)
+    files = importlib.import_module("blockfile")
+    path = files.file_of(pos[0])
+    if path:
+        if options:
+            raise Fail(USAGE, "rex: a block file takes no options")
+        return files.open_file(sys.modules[__name__], ctx, opts, path)
     if pos[0] not in (FLAVOR, CREATOR_ALIAS + ".shell"):
         if ctx.machine or opts.get("host"):
             raise unsupported("a browser block on another machine" if pos[0] == BROWSER else "a lua block on another machine")
@@ -3961,7 +3967,9 @@ COMMANDS = {
     ("window", "move"): (cmd_window_move, spec("--before= --after= --index= --to= --focus! -s|--session="), "[WINDOW] --index N", "reorder windows in a session"),
     ("window", "rename"): (cmd_window_rename, spec("-s|--session="), "[WINDOW] LABEL", "give a window a new label"),
     ("window", "close"): (cmd_window_close, spec("-s|--session="), "WINDOW...", "close windows and end their programs"),
-    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR [OPTIONS]", "start a block of a type from block types"),
+    ("block", "new"): (cmd_block_new, spec(PLACE, "-H|--host= --label= --focus! --json! --print!"), "FLAVOR|FILE [OPTIONS]", "start a block of a type from block types, or show a NAME.block.json"),
+    ("block", "check"): (cmd_in("blockfile", "check"), spec("--json! --panes! --pictures="), "FILE", "say what is wrong with a NAME.block.json"),
+    ("block", "answers"): (cmd_in("blockfile", "answers"), spec("--json!"), "FILE", "print what the person ticked, typed and marked in a NAME.block.json"),
     ("block", "ls"): (cmd_block_ls, spec(SW, "-A|--all! -H|--host= --local!", LIST), "", "list blocks"),
     ("block", "inspect"): (cmd_block_inspect, spec(SW, "--json!"), "[BLOCK]", "show one block and its methods"),
     ("block", "focus"): (cmd_block_focus, spec(SW), "[BLOCK]", "focus a block in the dactyl window"),
