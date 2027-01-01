@@ -84,7 +84,8 @@ a small tool for one job, such as a list of ideas to tick or pictures to approve
 - `send` is `{ "text": TEXT, "to": AGENT }`. `{ID}` in the text is what was ticked or typed there, `{GRID:STATE}` the pictures with that mark. `to` is part of an agent's name, and without it the nearest agent gets the text
 - a `tone` is `good`, `bad`, `warn`, `accent` or `dim`
 - pictures are png, jpg, webp, gif or svg, with a path from the folder of the file. one above 50 megapixels is not drawn, and one above 9 is not drawn in a grid. the grids of a file hold 150 together and its other pictures 50. each frame of an animation counts
-  - an svg counts at twice its size. it is not drawn when it holds another picture, a pattern or `url()` in a style sheet, or many masks, filters and the like inside each other
+  - an svg may contain shapes, paths, text, gradients, `use`, clips, masks, markers, blurs and shadows. one that holds another picture, a pattern, text on a path or xml entities is not drawn, and neither is one that takes too long. the pane and `check` say why
+  - a large svg is drawn at 4 million pixels, and the svgs of a file share 16 million
   - when the window ends while a picture is being drawn, the block shows its title and a button to draw it at the next start
 - keys: <Keys>tab</Keys> goes through the parts, arrows move in a list or grid, <Keys>space</Keys> and <Keys>enter</Keys> tick and press, and a button's own `key` presses it
 - not there: options, sessions on another machine, and a picture that changes without the file being saved
