@@ -79,6 +79,11 @@ const named = (body, id) => all(body).find((n) => calls(n, "id")[0] === id);
 let body = await draw();
 eq("worktrees follow the first session of their repository", drawn(body), ["notes", "shop", "  cards", "  tax", "[api]", "  auth", "shop two"]);
 
+app.panes.find((p) => p.pane === "p-notes").cwd = tax;
+body = await draw();
+eq("a terminal that goes into a worktree does not move its session", drawn(body)[0], "notes");
+app.panes.find((p) => p.pane === "p-notes").cwd = plain;
+
 const click = (id) => named(body, id).calls.find(([n]) => n === "on_click")[1]({}, cx);
 app.agents = [{ space: "tax", tab: "t-tax", status: "blocked", report: null, program: {} }];
 click("worktrees-shop"); await settle(); body = await draw();

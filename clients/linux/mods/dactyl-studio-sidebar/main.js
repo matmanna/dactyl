@@ -136,10 +136,9 @@ export default class DactylStudioSidebar extends View {
     return this.repos.of(this.folderOf.get(space.id));
   }
 
-  // where its first terminal is now, as its name is. only this computer's folders are read
-  lookUp(list, allPanes, cx) {
-    this.folderOf = new Map(list.filter((s) => !machineOf(s)).map((s) => [s.id,
-      (s.tabs ?? []).flatMap((tab) => panesByTab(allPanes).get(tab.id) ?? []).find((p) => p.cwd)?.cwd ?? s.folder]));
+  // the session's own folder: a terminal that goes elsewhere does not move the row. only this computer's are read
+  lookUp(list, cx) {
+    this.folderOf = new Map(list.filter((s) => !machineOf(s)).map((s) => [s.id, s.folder]));
     if (!checking()) this.repos.look(new Set(this.folderOf.values()), cx);
   }
 
@@ -621,7 +620,7 @@ export default class DactylStudioSidebar extends View {
     const needle = this.needle();
     const everywhere = eachOnce(drawnSpaces());
     const allPanes = drawnPanes();
-    this.lookUp(everywhere, allPanes, cx);
+    this.lookUp(everywhere, cx);
     const local = everywhere.filter((s) => !machineOf(s));
     const shownIn = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart);
     this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id) }]));
