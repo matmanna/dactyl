@@ -9,7 +9,7 @@ import { WELCOME } from "./dactyl-welcome.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
 import { wasDismissed } from "./dactyl-popup.js";
-import { headAt } from "./dactyl-drops.js";
+import { headAt, headSized } from "./dactyl-heads.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
 
@@ -50,7 +50,10 @@ export default class DactylPaneHeader extends View {
     const pane = props()?.pane;
     const p = asBlock(panes().find((x) => x.pane === pane));
     // a header of no height still paints its content, so draw none
-    if (!p || headersHidden()) return div();
+    if (!p) return div();
+    const placed = (el) => el.size_full().on_window_mouse_move((e) => headAt(pane, e))
+      .on_mouse_down_out((e) => headAt(pane, e)).on_size_change((size) => headSized(pane, size));
+    if (headersHidden()) return placed(div().id(`dh-none-${pane}`));
     const t = theme();
     if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
@@ -65,9 +68,7 @@ export default class DactylPaneHeader extends View {
       openOverlay({ mod: "dactyl-pane-menu", kind: "popup", frame: "none", width: 220, at, props: { pane, terminal: p.terminal } });
     };
 
-    return h_flex()
-      .id(`dh-${pane}`)
-      .size_full()
+    return placed(h_flex().id(`dh-${pane}`))
       .pl(14)
       .pr(10)
       .gap(8)
@@ -76,7 +77,6 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .on_window_mouse_move((e) => headAt(pane, e))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))

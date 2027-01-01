@@ -108,8 +108,9 @@ await T.lookAround();
 eq("a folder that cannot be read changes nothing", T.transfers().map((t) => t.id), ["own"]);
 
 const D = await load("dactyl-drops.js");
+const H = await load("dactyl-heads.js");
 const at = (x, y, button = "left") => ({ pressed_button: button, position: { x, y } });
-const head = (id, x, y, width) => D.headAt(id, { pressed_button: "left", bounds: { x, y, width, height: 32 } });
+const head = (id, x, y, width) => H.headAt(id, { pressed_button: "left", bounds: { x, y, width, height: 32 } });
 let due = [];
 const cx = { timer: { after: (_ms, run) => due.push(run) } };
 const wait = () => { for (const run of due.splice(0)) run(cx); };

@@ -1,40 +1,57 @@
 // the sign that something was copied. it never holds the copied text
 import { shared, setShared, openOverlay, closeOverlay, settings, terminals, focused, checking } from "herdr";
 import { selectedText } from "./dactyl-selection.js";
+import { headOf, paneAt } from "./dactyl-heads.js";
 
 export const SHOW = "dactyl.copied.show";
 const OPEN = "dactyl.copied.overlay";
 export const SHOWN = 1200;
 export const WIDTH = 132;
 export const HEIGHT = 30;
+const GAP = 11;
 const TOP = 64;
 const NEAR = 24;
+// what a pane header has at its right end, all its buttons shown
+const BUTTONS = 170;
 // a longer selection is not read for its number of lines
 const MAX_ROWS = 128;
 
 export const showsCopied = () => shared(SHOW) !== false;
 
-// in window px. an overlay takes the presses on it, so it opens beside a pointer that is where it would be
-export function placeFor(width, zoom = 1, pointer = null) {
-  const [w, h, top] = [WIDTH * zoom, HEIGHT * zoom, TOP * zoom];
-  let x = (width - w) / 2;
-  if (pointer && Math.abs(pointer.x - width / 2) < w / 2 + NEAR && pointer.y > top - NEAR && pointer.y < top + h + NEAR) x = pointer.x + NEAR;
-  return { x: Math.max(0, Math.round(Math.min(x, width - w))), y: Math.round(top) };
+// in window px. over the middle of a pane's header and left of its buttons, or under a header without the room
+export function placeFor(width, zoom = 1, pointer = null, head = null) {
+  const [w, h, near] = [WIDTH * zoom, HEIGHT * zoom, NEAR * zoom];
+  const [left, top, wide, high] = head ?? [0, (TOP - GAP) * zoom, width, 0];
+  const last = Math.max(left, left + wide - w);
+  const middle = Math.min(Math.max(left, left + (wide - w) / 2), last);
+  const free = high ? left + wide - BUTTONS * zoom - w : last;
+  const under = free < left;
+  const most = under ? last : free;
+  let x = Math.min(middle, most);
+  let y = under ? top + high + GAP * zoom : top + GAP * zoom;
+  // an overlay takes the presses on it, so it opens beside a pointer that is where it would be
+  if (pointer && pointer.x > x - near && pointer.x < x + w + near && pointer.y > y - near && pointer.y < y + h + near) {
+    if (pointer.x + near <= most) x = pointer.x + near;
+    else if (pointer.x - near - w >= left) x = pointer.x - near - w;
+    else y = Math.max(y, pointer.y) + near;
+  }
+  return { x: Math.round(Math.max(0, Math.min(x, width - w))), y: Math.round(y) };
 }
 
-export function copied(lines = 0, pointer = null) {
-  if (checking() || !showsCopied()) return;
+// true when it shows
+export function copied({ lines = 0, pane = null, pointer = null } = {}) {
+  if (checking() || !showsCopied()) return false;
   const before = shared(OPEN);
   // the record outlives the window, and a later start gives the same id to something else
   if (before && Math.abs(Date.now() - before.at) < SHOWN) closeOverlay(before.id);
-  const zoom = Number(settings()?.zoom) || 1;
-  const width = globalThis.window?.viewport_size?.().width ?? 0;
+  const view = globalThis.window;
   const id = openOverlay({
     mod: "dactyl-copied", kind: "window", frame: "none", width: WIDTH, height: HEIGHT,
-    at: placeFor(width, zoom, pointer),
+    at: placeFor(view?.viewport_size?.().width ?? 0, Number(settings()?.zoom) || 1, pointer ?? view?.mouse_position?.(), pane && headOf(pane)),
     props: { amount: lines > 1 ? `${lines} lines` : "" },
   });
   setShared(OPEN, { id, at: Date.now() });
+  return true;
 }
 
 // how many lines a selection has, 0 for one with nothing in it and 1 when it was too long to count
@@ -45,29 +62,48 @@ export function linesOf(address, selection) {
   return text.trim() ? text.split("\n").length : 0;
 }
 
-export function copiedSelection({ terminal, selection } = focused() ?? {}, pointer = null) {
-  const lines = terminal && selection ? linesOf(terminal, selection) : 0;
-  if (lines) copied(lines, pointer);
+// at: what focused() says, or the same for another terminal
+export function copiedSelection(at = focused(), pointer = null) {
+  const terminal = at?.shown ?? at?.terminal;
+  const lines = terminal && at.selection ? linesOf(terminal, at.selection) : 0;
+  if (lines) copied({ lines, pane: at.pane, pointer });
 }
 
 const key = (t) => (t.selection ? JSON.stringify(t.selection) : null);
 
-// herdr-app copies a mouse selection when the button is let go and tells nobody, so this compares the selection before the press and after it
+// herdr-app copies a mouse selection when the button is let go and tells nobody, so this looks for a selection the press made.
+// one that was there before also changes when its text wraps anew or its history is cut
 export class MouseCopies {
   press(e, cx) {
     this.before = null;
     if (e.button !== "left" || checking() || settings()?.copy_on_select === false || !showsCopied()) return;
     const keys = new Map(terminals().map((t) => [t.address, key(t)]));
-    this.before = { tab: focused()?.tab, keys };
-    // a new drag first drops the old selection, and may end up with the same one
-    if ([...keys.values()].some(Boolean)) cx.timer.after(0, () => { for (const t of terminals()) if (!t.selection) keys.set(t.address, null); });
+    const shift = Boolean(e.modifiers?.shift);
+    const before = this.before = { tab: focused()?.tab, keys, count: e.click_count, shift, pane: shift ? paneAt(e.position) : null };
+    if (![...keys.values()].some(Boolean)) return;
+    // a press on a terminal drops its old selection first, and the headers have said where they are
+    cx.timer.after(0, () => {
+      for (const t of terminals()) if (!t.selection) keys.set(t.address, null);
+      if (shift) before.pane = paneAt(e.position);
+    });
+  }
+
+  // a third click and a shift-click start from a selection that is there
+  goesOn({ pane, count, shift }, f, terminal) {
+    if (shift) return !f.pane || f.pane === pane;
+    return count > 2 && this.made === terminal;
   }
 
   release(e) {
     const { before } = this;
     this.before = null;
-    if (!before || focused()?.tab !== before.tab) return;
-    const t = terminals().find((x) => x.selection && (before.keys.get(x.address) ?? null) !== key(x));
-    if (t) copiedSelection({ terminal: t.address, selection: t.selection }, e.position);
+    if (!before) return;
+    const f = focused();
+    const terminal = f?.shown ?? f?.terminal;
+    const t = f?.tab === before.tab && terminal ? terminals().find((x) => x.address === terminal) : null;
+    const was = before.keys.get(terminal) ?? null;
+    const fresh = Boolean(t?.selection) && key(t) !== was && (!was || this.goesOn(before, f, terminal));
+    this.made = fresh ? terminal : null;
+    if (fresh) copiedSelection({ terminal, pane: f.pane, selection: t.selection }, e.position);
   }
 }

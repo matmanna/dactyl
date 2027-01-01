@@ -99,7 +99,7 @@ export async function pageCommand(what, cx) {
     if (r.code !== 0) throw new Error(lastLine(r));
     if (what !== "address") return;
     cx.write_to_clipboard(r.stdout.trim());
-    copied();
+    if (!copied({ pane: to.pane?.pane })) notify({ title: "Address copied", body: r.stdout.trim(), level: "success", timeout: 3000 });
   } catch (e) {
     const said = String(e?.message ?? e);
     notify({ title: FAILED[what], body: said.replace(/^./, (c) => c.toUpperCase()), level: "error" });

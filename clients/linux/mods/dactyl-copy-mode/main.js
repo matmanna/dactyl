@@ -36,7 +36,7 @@ export default class DactylCopyMode extends View {
         return { top: 0, len: total };
       },
       select: (at, to, mode) => { this.chosen = { at, to, mode }; run("terminal.select", { terminal, at, to, mode }); },
-      copy: () => { run("terminal.copy"); copiedSelection({ terminal, selection: between(this.chosen) }); },
+      copy: () => { run("terminal.copy"); copiedSelection({ terminal, pane: this.pane, selection: between(this.chosen) }); },
       scroll: (lines) => run("terminal.scroll", { terminal, lines }),
     });
     if (checking()) return;

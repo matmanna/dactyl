@@ -6,26 +6,31 @@ const clock = fakeClock();
 const load = fakeHost({ "copied.js": "mods/dactyl-copied/main.js" });
 const line = (text, wrapped = false) => ({ wrapped, cells: [...text].map((c) => ({ text: c === " " ? "" : c, wide: false })) });
 const rows = [line("secret one"), line("secret two"), line("a long", true), line("er row"), line("      ")];
-const world = { kept: {}, settings: {}, tab: "a", terminals: [], opened: [], closed: [], read: 0, props: null };
-globalThis.window = { viewport_size: () => ({ width: 1000, height: 700 }) };
+const layout = { type: "column", children: [{ size: { px: 52 } }, { content: { tab: "active", pane: { gap: 8 } } }] };
+const world = { kept: {}, settings: {}, options: {}, tab: "a", terminals: [], opened: [], closed: [], read: 0, props: null, pointer: null, panes: [{ pane: "p1", tab: "a" }] };
+globalThis.window = { viewport_size: () => ({ width: 1000, height: 700 }), mouse_position: () => world.pointer };
 globalThis.H = {
-  appHome: () => "/a", checking: () => false, settings: () => world.settings, theme: () => ({}),
+  appHome: () => "/a", checking: () => false, settings: () => world.settings, theme: () => ({}), layout: () => layout, layoutOptions: () => world.options,
   shared: (k) => world.kept[k], setShared: (k, v) => { world.kept[k] = v; },
-  terminals: () => world.terminals, focused: () => ({ tab: world.tab, terminal: world.terminals[0]?.address, selection: world.terminals[0]?.selection ?? null }),
+  panes: () => world.panes, spaces: () => [{ active: true, tabs: [{ id: world.tab, active: true }] }],
+  terminals: () => world.terminals, focused: () => ({ tab: world.tab, pane: "p1", terminal: world.terminals[0]?.address, selection: world.terminals[0]?.selection ?? null }),
   terminalRows: (_t, from, count) => { world.read++; return { rows: rows.slice(from, from + count) }; },
   openOverlay: (o) => { world.opened.push(o); return `o${world.opened.length}`; }, closeOverlay: (id) => { world.closed.push(id); },
   props: () => world.props,
 };
 const c = await load("dactyl-copied.js");
+const heads = await load("dactyl-heads.js");
+const head = (pane, x, y, width, height = 32) => heads.headAt(pane, { button: "left", bounds: { x, y, width, height } });
+head("p1", 0, 52, 1000);
 const cx = { timer: clock };
 const at = (r1, c1, r2, c2) => ({ start: { row: r1, col: c1 }, end: { row: r2, col: c2 } });
 const mouse = new c.MouseCopies();
 const set = (selection) => { world.terminals = [{ address: "t1", selection }]; };
-const down = (button = "left") => mouse.press({ button, click_count: 1 }, cx);
+const down = (how) => mouse.press({ button: "left", click_count: 1, position: { x: 20, y: 400 }, modifiers: {}, ...how }, cx);
 // what shows after a press, what happens meanwhile, and the release
-function shown(during, { button, position = { x: 20, y: 400 } } = {}) {
+function shown(during, { position = { x: 20, y: 400 }, ...how } = {}) {
   const had = world.opened.length;
-  down(button);
+  down(how);
   during();
   check("nothing shows before the button is let go", world.opened.length === had);
   mouse.release({ position });
@@ -36,13 +41,41 @@ set(null);
 eq("one line", shown(() => set(at(0, 0, 0, 5))), [""]);
 eq("the old selection still in place", shown(() => {}), []);
 eq("a click that drops the selection", shown(() => set(null)), []);
+set(null);
 eq("several lines", shown(() => set(at(0, 0, 1, 5))), ["2 lines"]);
 eq("the same lines again", shown(() => { set(null); clock.pass(1, cx); set(at(0, 0, 1, 5)); }), ["2 lines"]);
+set(null);
 eq("a wrapped row is one line", shown(() => set(at(2, 0, 3, 5))), [""]);
+set(null);
 eq("only blanks", shown(() => set(at(4, 0, 4, 3))), []);
+set(null);
 eq("selected upwards", shown(() => set(at(1, 5, 0, 0))), ["2 lines"]);
 eq("another tab with an old selection", shown(() => { world.tab = "b"; set(at(0, 1, 0, 3)); }), []);
+world.tab = "a";
+const moved = () => { clock.pass(1, cx); set(at(0, 2, 1, 3)); };
+const old = () => set(at(0, 0, 0, 5));
+old();
+eq("an old selection whose rows change under the press", shown(moved), []);
+old();
+eq("the same with a double click", shown(moved, { click_count: 2 }), []);
+old();
+eq("with three clicks that selected nothing before", shown(moved, { click_count: 3 }), []);
 set(null);
+world.panes = [{ pane: "p1", tab: "a" }, { pane: "p2", tab: "a" }];
+head("p1", 0, 52, 496); head("p2", 504, 52, 496);
+const shift = (x, y, then = () => {}) => { old(); mouse.press({ button: "left", click_count: 1, position: { x, y }, modifiers: { shift: true } }, cx); moved(); then(); const had = world.opened.length; mouse.release({ position: { x, y } }); return world.opened.length - had; };
+eq("shift on the line between two panes", shift(500, 300), 0);
+eq("the same when the line was dragged to the side", shift(500, 300, () => { head("p1", 0, 52, 696); head("p2", 704, 52, 296); }), 0);
+head("p1", 0, 52, 496); head("p2", 504, 52, 496);
+eq("shift on the header", shift(100, 70), 0);
+eq("shift in the other pane", shift(600, 300), 0);
+eq("shift in the pane itself extends", shift(100, 300), 1);
+set(null);
+eq("a double click", shown(() => set(at(0, 0, 0, 5)), { click_count: 2 }), [""]);
+eq("and a third one takes the line", shown(() => set(at(0, 0, 0, 9)), { click_count: 3 }), [""]);
+set(null);
+world.panes = [{ pane: "p1", tab: "a" }];
+head("p1", 0, 52, 1000);
 eq("another button", shown(() => set(at(0, 0, 0, 5)), { button: "right" }), []);
 set(null);
 world.read = 0;
@@ -66,12 +99,38 @@ check("one that is long gone is not closed again", world.closed.length === prior
 check("it never takes the keyboard", world.opened.every((o) => o.kind === "window" && !o.key));
 check("the copied text is nowhere", !/secret|long/.test(JSON.stringify([world.opened, world.kept])));
 
-const far = c.placeFor(1000, 1, { x: 20, y: 400 });
-eq("in the middle at the top", far, { x: 434, y: 64 });
-const near = c.placeFor(1000, 1, { x: 500, y: 80 });
-check("beside a pointer that is there", near.x > 500 && near.x + c.WIDTH <= 1000, near);
+eq("in the middle at the top when the pane is not known", c.placeFor(1000, 1, { x: 20, y: 400 }), { x: 434, y: 64 });
 eq("zoom", c.placeFor(1000, 2), { x: 368, y: 128 });
 check("a window smaller than it", c.placeFor(100).x === 0);
+const buttons = (x, wide) => x + wide - 166;
+const over = (p, q) => q.x >= p.x && q.x < p.x + c.WIDTH && q.y >= p.y && q.y < p.y + c.HEIGHT;
+for (const [x, wide] of [[0, 1000], [0, 496], [504, 496], [300, 340], [700, 300]]) {
+  const head = [x, 52, wide, 32];
+  const p = c.placeFor(1000, 1, null, head);
+  check(`in a pane of ${wide} px it stays in the pane`, p.x >= x && p.x + c.WIDTH <= x + wide, p);
+  check("and off the header's buttons", p.x + c.WIDTH <= buttons(x, wide) || p.y >= 84, p);
+  for (const q of [{ x: p.x + 5, y: p.y + 5 }, { x: p.x + c.WIDTH - 2, y: p.y + 20 }]) {
+    const n = c.placeFor(1000, 1, q, head);
+    check("beside a pointer that is there", !over(n, q) && (n.x + c.WIDTH <= buttons(x, wide) || n.y >= 84), [q, n]);
+  }
+}
+eq("a hidden header has no buttons to keep off", c.placeFor(1000, 1, null, [504, 52, 496, 0]), { x: 686, y: 63 });
+world.pointer = { x: 500, y: 75 };
+c.copied({ pane: "p1" });
+check("a copy from the keyboard keeps off the pointer too", !over(world.opened.at(-1).at, world.pointer), world.opened.at(-1).at);
+world.pointer = null;
+head("p1", 504, 52, 496);
+c.copied({ pane: "p1" });
+check("it is in the pane that was copied from", world.opened.at(-1).at.x >= 504, world.opened.at(-1).at);
+clock.pass(1000, cx);
+heads.headSized("p1", { width: 800, height: 32 });
+eq("a header that changed size has to say its place again", heads.headOf("p1"), null);
+world.options = { pane_headers: "split" };
+eq("a pane on its own without a header", heads.headOf("p1"), [0, 52, 1000, 0]);
+world.options = {};
+world.kept[c.SHOW] = false;
+check("with the switch off the caller hears that nothing showed", c.copied() === false);
+world.kept[c.SHOW] = true;
 
 const { default: Copied } = await load("copied.js");
 world.props = { overlay: "mine", amount: "2 lines" };
