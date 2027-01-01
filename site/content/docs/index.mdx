@@ -10,7 +10,7 @@ title: home
 
 <InstallBlock />
 
-then [getting started](/start).
+then [getting started](/start). coming from herdr or rex? [your setup comes with you](#bring-over).
 
 ## what it does
 
@@ -42,15 +42,11 @@ partly. herdr is the open base: dactyl runs on its window app and a fork of its 
 
 </Accordion>
 
-<Accordion id="affiliation" title="so are you the rex people?">
-
-no. dactyl is not affiliated with herdr or with Superlogical, who make rex. rex shows what a terminal for agents can be, and dactyl aims for the same as open source, on linux first. [compare](/compare) tracks where rex is ahead.
-
-</Accordion>
-
 <Accordion id="ready" title="can it be my only terminal?">
 
-partly. it is a beta: fine to try beside what you use now. [compare](/compare) lists what works, and the [roadmap](/roadmap) what is missing.
+yes. it has tabs, splits, search, themes and machines over ssh, and what you run keeps going when the window closes.
+
+it is still a beta: [compare](/compare) has every feature by system, and the [roadmap](/roadmap) what comes next.
 
 </Accordion>
 
@@ -69,6 +65,18 @@ yes. it is a terminal with splits, tabs and sessions that stay alive. the agent 
 <Accordion id="systems" title="will it run on my computer?">
 
 on linux, macos and windows: [what each system needs](/start#what-you-need). macos and windows [miss some parts](/compare#feature-by-feature).
+
+</Accordion>
+
+<Accordion id="bring-over" title="i use herdr or rex. does my stuff come with me?">
+
+yes, on linux and macos. the first start finds them and copies what you pick:
+
+- from herdr's window: sessions, tabs and splits as new shells, sidebar groups, theme, font, the shortcuts you changed and ssh machines
+- from herdr in the terminal: sessions, tabs and splits as new shells, some themes and ssh machines
+- from rex: sessions, still running or as new shells, the colors of its terminals, plugins and ssh machines. your `init.lua` is used as it is
+
+herdr's and rex's own files are only read. skipped it? settings > about has `Copy from Herdr` and `Copy from Rex`. [what comes over, and what does not](/setups#bring-your-herdr-or-rex-setup-over)
 
 </Accordion>
 
@@ -172,7 +180,7 @@ a herdr layout replaces dactyl's sidebar and bars with its own. mods are code wi
 
 <Accordion id="herdr-sessions" title="can my herdr spaces come with me?">
 
-partly. a script makes them again as empty shells with the same names, tabs and splits. running programs stay where they are. [how](/setups#bring-your-herdr-sessions-over)
+partly. they are made again as empty shells with the same names, tabs and splits. running programs stay where they are. [how](/setups#bring-your-herdr-or-rex-setup-over)
 
 </Accordion>
 

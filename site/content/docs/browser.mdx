@@ -26,26 +26,28 @@ dactyl browser localhost:3000
 
 ## links
 
-one setting says where web pages open: settings > terminal > `Open web links in`.
+a click on a web link opens your own browser, except for pages of this computer: those open in a browser pane. settings > terminal > `Links that open in a browser pane` changes that.
 
-| choice | what opens a page |
+| choice | what opens in a browser pane |
 | --- | --- |
-| `Browser` (default) | the browser pane on this page |
-| another block | a [block of your own](/plugins#a-block-that-shows-pages) that takes an address |
-| `My own browser` | your browser, outside Dactyl |
-| `Another program...` | a command in a pane, such as `w3m {url}`. `{url}` stands for the address |
+| `None` | nothing you click |
+| `Localhost only` (default) | `localhost` and names under it, `127.0.0.1` and the rest of `127.0.0.0/8`, `[::1]`, `0.0.0.0` and `[::]`, at any port |
+| `Localhost and listed sites` | those, and the sites under `Listed sites` |
+| `All` | every link, except those under `Sites that always open in my own browser` |
 
-- it is used by
+- other computers on your network, such as `192.168.1.5`, are not localhost: list them
+- the choice is for
   - ctrl-click on a web link in a terminal
   - `Open` on a port in the [ports list](/setups#ports), and a web link in [quick look](/keys#quick-look)
-  - `dactyl browser URL`, and `dactyl open URL` while the window is open. without a window, `dactyl open` uses your own browser
-  - `Open Browser` in the palette and `Browser` in the menus. with `My own browser` these two and `dactyl browser` still open the browser pane, as you asked for a pane
-- a click uses a pane of the tab you are in that shows pages already, else a new pane is split off. the two commands also take one in the same worktree or folder
-- two lists win over the choice, in the same place in settings
-  - `Sites that always open in my own browser`, for a site where you need the logins you have there: `accounts.google.com`
-  - `Sites that always open in a pane`
-  - `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
-  - a host in both lists goes by the closer rule. when they are equal it opens in your own browser
+  - a link that a script or a program opens
+- a link uses a pane of the tab you are in that shows pages already, else a new pane is split off. with `Open a new pane when the tab has none` off, it opens in your own browser instead
+- what you ask for by name opens a pane whatever the choice is: `dactyl browser URL`, `dactyl open URL` while the window is open, `Open Browser` in the palette and `Browser` in the menus
+  - the two commands also take a pane in the same worktree or folder
+  - they keep to `Sites that always open in my own browser`, for a site where you need the logins you have there: `accounts.google.com`
+  - without a window, `dactyl open` uses your own browser
+- in both lists `example.com` is that host and every host under it. `*.example.com` is only the hosts under it
+  - a host in both goes by the closer rule. when they are equal it opens in your own browser
+- `Open browser panes with` is the program: Dactyl's browser, a [block of your own](/plugins#a-block-that-shows-pages) that takes an address, or `Another program...`, a command such as `w3m {url}`. `{url}` stands for the address
 - a session on another machine always uses your own browser
 - when the program is no longer installed, a notice or the command names it, and the page opens in your own browser
 
@@ -53,33 +55,39 @@ from a terminal:
 
 ```sh
 dactyl links
-dactyl links open "w3m {url}"
+dactyl links click all
+dactyl links new off
+dactyl links pane "example.com, docs.example.org"
 dactyl links outside "accounts.google.com, github.com"
-dactyl links open dev.dactyl.browser
+dactyl links open "w3m {url}"
 ```
 
 both write `~/.config/dactyl/links.json` (or under `XDG_CONFIG_HOME`), which you can also edit:
 
 ```json
 {
-  "open": "dev.dactyl.browser",
+  "click": "listed",
+  "new": true,
+  "pane": ["example.com"],
   "outside": ["accounts.google.com"],
-  "pane": ["localhost"]
+  "open": "dev.dactyl.browser"
 }
 ```
 
-- `open` is a block type from `dactyl block types`, `outside` for your own browser, or a command
-- without `open`, a window that had `Open links in a browser pane` turned off keeps using your own browser
+- `click` is `none`, `localhost`, `listed`, `all` or `only-listed`, which is the list without localhost
+- `dactyl links pane` with a site also makes `click` use the list
+- `open` is a block type from `dactyl block types`, or a command. `outside` there sends the two commands to your own browser too
+- a file from before `click` keeps its meaning: with a program in `open`, or a list in `outside`, links open in a pane except for that list. with `open` set to `outside`, or `Open links in a browser pane` turned off, only the sites in `pane` do. a file with only a `pane` list has the default, and that list is used too
 
 ### programs that open a page
 
-a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-open`, which goes to your own browser. to send those pages through the setting too, add this to your shell's startup file:
+a sign-in command or a dev server that opens a page runs `$BROWSER`, or `xdg-open`, which goes to your own browser. to open them where a click on them would, add this to your shell's startup file:
 
 ```sh
 [ -n "$DC_TERMINAL_ID" ] && command -v rex-open >/dev/null && export BROWSER=rex-open
 ```
 
-- `rex-open` does what `dactyl open` does. it is on the `PATH` of terminals when the window started dactyl-core
+- `rex-open` is `dactyl open --as-click`. it is on the `PATH` of terminals when the window started dactyl-core
   - when dactyl-core was already running, for example from a `dactyl` command, it is not, and the line above leaves `BROWSER` as it was
 - whether `xdg-open` reads `$BROWSER` depends on your desktop. on some it asks the desktop first
 - Dactyl does not set `BROWSER` by itself yet
@@ -199,7 +207,7 @@ a javascript file in `~/.config/dactyl/page-tools/` is a command for the page. `
 
 ## settings
 
-open settings (<Keys>ctrl-,</Keys>) > blocks. `Browser` is under `Built in`: press `Change`. the palette's `Browser settings` and the `Options` button beside `Browser` in a pane's menus go there too.
+open settings (<Keys>ctrl-,</Keys>) > blocks. `Browser` is under `Built in`: press `Change`. the palette's `Settings: Browser` and the `Options` button beside `Browser` in a pane's menus go there too.
 
 | in settings | key | values |
 | --- | --- | --- |

@@ -10,6 +10,11 @@ on:
         type: choice
         options: [windows-2022, windows-2025]
         default: windows-2022
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
   pull_request:
     types: [labeled]
 
@@ -17,13 +22,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}-${{ github.event.label.name }}
+  group: windows-${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
 jobs:
   files:
     # when the windows label is added. add it again for another run
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'windows'
+    if: inputs.full || github.event_name == 'workflow_dispatch' || github.event.label.name == 'windows'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

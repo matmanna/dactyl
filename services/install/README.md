@@ -40,7 +40,7 @@ curl -fsSL https://get.dactyl.fly | sh
    - when the change fails for another reason, the program is used as it came too, and the next install or update takes it again
    - on macos `Dactyl.app` is made in both cases, with its own name and icon around that program. when the app itself cannot be written or signed the installer stops, and the installed one stays
 5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
-6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
+6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none or it is unchanged from an earlier version
 7. warns when no vulkan driver is installed
 
 - all downloads are checked before anything installed is replaced
@@ -82,10 +82,12 @@ curl -fsSL https://get.dactyl.fly | sh
 - `VERSION` at the repo root holds the dactyl version; `core/crates/dactyl-core/Cargo.toml` holds dactyl-core's
 - when `core/` changed since the last tag, raise dactyl-core's version (and `core/Cargo.lock`), or `dcore update` says it is up to date. `tools/check.sh core` fails until then
 - move `clients/linux/mods/dactyl-whats-new/releases/next` to `releases/<version>`, then write its `summary` and pick its highlights: [how](../../clients/linux/mods/dactyl-whats-new/README.md). `tools/check.sh mods` and the release workflow fail without that folder
+- then `node site/tools/whats-new.mjs`, and commit what it changes: the version joins [the docs site's what's new](../../site/README.md#whats-new). `tools/check.sh site` fails until then. deploy the site once the release is out
 - copy `core/schema/hc.openrpc.json` over `core/schema/released.openrpc.json`
 - `app.lock` pins the window app: version and one sha256 per platform. `build-dist.sh` downloads it from herdr's release host and checks it
   - it stops when a text or picture of `clients/linux/setup/names.json` is not in a program it changes (`targets`) as often as the table says
   - after raising the version, look at the setup screen and for new texts and pictures with the name or the logo: the check only finds those that moved, and not a text whose last bytes the compiler now keeps elsewhere
+- run every suite on the commit you will tag, and wait for its `full` job: `gh workflow run full.yml --ref <branch>`
 - by tag: `git tag v$(cat VERSION) && git push origin v$(cat VERSION)`
   - `.github/workflows/release.yml` builds dactyl-core (linux x86_64 and aarch64 static musl, macos aarch64, windows x86_64), assembles, signs, deploys this worker and creates a GitHub release
     - `dist` runs `build-dist.sh` and holds no secret. it makes the hc shim, the packages and the apt and dnf repositories, unsigned
@@ -130,7 +132,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - `test-windows-real.py`, on windows only (`.github/workflows/windows.yml`): the real programs, when a pull request gets the `windows` label, and by hand. pictures and logs are in the run's files
   - `published`: this checkout's `install.ps1` against get.dactyl.fly with the release key, `dactyl update`, uninstall in two steps
   - `core`: start, run a command, a client that is killed, attach again, restart, stop, uninstall with a terminal running
-  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log` and its lines in the diagnostics view, no console left open, close and open again, uninstall
+  - `window`: open from the Start menu, Dactyl's layout, a drawn terminal, every mod's check, `app.log` and its lines in the diagnostics view, no console left open, the worktree list, go to directory, insert path, programs in a listed folder that must not run, files shown in explorer, the text for a bug report, close and open again, uninstall
   - `setup`: the window without dactyl-core, and the install that repairs it
   - `update`: `dactyl update` from the release before with a terminal running, and the window after it
   - `resume`: dactyl-core ended hard: a program that reported how to resume comes back, one that reported nothing is a shell again. dactyl-core does this only for a user without administrator rights, so `windows_user.py` makes one for the part and removes it. it refuses anywhere but on GitHub's own machines

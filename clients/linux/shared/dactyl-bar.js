@@ -1,3 +1,8 @@
+import { windowsPath, comparable } from "./dactyl-paths.js";
+
+// at start the window draws before it has the sessions, and an empty list then says nothing
+export const listComing = (machines) => machines.some((m) => m.layout === "loading");
+
 // each tab is listed in one place: under its session in the sidebar, or else in the bar
 export function tabsInBar({ always, shown, activity, session, unlisted }) {
   return always || !shown || activity || (Boolean(session) && unlisted === session);
@@ -58,14 +63,10 @@ export function dismissedByThisPress(record, of, now) {
   return Boolean(record?.at) && now - record.at < 200 && (record.of ?? null) === (of ?? null);
 }
 
-// C:\Users\me, C:/Users/me as git writes it, or \\server\share. a backslash is part of a name anywhere else
-const onWindows = (path) => /^([A-Za-z]:[\\/]|\\\\)/.test(path);
-const comparable = (path) => path.replace(/\//g, "\\").toLowerCase();
-
 export function tilde(path, home) {
   if (!home || !path) return path ?? "";
   if (path === home) return "~";
-  if (onWindows(home)) {
+  if (windowsPath(home)) {
     const inside = comparable(path.slice(0, home.length)) === comparable(home) && /^([\\/]|$)/.test(path.slice(home.length));
     return inside ? `~${path.slice(home.length)}` : path;
   }
@@ -74,7 +75,7 @@ export function tilde(path, home) {
 
 export function folderName(path) {
   const text = String(path ?? "");
-  return text.split(onWindows(text) ? /[\\/]/ : "/").filter(Boolean).pop() ?? "";
+  return text.split(windowsPath(text) ? /[\\/]/ : "/").filter(Boolean).pop() ?? "";
 }
 
 // the sessions to list. one of this computer with a tab on a machine is listed by that machine's dactyl-core too, under the same id

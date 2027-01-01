@@ -17,7 +17,7 @@ a plugin is what you install. a block is a kind of pane that a plugin, or Dactyl
   - one page shows first what will not work and which programs are not installed, then where it comes from and the commit, the commands, blocks and keys it adds, and the programs named in its source
   - programs and calls are read from its source, so one that a plugin puts together while it runs is not seen
   - `Add and turn on` adds it at the commit that page shows. `Cancel` keeps nothing
-- on the command line, the same facts and one question:
+- on the command line, the same facts and a question:
 
 ```sh
 dactyl plugin add owner/repo
@@ -35,8 +35,9 @@ dactyl plugin add ./clock
 
 what adding does not do
 
-- run anything in the repository: git hooks and build steps are skipped, and submodules are not fetched
-  - a plugin that needs a build, or a program that is not on this computer, says so, with a link to its readme
+- run anything in the repository unasked: git hooks are skipped, and submodules are not fetched
+  - a plugin that may need a build, or a program that is not on this computer, says so, with a link to its readme
+  - for a build, `dactyl plugin add` in a terminal asks for the command its readme gives, shows it, and runs it once you say yes. the window and `--yes` build nothing
 - fetch by itself later. an update is fetched when you ask for one
 
 ## tried in dactyl
@@ -117,7 +118,7 @@ plugins, blocks and `init.lua` run lua in its own process, with limits. they cat
 
 - a script can still do whatever the api permits: run commands, read and write your files, type into terminals
 - off inside lua: loading native code, `ffi`, precompiled bytecode. `io`, `os` and `require` of lua files stay
-- the lua process: no forking, limits on memory, cpu time, file size and calls
+- the lua process: no forking, limits on memory, cpu time, file size and calls. macos has no memory limit
 - in a transient systemd user scope when there is one to ask
 - [defaults and how to change them](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/README.md#safety)
 
@@ -174,7 +175,7 @@ dactyl plugin check owner/repo --json
 your own block type or terminal program can take the place of Dactyl's browser pane. it can do any of these:
 
 - take links
-  - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open web links in`
+  - a block type: declare a string option named `url`, and no other required option. it is then a choice in settings > terminal > `Open browser panes with`
 
     ```lua
     rex.block_type{
@@ -206,7 +207,7 @@ your own block type or terminal program can take the place of Dactyl's browser p
 | `{"do": "address"}` | nothing | `{"ok": true, "address": "https://..."}` |
 
   - answer `{"ok": false}` to anything else. more requests can be added
-  - without a socket, each link opens another pane, and `Reload page`, `Copy page address` and `Open page in my own browser` say that no page is open
+  - without a socket, each link opens another pane (or your own browser, when links may not open a new one), and `Reload page`, `Copy page address` and `Open page in my own browser` say that no page is open
 - icons: a page pane has Dactyl's web page icon. a site's own icon is not shown
 
 ## send to the agent beside a pane

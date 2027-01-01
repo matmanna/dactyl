@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
-import { agents, panes, run } from "herdr";
-import { deck, paneProgram } from "./dactyl-icons.js";
+import { agents, panes, run, spaces } from "herdr";
+import { field } from "./dactyl-field.js";
+import { deck, paneProgram, tabLabel } from "./dactyl-icons.js";
 import { promptIn, forgetPrompt, wasRefused } from "./dactyl-prompt.js";
 import { long, SHORT } from "./dactyl-reply.js";
 import { agentStates, lineOf, deckMark, workingDots, asleep } from "./dactyl-status.js";
@@ -18,7 +19,7 @@ function age(since) {
 
 const quiet = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
 
-const link = (t, id, label, action) => quiet(div().id(id)).flex_none().cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
+const link = (t, id, label, action) => quiet(div().id(id)).flex_none().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground))
   .on_click((_e, cx) => { cx.stop_propagation(); action(cx); }).child(label);
 
 const wrong = (t, text) => div().w_full().text_size(12).text_color(t.needs ?? t.blocked).child(text);
@@ -26,7 +27,7 @@ const wrong = (t, text) => div().w_full().text_size(12).text_color(t.needs ?? t.
 // what the agent asks, and its options as it words them. options wait until all of the text was shown
 function question(t, address, p, ground, replies) {
   const cut = long(p) && !replies.whole.has(p.key);
-  const option = ({ label, more }, i) => quiet(h_flex().id(`ask-${i + 1}-${address}`)).w_full().px(8).py(4).gap(8).items_start().rounded(8).cursor_pointer()
+  const option = ({ label, more }, i) => quiet(h_flex().id(`ask-${i + 1}-${address}`)).w_full().px(8).py(4).gap(8).items_start().rounded(8)
     .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); replies.pick(address, p, String(i + 1), cx); })
     .child(div().w(10).flex_none().text_size(12).text_color(t.dim).child(String(i + 1)))
@@ -41,10 +42,10 @@ function question(t, address, p, ground, replies) {
     .when(wasRefused(address), (e) => e.child(wrong(t, "The question changed, so nothing was sent")));
 }
 
-function field(t, address, ground, replies) {
+function replyBox(t, address, ground, replies) {
   return quiet(v_flex().id(`reply-${address}`)).on_click((_e, cx) => cx.stop_propagation()).mt(6).w_full().gap(6)
     .child(div().w_full().px(10).py(6).rounded(10).border(1).border_color(t.select ?? t.accent).bg(ground).opacity(replies.busy ? 0.6 : 1)
-      .child(Textarea.new(replies.input).w_full().text_size(12.5).text_color(t.foreground)))
+      .child(field(t, replies.input, 12.5, { draw: (s) => Textarea.new(s) })))
     .when(Boolean(replies.refused), (e) => e.child(wrong(t, replies.refused)));
 }
 
@@ -84,7 +85,9 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
       const ask = key === "blocked" && ["permission", "question"].includes(report?.kind) ? promptIn(a.address, cx) : null;
       if (key !== "blocked") forgetPrompt(a.address);
       const urgent = key === "blocked" || key === "failed";
-      const title2 = report?.title || a.tab_name || a.space_name || "session";
+      const tab = spaces().find((s) => s.id === a.space)?.tabs?.find((x) => x.id === a.tab);
+      // a tab nobody named has its number for a name
+      const title2 = report?.title || (tab && pane && !tab.named ? tabLabel(tab, pane) : a.tab_name) || a.space_name || "session";
       const chip = urgent ? (t.needs ?? t.blocked) : t.muted;
       const id = `agent-${a.address}`;
       const open = replies.open === a.address;
@@ -94,7 +97,7 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
       const sent = replies.sentTo(a.address, key);
       cards.push({ address: a.address, state: key, row: rows.length });
       rows.push(
-        h_flex().id(`agent-${a.address}`).w_full().flex_none().px(10).pt(9).pb(10).gap(10).items_start().rounded(16).cursor_pointer()
+        h_flex().id(`agent-${a.address}`).w_full().flex_none().px(10).pt(9).pb(10).gap(10).items_start().rounded(16)
           .border(1).border_color(chosen ? t.select ?? t.accent : pane?.focused ? t.border : "#00000000")
           .when(Boolean(pane?.focused), (e) => e.bg(t.current ?? t.raised))
           .when(key === "done" && !chosen && !open, (e) => e.opacity(0.7))
@@ -115,7 +118,7 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
             .when(Boolean(said) && !ask, (x) => x.child(
               h_flex().mt(5).self_start().max_w_full().px(10).py(3).rounded(10).bg(ground)
                 .child(div().truncate().text_size(12).text_color(chip).child(said))))
-            .when(open, (x) => x.child(field(t, a.address, ground, replies)))
+            .when(open, (x) => x.child(replyBox(t, a.address, ground, replies)))
             .when(chosen, (x) => x.child(hints(t, keysFor(ask, takes, open, Boolean(ask) && long(ask) && !replies.whole.has(ask.key), Boolean(replies.anyway))))))
       );
     }

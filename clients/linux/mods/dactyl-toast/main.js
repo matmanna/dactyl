@@ -6,6 +6,7 @@ import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.j
 import { noticeOf, kindOf, wanted } from "./dactyl-notice.js";
 import { keepMissed, noDesktop } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
+import { WELCOME } from "./dactyl-welcome.js";
 import { onMac, noticeArgs, notifyOutside } from "./dactyl-desktop.js";
 
 const DOT = { error: "failed", warning: "blocked", success: "done", info: "accent" };
@@ -54,7 +55,9 @@ export default class DactylToast extends View {
     const w = window();
     // the window is not in front: hand the notification to the desktop and show nothing here
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
-    if (!checking() && !wanted(shared("dactyl.notify"), kind, this.away)) {
+    // Rex sessions arrive in a layout of their own while the welcome page is open
+    const arriving = p.title === "Layout changed elsewhere" && panes().some((x) => x.mod === WELCOME);
+    if (!checking() && (arriving || !wanted(shared("dactyl.notify"), kind, this.away))) {
       this.hidden = true;
       closeOverlay(p.overlay);
       return;
@@ -92,10 +95,10 @@ export default class DactylToast extends View {
     const mark = this.agent
       ? deck([this.agent.program], 28, { id: "toast-deck", ring: bg, tooltip: false, ...deckMark(this.agent.state, t) })
       : p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"] ?? t.accent);
-    const button = (id, action) => div().id(id).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+    const button = (id, action) => div().id(id).flex_none().flex().items_center().justify_center().rounded(6)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); });
-    return h_flex().id("dactyl-toast").size_full().pl(12).pr(8).py(8).gap(10).items_center().bg(bg).cursor_pointer()
+    return h_flex().id("dactyl-toast").size_full().pl(12).pr(8).py(8).gap(10).items_center().bg(bg)
       .on_hover((hover, cx) => { this.hover = hover; cx.notify(); })
       .on_click(() => {
         if (p.action?.name && !note.act) run(p.action.name, p.action.args ?? {});
@@ -107,7 +110,7 @@ export default class DactylToast extends View {
         .when(Boolean(note.body), (e) => e.child(
           div().id("toast-body").w_full().max_h(30).overflow_y_scroll().line_height("15px").text_size(12).text_color(t.muted).child(String(note.body)))))
       .child(v_flex().flex_none().h_full().items_end().justify_between()
-        .child(button("toast-close", () => closeOverlay(p.overlay)).size(18).text_color(t.dim)
+        .child(button("toast-close", () => closeOverlay(p.overlay)).size(18).text_color(t.dim).tooltip("Dismiss")
           .when(!this.hover, (e) => e.invisible())
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
           .child(svg("mods/dactyl-toast/x.svg").size(11)))

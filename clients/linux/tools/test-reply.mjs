@@ -8,7 +8,7 @@ const clock = fakeClock();
 const world = { all: [], screen: {}, ran: [], execs: [], argv: [], files: {}, result: { code: 0, stdout: "sent\n", stderr: "" }, shared: {}, core: "dactyl" };
 globalThis.H = {
   terminals: () => world.all.map((t) => ({ ...t, status_ms: null })), agents: () => world.all.map((t) => ({ address: t.address, space_name: t.address, since: t.status_ms, report: t.report, status: t.report?.state })),
-  panes: () => [{ pane: "p9", focused: true, terminal: "t9" }], spaces: () => [], machines: () => [], theme: () => ({}),
+  panes: () => [{ pane: "p9", focused: true, terminal: "t9" }, ...(world.panes ?? [])], spaces: () => world.spaces ?? [], machines: () => [], theme: () => ({}),
   terminalRows: (address, from, count) => {
     const rows = world.screen[address].split("\n").map((line) => ({ cells: [...line].map((text) => ({ text, wide: false })), wrapped: false }));
     return { total: rows.length, rows: rows.slice(from, from + count) };
@@ -205,6 +205,16 @@ eq("then the list", left, 1);
 
 press("enter");
 eq("enter goes to the pane", sent(), ["agent.focus t3"]);
+const tab = { id: "b1", named: false, title: "\u03c0 > Fix the cart total" };
+const drawn = H.agents;
+H.agents = () => drawn().map((a) => ({ ...a, space: "s1", tab: "b1", tab_name: "2" }));
+world.spaces = [{ id: "s1", tabs: [tab] }];
+world.panes = [{ pane: "p3", terminal: "t3", program: { key: "omp", name: "omp", agent: true }, title: tab.title, cwd: "/home/demo/shop" }];
+check("a card in a tab nobody named has the agent's title", words(card("t3")).includes("Fix the cart total") && !words(card("t3")).includes("2"));
+tab.named = true;
+check("else the name it was given", words(card("t3")).includes("2"));
+H.agents = drawn;
+
 world.core = "herdr";
 const other = { hover: null, replies: new Replies(cx, { leave() {}, scroll() {} }) };
 await settle();

@@ -11,7 +11,7 @@
   <a href="DESIGN.md">design</a>
 </p>
 
-a desktop terminal for people who run several coding agents across a client and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source. it is a beta: [what works](https://dactyl.fly/compare) and [what is missing](https://dactyl.fly/roadmap).
+a desktop terminal for people who run several coding agents across a client and remote machines. it builds on herdr's server and aims for rex's simplicity and polish, as open source. it is a beta: [what works](https://dactyl.fly/compare) and [is missing](https://dactyl.fly/roadmap).
 
 <p align="center">
   <a href="https://youtu.be/oC3T5oFub-k"><img src="brand/film-thumbnail.webp" width="100%" alt="the dactyl mascot asleep, drawn in glowing pixels, with a youtube play button"></a>
@@ -43,9 +43,9 @@ update it with `dactyl update`.
 
 ```sh
 curl -fsSL https://get.dactyl.fly | sh
-~/.local/bin/dactyl-app
 ```
 
+- then open Dactyl from the Applications folder of your home, or with spotlight
 - apple silicon, and macos 12 or newer
 - it needs apple's command line tools (`xcode-select --install`), which bring python 3
 - it installs for one user
@@ -62,7 +62,7 @@ powershell -c "irm https://get.dactyl.fly/install.ps1 | iex"
 
 - then open Dactyl from the Start menu
 - x86_64, and the OpenSSH client, for `ssh-keygen`
-- it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane
+- it brings the window and dactyl-core. `dactyl` there has only `update`: no agent hooks, `rex` command, lua, plugins or browser pane. the ports list and desktop notifications are missing too
 
 </details>
 
@@ -125,7 +125,7 @@ programs.dactyl.enable = true;
 <tr><td width="50%" valign="top"><img src="site/img/13-custom-blocks.webp" width="100%" alt="a deploy board drawn by a lua script in a pane beside a terminal"></td><td width="50%" valign="top"><img src="site/img/15-rex-cli.webp" width="100%" alt="the dactyl command making a session, typing into it and reading its screen, beside a lua script that runs two checks in their own tabs"></td></tr>
 <tr><td width="50%" valign="top"><b>custom rex blocks</b> <i>[experimental]</i><b>.</b> panes drawn by your own lua scripts, defined with rex's <code>rex.block_type</code>.</td><td width="50%" valign="top"><b>rex-compatible cli and scripting</b> <i>[experimental]</i><b>.</b> <code>dactyl</code> takes rex's commands and runs its lua scripts.</td></tr>
 <tr><td width="50%" valign="top"><img src="site/public/img/browser-split.webp" width="100%" alt="a terminal on the left and a web page in the pane on the right"></td><td width="50%" valign="top"><img src="site/img/17-plugins.webp" width="100%" alt="a terminal where dactyl plugin add installed a plugin, a coding agent at work below it, and the plugin's list of pull requests in the pane on the right"></td></tr>
-<tr><td width="50%" valign="top"><b>browser pane.</b> <code>dactyl browser localhost:3000</code>, or ctrl-click on a link, opens the page beside the terminal. it has tabs, and settings picks the browser and its own logins or your browser's.</td><td width="50%" valign="top"><b>plugins</b> <i>[experimental]</i><b>.</b> <code>dactyl plugin add owner/repo</code>, or <code>Add plugin</code> in the command palette, adds blocks and commands from a git repository. works with plugins written for rex.</td></tr>
+<tr><td width="50%" valign="top"><b>browser pane.</b> <code>dactyl browser localhost:3000</code>, or ctrl-click on a localhost link, opens the page beside the terminal. it has tabs, and settings picks the browser and its own logins or your browser's.</td><td width="50%" valign="top"><b>plugins</b> <i>[experimental]</i><b>.</b> <code>dactyl plugin add owner/repo</code>, or <code>Add plugin</code> in the command palette, adds blocks and commands from a git repository. works with plugins written for rex.</td></tr>
 </table>
 
 ## benchmarks

@@ -759,6 +759,29 @@ t.press("\x1b[200~x")
 time.sleep(0.2)
 t.press("y\x1b[201~")
 check("a paste split over two reads is one paste", t.expect("5 notes") and "\nxy" in t.frame(), t.frame())
+
+
+def write_all(t, data):
+    os.set_blocking(t.fd, False)
+    while data:
+        try:
+            data = data[os.write(t.fd, data[:4096]):]
+        except BlockingIOError:
+            t.pump(0.01)
+    os.set_blocking(t.fd, True)
+
+
+t.seen = b""
+write_all(t, b"\x1b[200~" + b"t" * 1200000 + b"\x1b[201~")
+# writing the rest can take a mac longer than the notice stays
+said = until(lambda: (t.pump(), b"over 1 MiB" in t.seen)[1])
+check("a paste of 1.2 MB is left out and says so", said and "5 notes" in t.frame() and " Note" not in t.frame(), (said, t.frame()))
+write_all(t, b"\x1b[200~" + b"t" * 1200000)
+t.pump(0.2)
+t.press("t")
+for _ in range(40):
+    t.pump(0.05)
+check("one that never ends stops after a silence", "5 notes" in t.frame() and " Note" not in t.frame(), t.frame())
 t.press("t")
 check("a timer asks", t.expect(" Note"), t.frame())
 paste(t, "ab\ncd\tef\n")

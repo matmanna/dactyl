@@ -1,12 +1,25 @@
 // every git call the window makes, run in a session's folder
 import { exec } from "herdr";
+import { onWindows, kindOf } from "./dactyl-host.js";
+import { windowsPath, joinPath } from "./dactyl-paths.js";
 
 // a folder's own config can name a program for git to ask about changes, and a status would write the index and run its hooks
 const OPTIONS = ["-c", "core.fsmonitor=false", "--no-optional-locks", "--no-pager"];
 // in a partial clone even a read can fetch, and older git knows only the second name
 const OFFLINE = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL="];
 
-export const git = (args, { fetch = false, ...options } = {}) => exec("env", [...(fetch ? [] : OFFLINE), "git", ...OPTIONS, ...args], options);
+export async function git(args, { fetch = false, ...options } = {}) {
+  if (!onWindows(options.on)) return exec("env", [...(fetch ? [] : OFFLINE), "git", ...OPTIONS, ...args], options);
+  let done;
+  try {
+    done = await exec("git", [...(fetch ? [] : ["--no-lazy-fetch"]), ...OPTIONS, ...args], options);
+  } catch (e) {
+    throw /program not found/i.test(e?.message ?? e) ? new Error("Git is not installed") : e;
+  }
+  // from 2.45. an older one stops at the option it does not know, so it cannot fetch either
+  if (done.code === 129 && /no-lazy-fetch/.test(done.stderr)) throw new Error("This needs git 2.45 or newer");
+  return done;
+}
 
 // a submodule has its own config, so only its commit is compared
 export const STATUS = ["status", "--porcelain", "--ignore-submodules=dirty"];
@@ -40,11 +53,18 @@ export const readPrograms = (options) => listed(options, false);
 
 const HOOKS = 'cd -- "$1" 2>/dev/null || exit 0; shift; for h; do [ ! -x "$h" ] || echo "$h"; done';
 
+// git for windows runs a hook that is there, and also looks for it as a program. one that cannot be read counts
+async function hooksOnWindows(folder, hooks) {
+  const there = await Promise.all(hooks.map(async (h) => (await kindOf(joinPath(folder, h))) ?? (await kindOf(joinPath(folder, `${h}.exe`)))));
+  return hooks.filter((_h, i) => there[i]);
+}
+
 async function withHooks(named, hooks, options) {
   const [dir, common] = await Promise.all([["--git-path", "hooks"], ["--git-common-dir"]].map((a) => git(["rev-parse", ...a], options)));
   if (dir.code !== 0 || common.code !== 0) return UNKNOWN;
   const at = dir.stdout.replace(/\n$/, "");
   if (at !== `${common.stdout.replace(/\n$/, "")}/hooks`) return named;
+  if (onWindows(options.on)) return [...named, ...(await hooksOnWindows(windowsPath(at) || at.startsWith("/") ? at : joinPath(options.cwd, at), hooks))];
   const found = await exec("sh", ["-c", HOOKS, "sh", at, ...hooks], options);
   return [...named, ...(found.code === 0 ? found.stdout.split("\n").filter(Boolean) : UNKNOWN)];
 }

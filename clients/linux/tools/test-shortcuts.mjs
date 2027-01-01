@@ -11,15 +11,17 @@ process.on("exit", () => rmSync(out, { recursive: true, force: true }));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
 const stubs = {
   herdr: ["keys", "shared", "appHome", "readTextFile", "writeTextFile", "notify", "checking", "layout", "layoutOptions", "setShared", "run", "exec", "focused",
-    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals"]
+    "home", "openOverlay", "closeOverlay", "window", "spaces", "panes", "terminals", "theme", "props"]
     .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),
   "gpui-kit": "export const div = () => {};",
   "gpui-base": "export const v_flex = () => {}, h_flex = () => {}; export const InputState = { new: () => ({ on() {}, focus() {}, set_value() {}, set_selected_range() {}, value: () => '' }) }; export const ScrollHandle = { new: () => ({}) };",
   "dactyl-scroll": "export class Elastic {}",
+  "dactyl-field": "import { InputState } from './gpui-base.js'; export const newField = (_cx, o) => InputState.new(o), field = () => {};",
+  "dactyl-scrollbar": "export const scrollbar = (_id, area) => area;",
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));
-for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
+for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-host.js", "shared/dactyl-paths.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "shared/dactyl-tabs.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
 const load = (name) => import(join(out, name));
@@ -53,7 +55,7 @@ eq("every top bar command has one", handled.filter(guessed), []);
 const stock = [...COMMANDS.map(([command, args]) => (Object.keys(args).length ? JSON.stringify({ command, args }) : command)), ...HIDDEN];
 eq("every herdr-app command has one", stock.filter(guessed), []);
 eq("every action offered has one", LISTED.filter(guessed), []);
-eq("split names", ["dactyl-topbar.split_auto", "dactyl-topbar.split_left"].map((a) => nameFor(a).title), ["Split automatically", "Split left"]);
+eq("split names", ["dactyl-topbar.split_auto", "dactyl-topbar.split_left"].map((a) => nameFor(a).title), ["Split pane best fit", "Split pane left"]);
 
 // keys
 eq("a shifted symbol is one key", [m.norm("ctrl-?"), m.norm("ctrl-shift-/")], ["ctrl-shift-/", "ctrl-shift-/"]);
@@ -71,8 +73,8 @@ eq("nothing is changed in a new home", list(fresh()).filter((r) => r.changed).ma
 eq("no shipped key does two things", list(defaults).flatMap((r) => r.keys).filter((k, i, all) => all.indexOf(k) !== i), []);
 eq("all of an action's keys are on one row", find("Command palette").keys, ["ctrl-shift-p"]);
 eq("an action with no key is listed", find("Rename pane").keys, []);
-eq("filter by name", m.filterRows(list(defaults), "split auto").map((r) => r.title), ["Split automatically"]);
-eq("filter by key", m.filterRows(list(defaults), "ctrl+alt+enter")[0].title, "Split automatically");
+eq("filter by name", m.filterRows(list(defaults), "split best").map((r) => r.title), ["Split pane best fit"]);
+eq("filter by key", m.filterRows(list(defaults), "ctrl+alt+enter")[0].title, "Split pane best fit");
 eq("a key search is one press", m.filterRows(list(defaults), "ctrl shift t").map((r) => r.title), ["New tab", "Undo close"]);
 
 // changes, each checked against what the window would then do
@@ -84,18 +86,18 @@ const zoom = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-alt-
 eq("an added key is written", zoom.global["ctrl-alt-9"], "pane.zoom");
 eq("and the others stay", find("Zoom pane", zoom).keys, ["ctrl-shift-z", "ctrl-shift-enter", "ctrl-alt-9"]);
 eq("the row is marked changed", find("Zoom pane", zoom).changed, true);
-const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-shift-w");
+const tab = m.assign(fresh(), defaults, "dactyl", find("Close tab"), "ctrl-alt-8", "ctrl-alt-w");
 eq("a layout's action is written to every dactyl layout", ["dactyl", "dactyl-glass", "dactyl-frost"].map((l) => run(tab, "ctrl-alt-8", l)),
   Array(3).fill("dactyl-topbar.close_tab"));
-eq("the replaced key is gone everywhere", [run(tab, "ctrl-shift-w"), tab.global["ctrl-shift-w"]], [null, undefined]);
+eq("the replaced key is gone everywhere", [run(tab, "ctrl-alt-w"), tab.global["ctrl-alt-w"]], [null, undefined]);
 eq("the other action is named", m.owner(fresh(), "dactyl", "ctrl-shift-t", find("Zoom pane").id), "New tab");
 const moved = m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-shift-t");
 eq("moving a key leaves it on one action", [find("Zoom pane", moved).keys.includes("ctrl-shift-t"), find("New tab", moved).keys], [true, []]);
 eq("a shifted symbol replaces its other spelling", Object.keys(m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-}").global)
   .filter((k) => m.norm(k) === "ctrl-shift-]"), ["ctrl-}"]);
 eq("a terminal key taken for the window leaves the terminal", m.assign(fresh(), defaults, "dactyl", find("Zoom pane"), "ctrl-shift-c").terminal["ctrl-shift-c"], undefined);
-const gone = m.remove(fresh(), "dactyl", find("Show or hide the sidebar").id, "ctrl-shift-s");
-eq("removing takes the global and the layout entry", [run(gone, "ctrl-shift-s"), find("Show or hide the sidebar", gone).keys], [null, ["ctrl-shift-b"]]);
+const gone = m.remove(fresh(), "dactyl", find("Toggle sidebar").id, "ctrl-shift-s");
+eq("removing takes the global and the layout entry", [run(gone, "ctrl-shift-s"), find("Toggle sidebar", gone).keys], [null, ["ctrl-shift-b"]]);
 eq("reset puts an action back", list(m.reset(zoom, defaults, "dactyl", find("Zoom pane", zoom))).filter((r) => r.changed), []);
 eq("reset after a move says who holds the key", m.taken(moved, "dactyl", find("New tab", moved)).map((t) => t.title), ["Zoom pane"]);
 const back = m.reset(moved, defaults, "dactyl", find("New tab", moved));

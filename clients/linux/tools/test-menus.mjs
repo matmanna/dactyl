@@ -36,7 +36,8 @@ const herdr = {
   themes: () => [{ name: "dactyl-light", light: true, colors: {} }],
   layout: () => null,
   keys: () => [],
-  settings: () => ({}),
+  window: () => null,
+  settings: () => app.settings ?? {},
   layoutOptions: () => app.options ?? {},
   checking: () => false,
   readTextFile: (p) => later(() => app.files[p] ?? null),
@@ -66,18 +67,19 @@ function load(path) {
   return file;
 }
 
-const cx = { spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";
 const SETTINGS = "/app/settings.json";
 const session = [{ id: "s1", name: "web", machine: null, tabs: [{ id: "tb1", active: true }] }];
 
+const { FromPointer, lift, menuMove } = await import(load("shared/dactyl-menus.js"));
 const { default: Menu } = await import(load("mods/dactyl-menu/main.js"));
 const menu = (props, files = {}, more = {}) => {
   reset({ props, files, spaces: session, ...more });
   const view = new Menu();
-  Object.assign(view, { at: 0, mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
+  Object.assign(view, { at: 0, spot: new FromPointer(true), mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
   return view;
 };
 const pick = async (view, label) => {
@@ -108,7 +110,7 @@ await settle();
 eq("renaming a group is saved", json(GROUPS)?.list[0].name, "office");
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
-view.mode = "delete";
+view.choose(view.items().findIndex((i) => i.label === "Delete group"), cx);
 view.appear = { on: (el) => el };
 view.render(cx);
 app.keyed({ key: "enter" }, cx);
@@ -122,15 +124,6 @@ eq("match system is saved", json(SETTINGS), { zoom: 1 });
 
 await pick(menu(space, grouped(), { refuse: true }), "Move to play");
 eq("a failed write says so", app.notices.map((n) => n.title), ["Not saved"]);
-
-const { default: Welcome } = await import(load("mods/dactyl-welcome/main.js"));
-reset();
-const welcome = new Welcome();
-welcome.hop = () => {};
-welcome.pick("sidebar", "left", cx);
-welcome.start(cx);
-await settle();
-eq("a welcome choice made just before closing is saved", json(SETTINGS)?.layouts?.dactyl, { sidebar: "left" });
 
 const { askClose, asksForWindow, closePlan, runningName } = await import(load("shared/dactyl-close.js"));
 const { endedText, endedWith } = await import(load("shared/dactyl-bar.js"));
@@ -195,6 +188,17 @@ const withBlocks = (list) => {
 };
 eq("no blocks, nothing about them in the menu", withBlocks([]).items().some((i) => i.head === "Blocks"), false);
 eq("blocks are listed in the pane's menu", withBlocks([block]).items().filter((i) => i.head === "Blocks").map((i) => i.label), ["Clock"]);
+const { default: PaneMenu } = await import(load("mods/dactyl-pane-menu/main.js"));
+for (const [name, open] of [["terminal", () => menu(beside, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }] })],
+  ["pane", () => { reset({ props: { pane: "p1" } }); return Object.assign(new PaneMenu(), { at: 0 }); }]]) {
+  view = open();
+  eq(`with the tab bar shown the ${name} menu has no row for it`, view.items().some((i) => i.label === "Show the tab bar"), false);
+  app.options = { bar_hidden: true };
+  const row = view.items().find((i) => i.label === "Show the tab bar");
+  view.choose(name === "pane" ? row : view.items().findIndex((i) => i.label === row.label), cx);
+  await settle();
+  eq(`with it hidden the ${name} menu brings it back`, [json(SETTINGS)?.layouts?.dactyl?.bar_hidden, app.closed], [false, true]);
+}
 const paneOf = (argv) => {
   const view = withBlocks([block]);
   app.terminals = [{ address: "t1", pid: 5, argv }];
@@ -260,5 +264,40 @@ view = withBlocks([]);
 app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", line: "init.lua:2: oops" };
 await pick(view, "init.lua has an error");
 eq("a broken init.lua opens from the menu", app.ran.map((r) => [r[0], r[1].argv?.at(-1)]), [["terminal.open", "/h/init.lua"]]);
+const { below, placeAt } = await import(load("shared/dactyl-status.js"));
+const button = { x: 600, y: 12, width: 40, height: 32 };
+const at = (zoom, f) => { app.settings = { zoom }; return f(); };
+eq("a menu opens under its button, 6 px lower, at every zoom", [0.5, 1, 1.5].map((z) => at(z, () => below(button, 200))), [{ x: 600, y: 47 }, { x: 600, y: 50 }, { x: 600, y: 53 }]);
+eq("and its right edge meets the button's", [0.5, 1, 1.5].map((z) => at(z, () => below(button, 200, "right", 4)).x + 200 * z), [640, 640, 640]);
+eq("one too wide for that stays in the window", at(1.5, () => below(button, 500, "right")).x, 8);
+eq("a menu from the keyboard keeps clear of the bar", at(1.5, () => placeAt(60, 60)), { x: 90, y: 90 });
+app.settings = {};
+
+eq("a menu with room under the pointer stays there", lift(270, 600, 900), 0);
+eq("one without ends at the pointer", [lift(270, 700, 900), lift(270, 892, 900)], [192, 0]);
+eq("and never leaves the window", [lift(270, 150, 300), lift(400, 150, 300)], [14, 0]);
+const pointer = { x: 50, y: 860 };
+globalThis.window = { mouse_position: () => ({ ...pointer }), viewport_size: () => ({ width: 1400, height: 900 }) };
+const mouse = new FromPointer();
+eq("a menu from the mouse starts on no item, one from the keyboard on the first", [mouse.first, new FromPointer(true).first], [-1, 0]);
+eq("a second click where the menu opened is no choice", mouse.still(), true);
+pointer.y -= 30;
+eq("one after the pointer moved is", mouse.still(), false);
+mouse.turn();
+eq("until the menu asks its next question there", mouse.still(), true);
+const { now } = Date;
+Date.now = () => now() + 600;
+eq("a click there well after it opened is a choice", mouse.still(), false);
+Date.now = now;
+const startsAt = (props) => { reset({ props }); const view = new PaneMenu(); view.init({}, cx); return view.at; };
+eq("a pane's menu starts on its first item from the keyboard, on none from its button", [startsAt({ overlay: "o1" }), startsAt({ overlay: "o1", pane: "p1" })], [0, -1]);
+delete globalThis.window;
+
+const labels = ["Rename pane", "Split right", "Split down", "Close pane"];
+const press = (key, at, more = {}) => menuMove({ key, ...more }, labels, at);
+eq("down and up from no item take the first and the last", [press("down", -1), press("up", -1)], [0, 3]);
+eq("home and end take the ends", [press("home", 2), press("end", 0)], [0, 3]);
+eq("a letter takes the next item it starts", [press("s", 0, { key_char: "s" }), press("s", 1, { key_char: "S" }), press("s", 2, { key_char: "s" })], [1, 2, 1]);
+eq("and leaves a shortcut or a letter of no item alone", [press("s", 0, { key_char: "s", modifiers: { control: true } }), press("z", 0, { key_char: "z" }), press("enter", 0)], [null, null, null]);
 rmSync(dir, { recursive: true, force: true });
 finish();

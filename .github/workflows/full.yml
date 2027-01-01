@@ -1,0 +1,78 @@
+name: full
+
+# every suite, for before a release and for a change that touches much. publishes nothing: no suite gets a secret.
+# bench only compares, so it is left out, and so is aur, which release.yml runs
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  # when the full label is added. add it again for another run
+  ci:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/ci.yml
+
+  compat:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/compat.yml
+
+  window:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/window.yml
+
+  core:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/core.yml
+
+  installer:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/installer.yml
+
+  linux-packages:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/linux-packages.yml
+
+  nix:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/nix.yml
+
+  nix-vm:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/nix-vm.yml
+
+  arm:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/arm.yml
+
+  windows-install:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/windows-install.yml
+
+  windows:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/windows.yml
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full'
+    uses: ./.github/workflows/macos.yml
+
+  full:
+    needs: [ci, compat, window, core, installer, linux-packages, nix, nix-vm, arm, windows-install, windows, macos]
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every suite passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null || { echo "::error::a suite failed, was cancelled or did not run"; exit 1; }

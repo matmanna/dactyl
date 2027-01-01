@@ -34,7 +34,7 @@ const host = {
 globalThis.H = new Proxy(host, { get: (t, k) => t[k] ?? (() => undefined) });
 
 const mod = "mods/dactyl-settings/";
-const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
+const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-bring.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
 const { default: Settings } = await load("main.js");
 const { parseBlocks } = await load("dactyl-blocks.js");
 
@@ -106,26 +106,51 @@ eq("escape goes back to the list", view.shown().map((r) => r.title), ["Browser",
 const { loadTerminalRows } = await load("rows-terminal.js");
 const links = () => JSON.parse(readFileSync(join(dir, "config/dactyl/links.json"), "utf8"));
 view.go(cx, "terminal");
-check("the rows for links wait for the command", !row("Open web links in"));
-await loadTerminalRows(view, { notify() {} });
-for (let i = 0; i < 100 && !view.links; i++) await new Promise((done) => setTimeout(done, 50));
-eq("links open in the browser pane at first", row("Open web links in").shown, "Browser");
-eq("the choices are the blocks that take an address, the person's own browser and a command",
-  row("Open web links in").options.map((o) => o.label), ["Browser", "My own browser", "Another program..."]);
-check("the rows draw", has("Open web links in") && has("Sites that always open in my own browser") && has("Sites that always open in a pane"));
-view.act(cx, row("Open web links in"));
-view.act(cx, view.shown().find((r) => r.title === "My own browser"));
-await settle();
-eq("a choice is written and shown", [links(), row("Open web links in").shown], [{ open: "outside" }, "My own browser"]);
+const CLICKS = "Links that open in a browser pane", NEW = "Open a new pane when the tab has none", PROGRAM = "Open browser panes with", OUTSIDE = "Sites that always open in my own browser";
+const linkTitles = () => view.shown().filter((r) => r.id.startsWith("links_")).map((r) => r.title);
+const choose = async (title, label) => { view.act(cx, row(title)); view.act(cx, view.shown().find((r) => r.title === label)); await settle(); };
+const type = async (title, text) => { view.act(cx, row(title)); view.query = text; view.act(cx, view.shown()[0]); await settle(); };
+check("the rows for links wait for the command", !linkTitles().length);
+const loadLinks = async () => {
+  view.links = null;
+  await loadTerminalRows(view, { notify() {} });
+  for (let i = 0; i < 100 && !view.links; i++) await new Promise((done) => setTimeout(done, 50));
+};
+await loadLinks();
+eq("only links to this computer open in a browser pane at first", [row(CLICKS).shown, row(CLICKS).note, row(NEW).value, row(PROGRAM).shown], ["Localhost only", "Other links open in your own browser", true, "Browser"]);
+eq("with no list, as none would matter", linkTitles(), [CLICKS, NEW, PROGRAM]);
+eq("the choices", row(CLICKS).options.map((o) => o.label), ["None", "Localhost only", "Localhost and listed sites", "All"]);
+eq("the programs are the blocks that take an address, and a command", row(PROGRAM).options.map((o) => o.label), ["Browser", "Another program..."]);
+check("the rows draw", [CLICKS, NEW, PROGRAM].every(has));
 
-view.act(cx, row("Open web links in"));
+row(NEW).set(cx, false);
+await settle();
+eq("no new pane is written", [links(), row(NEW).value], [{ new: false }, false]);
+
+await choose(CLICKS, "None");
+eq("with none, the rows about panes for links go", [links().click, row(CLICKS).note, linkTitles()], ["none", undefined, [CLICKS, PROGRAM]]);
+await choose(CLICKS, "Localhost and listed sites");
+eq("a list is asked for with listed sites", [links().click, linkTitles(), row("Listed sites").shown], ["listed", [CLICKS, "Listed sites", NEW, PROGRAM], "None"]);
+await type("Listed sites", "example.com, docs.dev");
+eq("listed sites are written", [links().pane, links().click, row("Listed sites").shown], [["example.com", "docs.dev"], "listed", "example.com, docs.dev"]);
+await choose(CLICKS, "All");
+eq("with all, sites can be left out", [links().click, linkTitles()], ["all", [CLICKS, OUTSIDE, NEW, PROGRAM]]);
+
+await type(OUTSIDE, "accounts.google.com, github.com");
+eq("sites are written", [links().outside, row(OUTSIDE).shown], [["accounts.google.com", "github.com"], "accounts.google.com, github.com"]);
+await choose(CLICKS, "Localhost only");
+check("those stay in sight, as commands keep to them too", linkTitles().includes(OUTSIDE));
+await type(OUTSIDE, "");
+eq("an empty list removes them", [links().outside, linkTitles()], [[], [CLICKS, NEW, PROGRAM]]);
+
+view.act(cx, row(PROGRAM));
 view.act(cx, view.shown().find((r) => r.title === "Another program..."));
 view.query = "helium --app={url}";
 check("a command is asked for on its own page", has("Type its command. {url} stands for the address") && has("Use helium --app={url}"));
 view.act(cx, view.shown()[0]);
 await settle();
-eq("and is written", [links().open, row("Open web links in").shown, view.pick], ["helium --app={url}", "helium --app={url}", null]);
-view.act(cx, row("Open web links in"));
+eq("and is written, with the links it is for as they were", [links().open, links().click, row(PROGRAM).shown, view.pick], ["helium --app={url}", "localhost", "helium --app={url}", null]);
+view.act(cx, row(PROGRAM));
 view.act(cx, view.shown().find((r) => r.title === "Another program..."));
 eq("it is there to edit the next time", view.query, "helium --app={url}");
 view.query = "no-such-program {url}";
@@ -133,16 +158,13 @@ view.act(cx, view.shown()[0]);
 await settle();
 eq("a program that is not installed is refused", [world.toasts.at(-1).title, links().open], ["Not saved", "helium --app={url}"]);
 
-view.act(cx, row("Sites that always open in my own browser"));
-view.query = "accounts.google.com, github.com";
-view.act(cx, view.shown()[0]);
-await settle();
-eq("sites are written", [links().outside, row("Sites that always open in my own browser").shown], [["accounts.google.com", "github.com"], "accounts.google.com, github.com"]);
-view.act(cx, row("Sites that always open in my own browser"));
-view.query = "";
-view.act(cx, view.shown()[0]);
-await settle();
-eq("an empty list removes them", [links().outside, row("Sites that always open in my own browser").shown], [[], "None"]);
+const before = (asked) => { writeFileSync(join(dir, "config/dactyl/links.json"), JSON.stringify(asked)); return loadLinks(); };
+await before({ open: "outside" });
+eq("a file from before that sent links outside", [row(CLICKS).shown, row(PROGRAM).shown, linkTitles()], ["None", "Browser", [CLICKS, PROGRAM]]);
+await before({ open: "dev.dactyl.browser" });
+eq("one that chose the browser", row(CLICKS).shown, "All");
+await before({ open: "outside", pane: ["docs.dev"] });
+eq("one that chose a few sites and nothing else", [row(CLICKS).shown, row(CLICKS).options.length, row("Listed sites").shown], ["Listed sites only", 5, "docs.dev"]);
 view.go(cx, "blocks");
 
 host.props = () => ({ section: "blocks", block: "dev.dactyl.browser" });

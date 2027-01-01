@@ -41,6 +41,62 @@ Start-Sleep 600
 """
 # fills its terminal with one color, so a drawn terminal can be told from a blank window
 PAINT = '$e = [char]27; while ($true) { [Console]::Write("${e}[48;2;255;0;170m${e}[2J${e}[H"); Start-Sleep 1 }\n'
+# a view in the window takes no typed text from outside and tells nobody what it shows. this goes into the scratch copy of
+# one: it types what try.json has, writes the rows to tried.json, and then chooses one of them or deletes it
+TRIED = r"""
+import * as herdr from "herdr";
+import { openOutside } from "./dactyl-desktop.js";
+async function tried(view, cx) {
+  const ask = JSON.parse((await herdr.readTextFile(`${herdr.appHome()}/try.json`)) ?? "{}");
+  const out = { ready: Date.now() - view.began, state: view.state ?? "" };
+  if (ask.query) {
+    const began = Date.now();
+    view.input.set_value(ask.query);
+    view.query = ask.query;
+    view.list?.(cx);
+    while (view.typed?.() && !view.listed.has(view.typed().dir)) await cx.sleep(5);
+    out.listed = Date.now() - began;
+  }
+  if (ask.open) {
+    out.asked = Date.now();
+    out.code = (await openOutside(ask.open)).code;
+    out.answered = Date.now() - out.asked;
+  }
+  out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r)}`));
+  cx.notify();
+  await herdr.writeTextFile(`${herdr.appHome()}/tried.json`, JSON.stringify(out), null);
+  const at = out.rows.indexOf(ask.enter ?? ask.remove);
+  if (at < 0) return;
+  if (ask.enter) return view.runAt(at, cx);
+  for (const _press of [1, 2]) {
+    view.remove(at, cx);
+    while (view.busy) await cx.sleep(50);
+  }
+  await herdr.writeTextFile(`${herdr.appHome()}/removed.json`, JSON.stringify([view.problem, ...view.rows().map((r) => r.title)]), null);
+}
+"""
+# leaves a file beside itself that says it ran
+PLANTED = r"""
+using System.IO; using System.Reflection;
+class P { static void Main() { string me = Assembly.GetExecutingAssembly().Location; File.WriteAllText(Path.Combine(Path.GetDirectoryName(me), "ran-" + Path.GetFileName(me) + ".txt"), ""); } }
+"""
+# the folders explorer has open, and what is selected in them
+OPEN = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$open = @((New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.Document.Folder })
+ConvertTo-Json -Compress @{ open = @($open | ForEach-Object { @{ folder = $_.Document.Folder.Self.Path; selected = @($_.Document.SelectedItems() | ForEach-Object { $_.Path }) } }) } -Depth 5
+if ($env:CLOSE_THEM) { $open | ForEach-Object { $_.Quit() } }
+exit 0
+"""
+# whether windows has its animation effects on, asked of windows and not of the registry
+MOTION = r"""
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Motion {
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint what, uint a, out bool on, uint b);
+}'
+$on = $false
+[Motion]::SystemParametersInfo(0x1042, 0, [ref]$on, 0) | Out-Null
+"$on $((Get-ItemProperty 'HKCU:\Control Panel\Desktop').UserPreferencesMask[4] -band 2)"
+"""
 # picture.ps1 <screen | window | file> <png> [process id]: takes a picture, or reads one, and measures it
 PICTURE = r"""
 param($what, $png, [int]$id)
@@ -227,6 +283,25 @@ class Person(standins.Profile):
         if code:
             raise RuntimeError(f"herdr-app do {' '.join(args)}: exit {code}: {said}")
 
+    def tries(self, command, **ask):
+        """opens a view that TRIED is in, and gives what it showed"""
+        tried = self.home / "tried.json"
+        tried.unlink(missing_ok=True)
+        (self.home / "try.json").write_text(json.dumps(ask), encoding="utf-8")
+        self.do(command)
+        if not until(lambda: tried.exists() and tried.stat().st_size, 30):
+            raise RuntimeError(f"{command} showed nothing: {self.status()}")
+        time.sleep(1)
+        got = json.loads(tried.read_text(encoding="utf-8"))
+        print(f"      {command} {ask}: {json.dumps({**got, 'rows': got['rows'][:12]})}", flush=True)
+        return got
+
+    def where(self, terminal):
+        """the name of the folder a terminal's shell is in"""
+        self.dcore("send", terminal, "Clear-Host; 'now in <' + (Split-Path -Leaf (Get-Location)) + '>'")
+        found = until(lambda: re.search(r"^now in <(.*)>", self.dcore("read", terminal), re.M), 20)
+        return found and found[1]
+
     def status(self):
         code, said = self.app("status")
         return first_json(said) if code == 0 else None
@@ -344,7 +419,7 @@ class Person(standins.Profile):
         gone = {f.name: not f.exists() for f in (self.share, self.core, self.home, self.shortcut)}
         check("the window app, dactyl-core, the settings and the Start menu entry are gone", all(gone.values()), gone)
         check("dactyl-core's folder is off PATH", str(self.core).lower() not in self.user_path(), self.user_path())
-        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file() and self.project not in f.parents]
+        left = [f.relative_to(self.root).as_posix() for f in self.root.rglob("*") if f.is_file() and not {self.project, self.root / "dactyl.worktrees"} & set(f.parents)]
         ours = [f for f in left if re.search(r"dactyl|herdr|dcore|(^|/)hc\.exe", f, re.I)]
         state = [f for f in ours if re.match(r"AppData/(Local|Roaming)/dactyl-core/", f)]
         print("      dactyl-core's own state and settings, which stay:", state)
@@ -378,16 +453,40 @@ def step(p, name):
     print(f"      {time.monotonic() - began:.0f} s", flush=True)
 
 
-def consoles():
-    """the console windows on the screen, minimized ones too"""
+def windows_of(kind):
+    """the windows of a class on the screen, minimized ones too"""
     user32 = ctypes.WinDLL("user32")
     user32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
     user32.FindWindowExW.restype = ctypes.c_void_p
     found, window = set(), None
-    while window := user32.FindWindowExW(None, window, "ConsoleWindowClass", None):
+    while window := user32.FindWindowExW(None, window, kind, None):
         if user32.IsWindowVisible(ctypes.c_void_p(window)):
             found.add(window)
     return found
+
+
+def consoles():
+    return windows_of("ConsoleWindowClass")
+
+
+@contextlib.contextmanager
+def watched():
+    """when the first new explorer window came, and the console windows that came meanwhile, also for a moment"""
+    before, texts, seen, over = windows_of("CabinetWClass"), consoles(), {"at": None, "consoles": set()}, threading.Event()
+
+    def look():
+        while not over.wait(0.005):
+            if not seen["at"] and windows_of("CabinetWClass") - before:
+                seen["at"] = time.time()
+            seen["consoles"] |= consoles() - texts
+
+    watcher = threading.Thread(target=look, daemon=True)
+    watcher.start()
+    try:
+        yield seen
+    finally:
+        over.set()
+        watcher.join()
 
 
 def scratch(letter):
@@ -404,6 +503,14 @@ def held(path):
     except PermissionError:
         return True
     return False
+
+
+def patch(file, changes, more=""):
+    text = file.read_text(encoding="utf-8")
+    for old, new in changes.items():
+        assert text.count(old) == 1, f"{file.name} has not this once: {old}"
+        text = text.replace(old, new)
+    file.write_text(more + text, encoding="utf-8", newline="\n")
 
 
 def installed(p, version):
@@ -515,11 +622,14 @@ def window(p, host, new, old):
         # as in the next session of the account: PATH has dactyl-core
         p.env["PATH"] = f"{p.env['PATH']};{p.core}"
         # the window draws its text and tells it to nobody, so the diagnostics view also writes what it shows to a file
-        view = p.home / "mods/dactyl-diagnostics/main.js"
-        text = view.read_text(encoding="utf-8")
-        shown_text = "      cx.notify();\n    });\n"
-        assert text.count(shown_text) == 1, "the diagnostics view is drawn once its text is there"
-        view.write_text('import { writeTextFile } from "herdr";\n' + text.replace(shown_text, "      await writeTextFile(`${appHome()}/diagnostics.json`, JSON.stringify(this.data), null);\n" + shown_text), encoding="utf-8")
+        drawn_text = "      cx.notify();\n    });\n"
+        patch(p.home / "mods/dactyl-diagnostics/main.js", {drawn_text: "      await writeTextFile(`${appHome()}/diagnostics.json`, JSON.stringify(this.data), null);\n" + drawn_text}, 'import { writeTextFile } from "herdr";\n')
+        for mod, drawn_text in ("go", "      try { await this.load(); } catch {}\n      cx.notify();\n"), ("worktrees", "e?.message ?? e); }\n      cx.notify();\n    });\n  }\n\n  // naming"):
+            began = "    this.appear = new Appear(cx);\n"
+            patch(p.home / f"mods/dactyl-{mod}/main.js", {began: began + "    this.began = Date.now();\n", drawn_text: drawn_text.replace("cx.notify();\n", "cx.notify();\n      await tried(this, cx);\n")}, TRIED)
+        # what "Copy" beside Debug details copies
+        loaded = "  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed) };\n"
+        patch(p.home / "mods/dactyl-settings/rows-system.js", {loaded: loaded + "  await writeTextFile(`${appHome()}/copied.json`, JSON.stringify(await details(view, true)), null);\n"})
         # a copy to work in, so the picture shows a project and not a folder of the machine
         for args in ("clone", "-q", "-c", "core.autocrlf=false", "-c", "core.pager=cat", REPO, p.project), ("-C", p.project, "checkout", "-q", "-B", "main"):
             code, said = p.run("git", *args)
@@ -538,7 +648,7 @@ def window(p, host, new, old):
             check("one window runs", len(ids) == 1, ids)
             layout = until(lambda: (p.status() or {}).get("layout", "").startswith("dactyl"), 15)
             check("it has Dactyl's layout", layout, p.status())
-            check("a first start shows the welcome screen", until(lambda: "dactyl-welcome" in (p.status() or {}).get("overlays", []), 15), p.status())
+            check("a first start shows the welcome page", until(lambda: '"name": "Welcome"' in p.app("ls")[1], 15), p.app("ls"))
             time.sleep(5)
             check("it stays up", p.windows() == ids, (ids, p.windows()))
             status = p.status()
@@ -549,10 +659,9 @@ def window(p, host, new, old):
             check("no console window is left open", until(lambda: not consoles() - before, 15), p.processes())
             check("the window goes on without the launcher, and is not minimized", p.windows() == ids and not p.minimized(ids[0]), p.windows())
             seen = p.shot("welcome.png")
-            check("the welcome screen is drawn, and dark", seen["colors"] > 20 and seen["light"] < 110, seen)
+            check("the welcome page is drawn, and dark", seen["colors"] > 20 and seen["light"] < 110, seen)
     if shown:
         with step(p, "a terminal in it"):
-            p.app("do", "overlay.close")
             p.do("space.new")
             terminal = until(p.focused, 20)
             check("a pane with a terminal has the focus", terminal, p.app("ls"))
@@ -571,6 +680,170 @@ def window(p, host, new, old):
             until(lambda: p.dcore("read", terminal).count("PS ~\\dactyl>") == 3 and p.dcore("read", terminal).strip().endswith("PS ~\\dactyl>"), 30)
             time.sleep(2)
             p.shot("window.png")
+        with step(p, "go to directory"):
+            folder = p.project / "it's [a] folder"
+            folder.mkdir()
+            for i in range(3):
+                got = p.tries("dactyl-topbar.go_dir")
+                note(f"go to directory shows its list after {got['ready']} ms")
+                p.app("do", "overlay.close")
+            check("it lists the folders of the one the terminal is in", {"~\\dactyl", "~\\dactyl\\clients", "~\\dactyl\\it's [a] folder"} <= set(got["rows"]) and "~\\dactyl\\README.md" not in got["rows"], got)
+            got = p.tries("dactyl-topbar.go_dir", query="C:\\")
+            note(f"a typed drive is listed after {got['listed']} ms")
+            check("a typed drive is listed", {"C:\\", "Windows\\", "Users\\"} <= set(got["rows"]) and "$Recycle.Bin\\" not in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.go_dir", query="~\\dactyl\\")
+            check("so is a folder in the home folder", {"~\\dactyl", "core\\", "it's [a] folder\\"} <= set(got["rows"]), got)
+            p.shot("go-to-directory.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.go_dir", query="~/dactyl/it", enter="it's [a] folder\\")
+            time.sleep(2)
+            check("Enter goes there", p.where(terminal) == folder.name, p.dcore("read", terminal))
+            p.dcore("send", terminal, f"Set-Location '{p.project}'; Clear-Host")
+        with step(p, "insert path"):
+            (folder / "to do.txt").write_text("")
+            time.sleep(2)
+            got = p.tries("dactyl-topbar.insert_path", query="install")
+            note(f"insert path lists this repository after {got['ready']} ms")
+            check("it lists the repository's files", "services\\install\\install.ps1" in got["rows"], got)
+            p.shot("insert-path.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.insert_path", query="to do", enter="it's [a] folder\\to do.txt")
+            quoted = "'it''s [a] folder\\to do.txt'"
+            check("Enter types it, quoted", until(lambda: quoted in p.dcore("read", terminal), 20), p.dcore("read", terminal))
+            p.shot("inserted.png")
+            p.dcore("keys", terminal, "ctrl+c")
+        with step(p, "programs in a listed folder"):
+            other = p.root / "other"
+            (other / "docs").mkdir(parents=True)
+            (other / "docs/caf\u00e9.txt").write_text("")
+            for args in ("init", "-q", other), ("-C", other, "add", "docs"):
+                code, said = p.run("git", *args)
+                check(f"git {args[0] if args[0] != '-C' else args[2]}", code == 0, said)
+            (p.folder / "planted.cs").write_text(PLANTED)
+            code, said = p.run(standins.CSC, "/nologo", f"/out:{p.folder / 'planted.exe'}", p.folder / "planted.cs")
+            check("the program to plant is made", code == 0, said)
+            for name in "chcp", "git", "cmd", "zoxide":
+                shutil.copy(p.folder / "planted.exe", other / f"{name}.exe")
+            for name in "chcp", "git", "dir", "echo":
+                (other / f"{name}.bat").write_text('@echo ran>"%~dp0ran-%~nx0.txt"\n')
+            ran = lambda: sorted(f.name for f in other.glob("ran-*"))
+            for name in "git.exe", "chcp.bat":
+                subprocess.run([str(other / name)], env=p.env, cwd=p.elsewhere, stdout=subprocess.DEVNULL, timeout=30)
+            subprocess.run("cmd /d /s /c \"chcp 65001>nul\"", env=p.env, cwd=other, stdout=subprocess.DEVNULL, timeout=30)
+            check("they say so when they run, and cmd runs one of its folder", {"ran-git.exe.txt", "ran-chcp.bat.txt", "ran-chcp.exe.txt"} <= set(ran()), ran())
+            for f in other.glob("ran-*"):
+                f.unlink()
+            p.dcore("send", terminal, f"Set-Location '{other}'; Clear-Host")
+            time.sleep(3)
+            got = p.tries("dactyl-topbar.go_dir")
+            check("go to directory lists the folder", got["rows"][:1] == ["~\\other"] and "~\\other\\docs" in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.go_dir", query="~\\other\\")
+            check("and when it is typed", "docs\\" in got["rows"], got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.insert_path")
+            check("insert path lists it, with a name that has other letters", {"docs\\caf\u00e9.txt", "git.exe", "chcp.bat"} <= set(got["rows"]), got)
+            p.app("do", "overlay.close")
+            got = p.tries("dactyl-topbar.worktrees")
+            check("so do the worktrees", got["state"] == "" and len(got["rows"]) == 1, got)
+            p.app("do", "overlay.close")
+            check("none of its programs ran", not ran(), ran())
+            p.dcore("send", terminal, f"Set-Location '{p.project}'; Clear-Host")
+            time.sleep(2)
+        with step(p, "files shown in explorer"):
+            files = p.root / "files"
+            for f in "plain.txt", "a,b.txt", "c,d/e.txt", "f, g/h,i.txt":
+                (files / f).parent.mkdir(parents=True, exist_ok=True)
+                (files / f).write_text("")
+
+            def right(seen, folder, file=None):
+                return any(x["folder"].lower() == str(folder).lower() and (not file or str(file).lower() in [y.lower() for y in x["selected"]]) for x in seen)
+
+            def opened(**env):
+                return json.loads(p.powershell(OPEN, **env).strip().splitlines()[0])["open"]
+
+            took, flashed, unanswered = {"a file": [], "a folder": []}, set(), []
+
+            def shown_by_window(target, folder, file=None):
+                """what explorer has open once that is right, or after some seconds"""
+                with watched() as came:
+                    got = p.tries("dactyl-topbar.go_dir", open=str(target))
+                    until(lambda: right(opened(), folder, file), 15, 1)
+                p.app("do", "overlay.close")
+                flashed.update(came["consoles"])
+                if got["code"]:
+                    unanswered.append(target.name)
+                if came["at"]:
+                    took["a file" if file else "a folder"].append(round(came["at"] * 1000 - got["asked"]))
+                return opened(CLOSE_THEM="1")
+
+            seen = shown_by_window(files / "plain.txt", files, files / "plain.txt")
+            if right(seen, files):
+                check("a file is selected in its folder", right(seen, files, files / "plain.txt"), seen)
+                # this path has a space nowhere, so nothing puts quotes around it
+                comma = p.folder / "commas/a,b.txt"
+                comma.parent.mkdir()
+                comma.write_text("")
+                seen = shown_by_window(comma, comma.parent, comma)
+                check("so is one with a comma in its name and no space in its path", right(seen, comma.parent, comma), seen)
+                comma = files / "a,b.txt"
+                seen = shown_by_window(comma, files, comma)
+                check("so is one with a comma in its name", right(seen, files, comma), seen)
+                seen = shown_by_window(files / "f, g/h,i.txt", files / "f, g", files / "f, g/h,i.txt")
+                check("and one with a comma and a space in its folder's", right(seen, files / "f, g", files / "f, g/h,i.txt"), seen)
+                seen = shown_by_window(files / "c,d", files / "c,d")
+                check("a folder with a comma is opened", right(seen, files / "c,d"), seen)
+                # each in a folder of its own that explorer never had open, with the same name
+                for name in "a,b", "a b", "it's", "50% %PATH%", "R&D", "[a] (b)", "caf\u00e9 \u65e5\u672c \u0416":
+                    file = p.folder / "names" / name / f"{name}.txt"
+                    file.parent.mkdir(parents=True)
+                    for f in "0.txt", file.name, "z.txt":
+                        (file.parent / f).write_text("")
+                    seen = shown_by_window(file, file.parent, file)
+                    check(f"a file is selected in a folder not opened before: {ascii(name)}", right(seen, file.parent, file) and len(seen) == 1, seen)
+                    seen = shown_by_window(file.parent, file.parent)
+                    check(f"and the folder is opened: {ascii(name)}", right(seen, file.parent) and len(seen) == 1, seen)
+                p.tries("dactyl-topbar.go_dir", open=str(p.folder / "names/a,b/a,b.txt"))
+                p.app("do", "overlay.close")
+                time.sleep(2)
+                p.picture("screen", "selected.png")
+                opened(CLOSE_THEM="1")
+                check("no console window came up, not even for a moment", not flashed, flashed)
+                check("windows did it each time, not the way for when that fails", not unanswered, unanswered)
+                for what, times in took.items():
+                    note(f"from the click to the window, {what}: {sorted(times)[len(times) // 2]} ms in the middle, {times} ms" if times else f"no new window was seen for {what}")
+            else:
+                check("explorer opens the folder of a file", False, seen)
+        with step(p, "worktrees"):
+            code, said = p.run("git", "-C", p.project, "worktree", "add", "-q", "-b", "fix/login", p.root / "dactyl.worktrees/fix-login")
+            check("git makes one", code == 0, said)
+            drive = p.project.drive
+            code, said = p.run("git", "-c", "safe.directory=*", "-C", f"\\\\localhost\\{drive[0]}${str(p.project)[len(drive):]}", "worktree", "list", "--porcelain")
+            note(f"git writes a network folder as {re.sub(re.escape(p.folder.name), '...', said.splitlines()[0]) if said else code}")
+            got = p.tries("dactyl-topbar.worktrees")
+            note(f"the worktrees are listed after {got['ready']} ms")
+            check("both are listed, with what changed", got["state"] == "" and got["rows"] == ["main: 1 change, Here", "fix/login: "], got)
+            p.shot("worktrees.png")
+            p.app("do", "overlay.close")
+            p.tries("dactyl-topbar.worktrees", query="docs/links", enter="docs/links: New branch from main")
+            made = p.root / "dactyl.worktrees/docs-links"
+            check("Enter on a new name makes one", until((made / "README.md").exists, 60), p.status())
+            other = until(lambda: (lambda t: t if t != terminal else None)(p.focused()), 30)
+            check("a session opens for it", other, p.app("ls"))
+            if other:
+                until(lambda: "PS " in p.dcore("read", other), 45)
+                check("in its folder", p.where(other) == made.name, p.dcore("read", other))
+            p.do("space.prev")
+            check("the first session is back", until(lambda: p.focused() == terminal, 20), p.app("ls"))
+            p.tries("dactyl-topbar.worktrees", remove="docs/links: Open")
+            removed = p.home / "removed.json"
+            check("its deletion ends", until(removed.exists, 60), p.status())
+            time.sleep(1)
+            said = json.loads(removed.read_text(encoding="utf-8")) if removed.exists() else None
+            check("asked twice, it is deleted with its session open", said == ["", "main", "fix/login"] and not made.exists(), (said, made.exists()))
+            check("and closes the session", other and until(lambda: other not in [t["address"] for t in p.ask("ls")["terminals"] if t["state"] == "live"], 20), p.ask("ls"))
+            p.app("do", "overlay.close")
         with step(p, "the terminal is drawn"):
             p.dcore("send", terminal, f"powershell -NoProfile -ExecutionPolicy Bypass -File {p.folder / 'paint.ps1'}")
             seen = until(lambda: (lambda s: s if s["pink"] >= 10 else None)(p.shot("painted.png")), 40, 2) or p.shot("painted.png")
@@ -612,6 +885,19 @@ def window(p, host, new, old):
             check("it has the versions", "herdr-app 0" in versions and re.search(r"dactyl-core dcore \d", versions), versions)
             check("the window reports no errors", p.status()["errors"] == [], p.status())
             p.app("do", "overlay.close")
+        with step(p, "the text for a bug report"):
+            p.do("mod.open", "--name", "dactyl-settings")
+            written = p.home / "copied.json"
+            check("it is there", until(written.exists, 30), p.status())
+            time.sleep(1)
+            said = json.loads(written.read_text(encoding="utf-8"))
+            print(said)
+            check("it has the system, the versions and the window's errors", all(re.search(x, said, re.M) for x in (r"^system Windows 10\.0\.\d+", r"^dactyl-core \d", r"^herdr-app 0", r"^layout dactyl$", r"^0 window errors$")), said)
+            p.app("do", "overlay.close")
+        with step(p, "animation effects"):
+            asked, bit = p.powershell(MOTION).split()[-2:]
+            note(f"animation effects: {asked}")
+            check("the window reads them as Windows has them", (asked == "True") == (bit == "2"), (asked, bit))
         with step(p, "close it"):
             check("it closes", p.closes(), p.windows())
             check("its terminal goes on", p.state(terminal) == "live", p.dcore("get", terminal))

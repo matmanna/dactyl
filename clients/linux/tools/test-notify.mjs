@@ -9,7 +9,7 @@ import { join } from "node:path";
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
-  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", checking = () => false,
+  exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", home = () => "/h", readTextFile = async () => null, checking = () => false,
   closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
 const stubs = {
@@ -19,6 +19,7 @@ const stubs = {
   "./dactyl-status.js": `${shared}dactyl-status.js`,
   "./dactyl-notice.js": `${shared}dactyl-notice.js`,
   "./dactyl-missed.js": `${shared}dactyl-missed.js`,
+  "./dactyl-welcome.js": stub(`export const WELCOME = "dactyl-welcome";`),
   "./dactyl-look.js": `${shared}dactyl-look.js`, "./dactyl-desktop.js": `${shared}dactyl-desktop.js`,
   "./dactyl-icons.js": stub("export const deck = () => {}, paneProgram = () => {}, tabLabel = () => {}, watchUserPrograms = () => {};"),
 };
@@ -95,6 +96,8 @@ const home = mkdtempSync(join(tmpdir(), "dn-"));
 const script = join(home, "mods/dactyl-toast/notify.sh");
 mkdirSync(join(home, "mods/dactyl-toast"), { recursive: true });
 copyFileSync(new URL("../mods/dactyl-toast/notify.sh", import.meta.url), script);
+mkdirSync(join(home, "mods/dactyl-raise"));
+copyFileSync(new URL("../mods/dactyl-raise/raise.sh", import.meta.url), join(home, "mods/dactyl-raise/raise.sh"));
 const stubbed = (name, body) => { writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`); chmodSync(join(home, name), 0o755); };
 stubbed("notify-send", `[ "$1" != --help ] || { echo --action; exit; }\necho 7\n[ "$CLICK" != yes ] || echo default`);
 stubbed("herdr-app", `echo "$@" >>"${home}/ran"`);

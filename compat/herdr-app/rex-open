@@ -1,2 +1,2 @@
 #!/bin/sh
-exec "$(dirname "$(readlink -f "$0")")/../rex-cli/dactyl" open "$@"
+exec "$(dirname "$(readlink -f "$0")")/../rex-cli/dactyl" open --as-click "$@"

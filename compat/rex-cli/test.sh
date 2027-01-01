@@ -45,6 +45,13 @@ cat >"$D/bin/ssh" <<'EOF'
 for last; do :; done
 [ -e "$STUB_DIR/ssh-off" ] && { echo "no route" >&2; exit 255; }
 echo "$*" >"$STUB_DIR/ssh-args"
+# a forward: it says that it is open, as ssh -v does
+case " $* " in *" -N "*)
+  echo "$*" >"$STUB_DIR/forward-args"
+  echo "debug1: Entering interactive session." >&2
+  echo "debug1: remote forward success for: listen $(echo "$*" | sed -n 's/.* -R \([^ ]*\):\([^: ]*:[^: ]*\) .*/\1, connect \2/p')" >&2
+  exec sleep 600 ;;
+esac
 # a machine with no dactyl-core. it has a rex server while its folder has a rex command
 case " $* " in *" cabin "*)
   [ "$last" = cabin ] && last="exec sh -i"
@@ -464,13 +471,21 @@ HERE1="$(block "$D/wt/a" session new pages)"
 FAR="$(block "$D/wt/b" run -s pages)"
 SAME="$(block "$D/wt/a/sub" run -s pages)"
 eq "links at first" "$(R links --json | J "(d['open'], d['outside'], d['pane'], [c['value'] for c in d['choices']])")" "('dev.dactyl.browser', [], [], ['dev.dactyl.browser', 'outside'])"
-eq "a click starts the browser" "$(win "$HERE1" https://a.dev/x | J "(d['open'], d['argv'][0].rsplit('/', 1)[1], d['argv'][1:], d['title'])")" "('pane', 'dactyl-browser', ['https://a.dev/x'], 'Browser')"
+eq "a click on a page of this computer starts the browser" "$(win "$HERE1" http://localhost:3000/x | J "(d['open'], d['argv'][0].rsplit('/', 1)[1], d['argv'][1:], d['title'])")" "('pane', 'dactyl-browser', ['http://localhost:3000/x'], 'Browser')"
+eq "a click on any other goes to your own browser" "$(win "$HERE1" https://a.dev/x | J "d")" "{'open': 'outside'}"
+eq "links prints what is set" "$(R links | tr -s ' ' | xargs)" "KEY VALUE click localhost new on pane outside open dev.dactyl.browser"
+R links new off
+eq "a click starts no pane when told so" "$(win "$HERE1" http://localhost:3000/x "${HERE1#block:}" | J "d")" "{'open': 'outside'}"
+R links new on
+code "new is on or off" 1 R links new maybe
+code "click is one of a few words" 1 R links click some
+rm "$D/config/dactyl/links.json"
 echo '{"dactyl.links.pane": false}' >"$D/app/shared.json"
-eq "the old switch still means your own browser" "$(win "$HERE1" https://a.dev/x | J "d")" "{'open': 'outside'}"
+eq "the old switch still means your own browser" "$(win "$HERE1" http://localhost:3000/x | J "d")" "{'open': 'outside'}"
 R links pane "docs.dev, *.wild.dev"
 eq "a site for a pane goes there anyway" "$(win "$HERE1" https://docs.dev/x | J "d['open']")" "pane"
 eq "a pattern with a star leaves out the host itself" "$(win "$HERE1" https://wild.dev/ | J "d['open']") $(win "$HERE1" https://x.wild.dev/ | J "d['open']")" "outside pane"
-R links open dev.dactyl.browser
+R links click all
 eq "the new setting wins over the old switch" "$(win "$HERE1" https://a.dev/x | J "d['open']")" "pane"
 R links outside "$(printf 'b\303\274cher.example')"
 eq "a host with other letters" "$(win "$HERE1" "$(printf 'https://B\303\274cher.example/')" | J "d['open']") $(win "$HERE1" https://xn--bcher-kva.example/ | J "d['open']")" "outside outside"
@@ -1057,6 +1072,11 @@ socketserver.TCPServer(("127.0.0.1", 0), functools.partial(h.SimpleHTTPRequestHa
   rm "$D/state/dactyl-rex/forwards"
   code "forward new needs -L or -R" 2 R forward new
   code "bad forward spec" 2 R forward new -L nonsense
+  DF="$(R forward new --detach -L "$FREE:127.0.0.1:$PORT")"
+  eq "forward new --detach returns while it runs" "$(R forward ls | grep -c "^$DF  active")" "1"
+  eq "and carries tcp" "$(curl -s "http://127.0.0.1:$FREE/a.txt")" "a"
+  has "--detach says why it could not start" "$(R forward new --detach -L "$FREE:127.0.0.1:$PORT" 2>&1)" "Address already in use"
+  R forward close "$DF"
 else
   bad "could not find the scratch http server's port (ss or lsof missing?)"
 fi
@@ -1129,8 +1149,31 @@ R skill setup --agent claude >/dev/null 2>&1
 eq "unreadable settings are left alone" "$(cat "$H/.claude/settings.json") $(state claude hook)" "not json unreadable"
 R skill remove >/dev/null
 rm "$H/.claude/settings.json"
-R skill setup --agent codex --agent opencode --agent pi >/dev/null
-eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "4"
+R skill setup --agent codex --agent opencode >/dev/null
+eq "other agents" "$(cd "$H" && ls .agents/skills/rex/SKILL.md .codex/hooks.json ../config/opencode/skills/rex/SKILL.md 2>/dev/null | wc -l)" "3"
+# before 0.1.0-beta.15 pi had a copy of its own
+mkdir -p "$H/.pi/agent/skills"; mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+eq "pi's own copy is outdated" "$(state pi skill) $(state omp skill)" "outdated missing"
+R skill setup --agent pi --agent omp >/dev/null
+eq "pi and omp use the shared one" "$(state pi skill) $(state omp skill) $(ls "$H/.pi/agent/skills")" "current current "
+R skill setup --agent pi --session-naming >/dev/null
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+R skill setup --agent pi >/dev/null
+has "the choice in pi's own copy is kept" "$(cat "$H/.agents/skills/rex/SKILL.md")" "session rename"
+mv "$H/.agents/skills/rex" "$H/.pi/agent/skills/rex"
+mkdir -p "$H/.agents/skills/rex"; echo "someone's" >"$H/.agents/skills/rex/SKILL.md"
+eq "a foreign shared skill shows" "$(state pi skill)" "foreign"
+R skill setup --agent codex --agent pi >/dev/null
+eq "pi keeps its copy when the shared one is someone's own" "$(cat "$H/.agents/skills/rex/SKILL.md") $(ls "$H/.pi/agent/skills/rex")" "someone's SKILL.md"
+rm -r "$H/.agents/skills/rex" "$H/.pi/agent/skills"
+ln -s "$H/.agents/skills" "$H/.pi/agent/skills"
+R skill setup --agent pi >/dev/null
+eq "a skills folder linked to the shared one keeps the skill" "$(state pi skill) $(ls "$H/.agents/skills/rex")" "current SKILL.md"
+rm "$H/.pi/agent/skills"
+mkdir -p "$H/.pi/agent/skills/rex"; echo "someone's" >"$H/.pi/agent/skills/rex/SKILL.md"
+R skill setup --agent pi >/dev/null
+eq "a skill of someone's own stays in pi's folder" "$(cat "$H/.pi/agent/skills/rex/SKILL.md")" "someone's"
+rm -r "$H/.pi/agent/skills/rex"
 R skill remove >/dev/null
 eq "remove all" "$(cd "$H" && ls .agents/skills/rex/SKILL.md ../config/opencode/skills/rex/SKILL.md .pi/agent/skills/rex/SKILL.md 2>/dev/null | wc -l)" "0"
 mkdir -p "$D/work/repo/.git" "$D/work/outside"
@@ -1160,6 +1203,22 @@ eq "capture on another machine" "$(R capture -b "$BF" --trim)" "on-box"
 eq "-S machine lists its sessions only" "$(R -S box ls --json | J "[s['label'] for s in d['sessions']]")" "['far']"
 has "-S machine starts there" "$(R -S box new far2 --json -- sleep 600 | J "d['block_ids'][0]")" "block:box/t"
 eq "rex.server on another machine" "$(R do "$HERE/../rex-lua/tests/remote.lua" 2>&1)" '"ok"'
+# forwards to it. test_forward.py has the rest
+out="$(R -S box forward new --detach --json -L 0:localhost:80)"
+eq "a forward to a machine by its name" "$(echo "$out" | J "[(f['state'], f['machine'], f['target']) for f in d['forwards']]")" "[('active', 'box', 'me@box.example:2222')]"
+has "it goes to the machine's address" "$(cat "$D/app/forward-args")" ":localhost:80 -p 2222 -- me@box.example"
+has "forward share goes the other way" "$(R -S box forward share --detach -p 8123 5173)" "127.0.0.1:8123"
+has "with -R" "$(cat "$D/app/forward-args")" "-R 127.0.0.1:8123:localhost:5173 -p 2222 -- me@box.example"
+eq "-S lists a machine's own" "$(R -S box forward ls -q | wc -l) $(R -S ssh://other forward ls -q | wc -l)" "2 0"
+has "forward ls names the machine" "$(R forward ls)" "box"
+BOX_ID="$("${NOAPP[@]}" dcore machine ls --json | J "[m['id'] for m in d['machines'] if m['name'] == 'box'][0]")"
+eq "or by its id" "$(R -S "$BOX_ID" forward ls -q | wc -l)" "2"
+code "forward to a machine that is not there" 3 R -S nowhere forward new -L 0:localhost:80
+code "forward ls of one" 3 R -S nowhere forward ls
+code "--json goes with --detach" 2 R -S box forward new --json -L 0:localhost:80
+has "a block of another machine" "$(R -S box forward open web 2>&1)" "name the port"
+R -S box forward close --all
+eq "forward close --all" "$(R forward ls -q | wc -l)" "0"
 # cp there and back. the stand-in's home is the same folder
 printf 'x%.0s' $(seq 9000) >"$D/work/big"; for _ in 1 2 3 4 5 6 7 8 9 10; do cat "$D/work/big" "$D/work/big" >"$D/work/big2"; mv "$D/work/big2" "$D/work/big"; done
 echo '; touch owned' >"$D/work/q'\"; \$(touch owned) z"; chmod 750 "$D/work/a.txt"
@@ -1350,11 +1409,13 @@ code "-S kill of nothing" 3 "${NOAPP[@]}" "$REX" -S cabin kill nothing-here
 has "-S api call" "$(C api call session.list)" '"cabin"'
 eq "none of it ran here" "$(R ls --json | J "[s['label'] for s in d['sessions'] if s['label'] in ('job', 'slower', 'slow')]")" "[]"
 BEFORE="$(R block ls -A -q | sort)"
-for cmd in split "send-key enter" "zoom" "forward ls" "do x.lua" "config check" "cp a b" "plugin ls" "server status"; do
+for cmd in split "send-key enter" "zoom" "do x.lua" "config check" "cp a b" "plugin ls" "server status"; do
   # shellcheck disable=SC2086
   has "-S refuses $cmd" "$(C $cmd 2>&1)" "is not supported on cabin"
 done
 eq "and does not run it here" "$(R block ls -A -q | sort)" "$BEFORE"
+eq "-S forward goes over ssh itself" "$(C forward new --detach --json -L 0:localhost:80 | J "[(f['state'], f['machine'], f['target']) for f in d['forwards']]")" "[('active', 'cabin', 'cabin')]"
+C forward close --all
 has "rex-server ls" "$(R rex-server ls -S ssh://cabin 2>&1)" cabin
 kill "$CABIN_PID"
 settle where "['unavailable']" "a rex server that stopped"

@@ -31,6 +31,10 @@ export function layersOf(list) {
   return [...found.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
 }
 
+// a tab's layers in the shape of the window's own floating panes, each under the terminal that has the keyboard
+export const asFloats = (list, tab, focus) => layersOf(list).filter((l) => l.window === tab)
+  .map((l) => ({ terminal: l.terminals.includes(focus) ? focus : l.terminals[0], minimized: l.state === "minimized", layer: l }));
+
 const sides = (p) => (Array.isArray(p) ? [p[0] ?? 0, p[1] ?? p[0] ?? 0] : [p ?? 0, p ?? 0]);
 
 // where the layout draws the tab's panes, or the block that hit picks, in window pixels

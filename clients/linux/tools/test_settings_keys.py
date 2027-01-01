@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -20,6 +21,9 @@ spec.loader.exec_module(merge)
 SHIPPED = json.loads((CLIENT / "keys.json").read_text())
 SETTINGS = {"command": "mod.open", "args": {"name": "dactyl-settings"}}
 SPLIT = "pane.split:right"
+DACTYL = ("layout:dactyl", "layout:dactyl-glass", "layout:dactyl-frost")
+ADDED = (("global", "ctrl-shift-r"), ("global", "ctrl-alt-t"), ("global", "ctrl-alt-shift-h"),
+         ("terminal", "ctrl-shift-backspace"), ("terminal", "ctrl-alt-home"), ("terminal", "ctrl-alt-end"))
 
 
 class Home(unittest.TestCase):
@@ -98,6 +102,34 @@ class Keys(Home):
         self.assertEqual(after["global"]["ctrl-,"], "app.settings")
         self.assertIsNone(after["terminal"]["shift-pageup"])
 
+    def test_the_key_to_the_windows_own_layouts_goes(self):
+        switch = "layout.switch"
+        self.assertNotIn(switch, self.install()["global"].values())
+        self.assertNotIn(switch, json.loads((self.home / "dactyl/keys-default.json").read_text())["global"].values())
+        # as an install before this one left it
+        keys = self.keys()
+        keys["global"]["ctrl-shift-l"] = switch
+        self.write(keys)
+        shipped = self.home / "dactyl/keys-shipped.json"
+        record = json.loads(shipped.read_text())
+        record["global"]["ctrl-shift-l"] = switch
+        shipped.write_text(json.dumps(record))
+        self.assertNotIn("ctrl-shift-l", self.install()["global"])
+        # a home from before the record, updated once by a release that had one
+        keys = self.keys()
+        keys["global"]["ctrl-shift-l"] = switch
+        self.write(keys)
+        record = json.loads(shipped.read_text())
+        del record["global"]["ctrl-shift-l"]
+        shipped.write_text(json.dumps(record))
+        self.assertNotIn("ctrl-shift-l", self.install()["global"])
+        # bound again by the person, or to something else
+        for value in (switch, "pane.zoom"):
+            keys = self.keys()
+            keys["global"]["ctrl-shift-l"] = value
+            self.write(keys)
+            self.assertEqual(self.install()["global"]["ctrl-shift-l"], value)
+
     def test_a_deleted_key_stays_deleted(self):
         keys = self.install()
         del keys["global"]["ctrl-,"]
@@ -153,9 +185,123 @@ class Keys(Home):
     def test_a_new_default_reaches_an_old_home(self):
         self.old_home()
         self.ship("global", "ctrl-shift-d", "pane.zoom")
-        merge.EARLIER[("global", "ctrl-shift-d")] = [SPLIT]
-        self.addCleanup(merge.EARLIER.clear)
-        self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+        with mock.patch.dict(merge.EARLIER, {("global", "ctrl-shift-d"): [SPLIT]}):
+            self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+
+    def before_rex_close(self):
+        """a home from the release where ctrl-shift-w closed the tab and these keys did nothing"""
+        now = json.loads((self.src / "keys.json").read_text())
+        then = json.loads(json.dumps(now))
+        for layout in DACTYL:
+            then[layout]["ctrl-shift-w"] = "dactyl-topbar.close_tab"
+        for scope, key in ADDED:
+            del then[scope][key]
+        (self.src / "keys.json").write_text(json.dumps(then))
+        keys = self.install()
+        (self.src / "keys.json").write_text(json.dumps(now))
+        return keys
+
+    def test_an_update_brings_the_new_keys(self):
+        for recorded in (True, False):
+            keys = self.before_rex_close()
+            self.assertNotIn("ctrl-alt-t", keys["global"])
+            if not recorded:
+                (self.home / "dactyl/keys-shipped.json").unlink()
+            after = self.install()
+            for layout in DACTYL:
+                self.assertEqual(after[layout]["ctrl-shift-w"], "dactyl-topbar.close")
+                self.assertEqual(after[layout]["ctrl-alt-w"], "dactyl-topbar.close_tab")
+            for scope, key in ADDED:
+                self.assertEqual(after[scope][key], SHIPPED[scope][key])
+            shutil.rmtree(self.home)
+            self.home.mkdir()
+
+    def test_an_update_leaves_the_persons_own_keys(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            keys[layout]["ctrl-shift-w"] = "dactyl-topbar.close_pane"
+        keys["global"]["ctrl-shift-r"] = "tab.rename"
+        keys["global"]["shift-ctrl-backspace"] = "tab.new"
+        keys["global"]["ctrl-alt-home"] = "dactyl-topbar.rex_key-key-ctrl-alt-home"
+        keys["global"]["ctrl-alt-t x"] = "dactyl-topbar.rex_key-key-ctrl-alt-t-x"
+        self.write(keys)
+        for _ in range(2):
+            after = self.install()
+            for layout in DACTYL:
+                self.assertEqual(after[layout]["ctrl-shift-w"], "dactyl-topbar.close_pane")
+            self.assertEqual(after["global"]["ctrl-shift-r"], "tab.rename")
+            self.assertEqual(after["global"]["ctrl-alt-home"], "dactyl-topbar.rex_key-key-ctrl-alt-home")
+            for scope, key in (("terminal", "ctrl-shift-backspace"), ("terminal", "ctrl-alt-home"), ("global", "ctrl-alt-t")):
+                self.assertNotIn(key, after[scope])
+            self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
+
+    def test_an_update_hides_no_key_given_to_a_layouts_action(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            keys[layout]["ctrl-alt-home"] = "dactyl-topbar.close_tab"
+        self.write(keys)
+        for _ in range(2):
+            after = self.install()
+            self.assertNotIn("ctrl-alt-home", after["terminal"])
+            self.assertEqual(after["layout:dactyl"]["ctrl-alt-home"], "dactyl-topbar.close_tab")
+            self.assertEqual(after["terminal"]["ctrl-alt-end"], SHIPPED["terminal"]["ctrl-alt-end"])
+
+    def test_an_update_knows_a_press_in_any_spelling(self):
+        for spelling in ("ctrl-R", "control-shift-r", "shift-ctrl-r", "ctrl-shift-R"):
+            keys = self.before_rex_close()
+            keys["global"][spelling] = "tab.rename"
+            self.write(keys)
+            self.assertNotIn("ctrl-shift-r", self.install()["global"], spelling)
+            shutil.rmtree(self.home)
+            self.home.mkdir()
+        self.assertNotEqual(merge.presses("ctrl-r"), merge.presses("ctrl-R"))
+        self.assertEqual(merge.presses("super-w"), merge.presses("cmd-w"))
+
+    def test_a_press_the_person_emptied_or_took_away_stays_free(self):
+        now = json.loads((self.src / "keys.json").read_text())
+        self.ship("global", "ctrl-alt-home", "tab.new")
+        keys = self.install()
+        (self.src / "keys.json").write_text(json.dumps(now))
+        del keys["terminal"]["ctrl-alt-home"], keys["terminal"]["ctrl-alt-end"], keys["global"]["ctrl-alt-home"]
+        keys["global"]["ctrl-alt-end"] = None
+        self.write(keys)
+        record = json.loads((self.home / "dactyl/keys-shipped.json").read_text())
+        del record["terminal"]["ctrl-alt-home"], record["terminal"]["ctrl-alt-end"]
+        (self.home / "dactyl/keys-shipped.json").write_text(json.dumps(record))
+        after = self.install()
+        self.assertNotIn("ctrl-alt-home", after["terminal"])
+        self.assertNotIn("ctrl-alt-end", after["terminal"])
+
+    def test_a_key_the_person_took_away_does_not_come_back(self):
+        keys = self.before_rex_close()
+        for layout in DACTYL:
+            del keys[layout]["ctrl-shift-w"]
+        self.write(keys)
+        after = self.install()
+        for layout in DACTYL:
+            self.assertNotIn("ctrl-shift-w", after[layout])
+
+    def test_on_a_mac_cmd_w_follows_too(self):
+        now = merge.herdr_defaults
+        with mock.patch.object(sys, "platform", "darwin"):
+            mac = now()
+            then = {scope: binds for scope, binds in mac.items() if not scope.startswith("layout:")}
+            for change, want in ((None, "dactyl-topbar.close"), ("tab.new", None), ("gone", None)):
+                with mock.patch.object(merge, "herdr_defaults", lambda: then):
+                    keys = self.install()
+                self.assertEqual(keys["global"]["cmd-w"], "tab.close")
+                self.assertNotIn("cmd-w", keys["layout:dactyl"])
+                if change == "gone":
+                    del keys["global"]["cmd-w"]
+                elif change:
+                    keys["global"]["cmd-w"] = change
+                self.write(keys)
+                after = self.install()
+                for layout in DACTYL:
+                    self.assertEqual(after[layout].get("cmd-w"), want)
+                    self.assertEqual(after[layout]["cmd-alt-w"], "dactyl-topbar.close_tab")
+                shutil.rmtree(self.home)
+                self.home.mkdir()
 
     def test_a_broken_record_overwrites_nothing(self):
         for broken in ("{", "[1]", '{"global": 3}'):

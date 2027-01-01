@@ -5,6 +5,7 @@ import { parse, Leader, eventToken, toRun, normalizeChord, pluginModes } from ".
 import { loadList } from "./dactyl-rexkeys.js";
 import { askClose, isClose } from "./dactyl-close.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { bindTabs, onTab, tabKey } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
 
@@ -13,6 +14,7 @@ export default class DactylLeader extends View {
     this.appear = new Appear(cx, MENU);
     this.handle = cx.focus_handle();
     this.handle.focus();
+    bindTabs(cx);
     this.leader = null;
     this.bare = false;
     if (checking()) return;
@@ -49,24 +51,25 @@ export default class DactylLeader extends View {
     const t = theme();
     const l = this.leader;
     const hint = !l ? "" : this.bare ? "No sequences bound" : l.options().slice(0, 8).join("  ");
-    return this.appear.on(h_flex().id("dactyl-leader")).w(320).h(34).px(12).gap(10).items_center().rounded(10)
+    const key = (e, cx) => {
+      cx.stop_propagation();
+      if (!l || this.bare) return this.close();
+      const token = eventToken(e);
+      if (["shift", "control", "alt", "meta", "super"].includes(e.key)) return;
+      const r = l.feed(token);
+      if (r.pass) run("terminal.send_key", { keys: r.pass });
+      if (r.run) {
+        const call = toRun(r.run, commands());
+        if (call && isClose(call[0])) askClose(call[0], call[1]);
+        else if (call) run(call[0], call[1]);
+      }
+      if (r.done) this.close();
+      else cx.notify();
+    };
+    return onTab(this.appear.on(h_flex().id("dactyl-leader")), (by, cx) => key(tabKey(by), cx)).w(320).h(34).px(12).gap(10).items_center().rounded(10)
       .bg(t.popover).border(1).border_color(t.border).text_size(13)
       .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        cx.stop_propagation();
-        if (!l || this.bare) return this.close();
-        const token = eventToken(e);
-        if (["shift", "control", "alt", "meta", "super"].includes(e.key)) return;
-        const r = l.feed(token);
-        if (r.pass) run("terminal.send_key", { keys: r.pass });
-        if (r.run) {
-          const call = toRun(r.run, commands());
-          if (call && isClose(call[0])) askClose(call[0], call[1]);
-          else if (call) run(call[0], call[1]);
-        }
-        if (r.done) this.close();
-        else cx.notify();
-      })
+      .on_key_down(key)
       .child(div().flex_none().font_medium().text_color(t.foreground).child(l?.label() || "Keys"))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(hint));
   }

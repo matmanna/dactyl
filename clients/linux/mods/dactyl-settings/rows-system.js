@@ -1,13 +1,16 @@
 // the Agents and Server sections, and the rows about machines, files and this app
 import {
-  exec, hc, appHome, shared, spaces, terminals, machines, updates, notify, pickFolder, knownAgents,
+  exec, hc, home, appHome, shared, spaces, terminals, machines, updates, notify, pickFolder, knownAgents,
   readTextFile, writeTextFile, checking,
 } from "herdr";
+import { onWindows, programName } from "./dactyl-host.js";
+import { fullPath } from "./dactyl-paths.js";
+import { questions } from "./dactyl-system.js";
+import { REPO, openStar } from "./dactyl-star.js";
 import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";
 
-const REPO = "https://github.com/matmanna/dactyl";
 // the agents the background reporter covers, by the program it runs
-const REPORTED = ["codex", "opencode", "crush", "gemini", "amp", "pi", "aider", "droid", "goose", "qwen", "copilot", "kimi"];
+const REPORTED = ["codex", "opencode", "crush", "gemini", "amp", "pi", "omp", "aider", "droid", "goose", "qwen", "copilot", "kimi"];
 const NAMES = { claude: "Claude Code", bob: "Bob" };
 
 const json = async (run) => {
@@ -26,7 +29,7 @@ const agentsScript = (...args) => exec("python3", ["-I", `${appHome()}/dactyl/ag
 async function server() {
   const status = await json(() => hc(["server", "status", "--json"]));
   if (!status?.pid) return null;
-  const comm = await exec("ps", ["-p", String(status.pid), "-o", "comm="], { timeout: 5000 }).then((r) => r.stdout.trim(), () => "");
+  const comm = await programName(status.pid).catch(() => "");
   const name = /(dactyl-core|dcore)$/.test(comm) ? "dactyl-core" : /(herdr-core|hc)$/.test(comm) ? "herdr-core" : "Server";
   return { name, version: String(status.version ?? ""), uptime: status.uptime_ms, programs: Number(status.live ?? 0) };
 }
@@ -143,7 +146,7 @@ function fileRows(view, add) {
     type: "pick", value: folder || undefined, shown: folder || "Beside the repository",
     message: "Type a full path, or choose a folder. A folder set in git's dactyl.worktrees comes first.",
     typed: (q) => [
-      ...(/^(~\/|\/)./.test(q) ? [{ value: q, label: `Use ${q}` }] : []),
+      ...(fullPath(q, onWindows()) ? [{ value: q, label: `Use ${q}` }] : []),
       ...(q ? [] : [{ value: undefined, label: "Beside the repository" }, { value: "choose", label: "Choose a folder…" }]),
     ],
     set: (cx, v) => {
@@ -172,12 +175,13 @@ async function details(view, debug) {
   const running = await server();
   const versions = { dactyl: view.version, app: updates()?.app?.version, server: running };
   if (!debug) return versionText(versions);
+  const windows = onWindows();
   const [system, env, status] = await Promise.all([
-    out("uname", ["-srm"]),
-    out("sh", ["-c", 'printf "%s\\n%s" "${XDG_CURRENT_DESKTOP:-}" "${XDG_SESSION_TYPE:-}"']),
-    json(() => exec("env", [`HERDR_APP_HOME=${appHome()}`, "herdr-app", "status"], { timeout: 8000 })),
+    windows ? out("cmd", ["/d", "/c", "ver"]).then((said) => `Windows ${/\d+(\.\d+)+/.exec(said)?.[0] ?? ""} ${process.arch}`) : out("uname", ["-srm"]),
+    windows ? "" : out("sh", ["-c", 'printf "%s\\n%s" "${XDG_CURRENT_DESKTOP:-}" "${XDG_SESSION_TYPE:-}"']),
+    json(() => exec(...questions(home(), appHome()).status, { timeout: 8000 })),
   ]);
-  const [desktop, session] = env.split("\n");
+  const [desktop, session] = windows ? [null, null] : env.split("\n");
   return debugText({
     ...versions, system, desktop, session, layout: shared("layout"), sessions: localSessions(),
     programs: running?.programs ?? terminals().filter((t) => !String(t.address).includes("/")).length,
@@ -216,6 +220,7 @@ function aboutRows(view, add) {
   copy("copy_version", "Version details", false);
   copy("copy_debug", "Debug details", true, "Versions, system and counts. No names, paths or addresses.");
   link("source", "Source code", REPO, "github repository");
+  add("about", "star", "Star Dactyl on GitHub", { type: "button", label: "Open page", press: openStar }, { words: "support repository" });
   link("license", "License", `${REPO}/blob/main/LICENSE`, "mit legal");
   link("problem", "Report a problem", `${REPO}/issues`, "bug issue feedback");
   add("about", "reset", "Reset settings", {

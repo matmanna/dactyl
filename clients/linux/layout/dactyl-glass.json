@@ -54,7 +54,7 @@
     },
     "sidebar": {
       "kind": "choice",
-      "label": "Sidebar",
+      "label": "Sidebar position",
       "description": "Where your sessions are listed.",
       "default": "hidden",
       "choices": [
@@ -87,6 +87,34 @@
           "label": "Bottom"
         }
       ]
+    },
+    "bar_hidden": {
+      "kind": "switch",
+      "label": "Hide the tab bar",
+      "default": false,
+      "set": {
+        "on": {
+          "tabs": {
+            "size": {
+              "px": 8
+            }
+          }
+        }
+      }
+    },
+    "bar_revealed": {
+      "kind": "switch",
+      "label": "Show the hidden tab bar for now",
+      "default": false,
+      "set": {
+        "on": {
+          "tabs": {
+            "size": {
+              "px": 52
+            }
+          }
+        }
+      }
     },
     "bar_tabs": {
       "kind": "choice",
@@ -311,6 +339,25 @@
               "pane": {
                 "header": {
                   "height": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "headers_revealed": {
+      "kind": "switch",
+      "label": "Show the hidden pane headers for now",
+      "default": false,
+      "set": {
+        "on": {
+          "main": {
+            "content": {
+              "pane": {
+                "lone": true,
+                "header": {
+                  "height": 32
                 }
               }
             }

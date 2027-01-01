@@ -1,11 +1,16 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, terminals, theme, home, openOverlay, layoutOptions } from "herdr";
+import { panes, props, run, terminals, theme, home, openOverlay } from "herdr";
 import { below } from "./dactyl-status.js";
+import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
+import { WELCOME } from "./dactyl-welcome.js";
 import { askClose } from "./dactyl-close.js";
+import { tip } from "./dactyl-shortcut.js";
 import { wasDismissed } from "./dactyl-popup.js";
+import { headAt } from "./dactyl-drops.js";
+import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
 import { pullPane, pressPane } from "./dactyl-pull.js";
 
@@ -29,15 +34,15 @@ export default class DactylPaneHeader extends View {
     this.hovered = false;
   }
 
-  button(t, id, glyph, command, args, tip) {
+  button(t, id, glyph, command, args, name) {
     return div().id(id).p(4).rounded(6).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip)
+      .tooltip(tip(name, command, args))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (command === "pane.close") askClose(command, args); else run(command, args); })
       .when(command === "pane.split", (e) => e.on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
-        openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 420, props: { kind: "open", target: { place: args.direction, pane: args.pane } } });
+        openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "open", target: { place: args.direction, pane: args.pane } } });
       }))
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
@@ -46,12 +51,14 @@ export default class DactylPaneHeader extends View {
     const pane = props()?.pane;
     const p = asBlock(panes().find((x) => x.pane === pane));
     // a header of no height still paints its content, so draw none
-    if (!p || layoutOptions().pane_headers === "hidden") return div();
+    if (!p || headersHidden()) return div();
     const t = theme();
+    if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const ended = endedWith(terminals().find((x) => x.address === p.terminal));
     const st = ended === null ? p.status : null;
+    const moving = transfers().filter((x) => x.state === "running" && x.terminal && x.terminal === p.terminal).pop();
     const loc = p.page ? "" : tilde(p.cwd, home());
     const menu = () => {
       const b = this.menuAt;
@@ -74,9 +81,15 @@ export default class DactylPaneHeader extends View {
       .when(Boolean(this.held), (el) => el
         .on_window_mouse_move((e) => { if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = null; })
         .on_window_mouse_up("left", () => { this.held = null; }))
+      .on_window_mouse_move((e) => headAt(pane, e))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))
+      .when(Boolean(moving), (el) => el.child(div().id(`dh-f-${pane}`).flex_none().truncate().max_w(320).px(6).py(2).rounded(5).text_size(11.5).text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (e, cx) => { this.filesAt = e.bounds; this.filesWereOpen = wasDismissed("dactyl-files"); cx.stop_propagation(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); if (!this.filesWereOpen) openOverlay({ mod: "dactyl-files", kind: "popup", frame: "none", width: 380, at: below(this.filesAt, 380, "right"), props: { pane } }); })
+        .child(headLine(moving))))
       .when(st === "working" || p.page === "loading", (el) => el.child(spinner(t)))
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
@@ -90,6 +103,7 @@ export default class DactylPaneHeader extends View {
       .child(
         div().id(`dh-m-${pane}`).size(28).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(tip("Pane menu", "mod.open", { name: "dactyl-pane-menu" }))
           .on_mouse_down("left", (e, cx) => { this.menuAt = e.bounds; this.menuWasOpen = wasDismissed("dactyl-pane-menu", pane); cx.stop_propagation(); })
           .on_click((_e, cx) => { cx.stop_propagation(); if (!this.menuWasOpen) menu(); })
           .child(svg("mods/dactyl-pane-header/dots.svg").size(14))

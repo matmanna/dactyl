@@ -40,7 +40,8 @@ DACTYL_CORE="$PWD/core/target/release/dactyl-core" clients/linux/setup/run-dacty
 - sets `telemetry` to false in that home's `settings.json` when it is not set there yet
 - starts herdr-app there, pointed at dactyl-core through the shim in `compat/herdr-app/`, with app updates off
 - switches the window to the `dactyl` layout unless a dactyl layout is already chosen
-- if the window is already running, prints its status and starts nothing
+- if the window is already running, brings it forward and prints its status
+- takes a folder to open as a session, `--new-session` or `--settings`
 - `DACTYL_CORE_KIND=herdr` in front starts it on herdr-core. close the window first. dactyl-core and its terminals keep running after you switch
   - careful with `dcore server stop`: it ends the program in every terminal. at the next start only kept terminals (those of the window, and `dcore run --keep`) come back, with the command they reported for resuming, one a [relaunch rule](/agents#relaunch-rules) allows, or a shell
 
@@ -120,7 +121,7 @@ herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 | `dactyl-activity` | the Activity cards in a popup, for when the sidebar is closed |
 | `dactyl-topbar` | sidebar toggle, session pill, tabs with icon decks, ports button, window buttons. the shortcuts for splits, next and previous pane, back and forward run here too |
 | `dactyl-device-switcher` | 300 px menu under the pill: machines, sessions, `alt+n` shortcuts, new session |
-| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, layouts, settings and the actions of `init.lua` |
+| `dactyl-palette` | fuzzy search over commands, sessions, tabs, panes, machines, themes, settings and the actions of `init.lua` |
 | `dactyl-pane-header` | pane icon, name, path, status, hover split and zoom, a menu button |
 | `dactyl-pane-menu` | split, zoom, rename, close for one pane, and the blocks that can open beside it |
 | `dactyl-menu` | right-click menus for sessions, tabs, groups, split buttons and the new tab button; theme and appearance |
@@ -128,11 +129,14 @@ herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 | `dactyl-links` | sends a ctrl-click on a web link in a terminal where the [links setting](/browser#links) says |
 | `dactyl-raise` | asks for the window to come forward after a click on a desktop notification |
 | `dactyl-core-switch` | switches the app between herdr-core and dactyl-core |
-| `dactyl-welcome` | the first start of a new install: pick a look, arrange the sidebar, tab bar and panes, open a terminal |
+| `dactyl-opening` | the short opening of the first start. `tools/build_opening.py` draws its pictures from the app icon |
+| `dactyl-welcome` | the page after it, in a tab of its own: bring a setup over from Rex, Herdr or Ghostty, pick a theme, arrange the sidebar, tab bar and window |
 | `dactyl-whats-new` | after an update, a card in the corner offers what changed; the view behind it shows each change with a short clip |
 | `dactyl-telemetry` | asks once whether to share anonymous telemetry, and sends a daily report after a yes |
-| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open in the browser pane, copy, forward from a remote machine |
-| `dactyl-go` | one search list for three shortcuts: new session on host, go to directory, insert path |
+| `dactyl-ports` | lists the tcp ports the session's terminals listen on; open in the browser pane, copy, forward to and from an ssh machine |
+| `dactyl-files` | sends files and folders to the machine of the focused pane, downloads from it, lists what is on its way |
+| `dactyl-drop` | the cover over a pane of another machine that takes a file or folder dragged from another program |
+| `dactyl-go` | one search list for three shortcuts: new session on a machine, go to directory, insert file path |
 | `dactyl-worktrees` | lists a repository's git worktrees; opens, creates, renames and deletes them, each with its own session |
 | `dactyl-copy-mode` | keyboard cursor, selection and search over a terminal's scrollback, with Rex's copy mode keys |
 | `dactyl-float` | title bar of a floating pane: minimize, dock, close |
@@ -171,10 +175,11 @@ herdr-app check /tmp/dactyl-try/mods/dactyl-toast
 
 ## program icons
 
-- 125 programs, each with a square and a wide tile, in `brand/icons/`
+- 126 programs, each with a square and a wide tile, in `brand/icons/`
 - herdr-app already detects the program in each pane; Dactyl maps herdr-app's program keys to its tiles and adds programs through `programs.json`
 - programs with no Dactyl tile fall back to a [Simple Icons](https://simpleicons.org) mark on a tile, filtered to permissive licences
 - the window on the home page uses Simple Icons too. the [Git logo](https://git-scm.com/community/logos) is by Jason Long, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), redrawn in one color
+- the oh-my-pi tile is redrawn from the logo in its welcome screen ([MIT](https://github.com/can1357/oh-my-pi/blob/main/LICENSE))
 
 ## dactyl-core
 

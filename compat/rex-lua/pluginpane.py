@@ -1,10 +1,8 @@
 """what runs in the terminal of a rex plugin's block: it copies bytes between the pane and the plugin's terminal
 stream, and answers the calls made to the block. pluginhost.py runs the program itself"""
-import base64
 import contextlib
 import errno
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -33,16 +31,6 @@ PICTURE = re.compile(rb"\x1b_G(?![^;\x1b]*a=[qd])[^;\x1b]*[;\x1b]")
 PICTURES = "\x1b_Ga=d,d=A,q=2;\x1b\\"
 LEAVE = (PICTURES + "\x1b[?1049l\x1b[<99u\x1b[>4;0m\x1b[?1004l\x1b[?1015l\x1b[?1016l\x1b[?2026l\x1b[?1l\x1b>\x1b[r\x1b[0 q"
          + plugins.RESET)
-
-
-def resume_report(argv):
-    """OSC 7577: after a server restart dactyl-core runs this block again instead of a shell"""
-    token = os.environ.get("OSC7577_TOKEN")
-    if not token:
-        return ""
-    words = ",".join(base64.b64encode(a.encode()).decode() for a in argv)
-    body = "pid=%d:time=%d:argv=%s" % (os.getpid(), time.time(), words)
-    return "\x1b]7577;%s:mac=%s\x1b\\" % (body, hashlib.sha256(("%s:%s" % (body, token)).encode()).hexdigest())
 
 
 class Stream:
@@ -77,7 +65,7 @@ class Block(plugins.Block):
 
     def clean(self):
         """an empty screen with every mode the program set turned off"""
-        self.say(LEAVE + "\x1bc\x1b]2;%s\x07" % self.title + resume_report(self.command_line))
+        self.say(LEAVE + "\x1bc\x1b]2;%s\x07" % self.title + plugins.resume_report(self.command_line))
         self.shown = None
 
     def write(self, data):
@@ -518,7 +506,7 @@ class Block(plugins.Block):
         signal.signal(signal.SIGWINCH, lambda *_: None)
         signal.signal(signal.SIGINT, lambda *_: None)
         self.take_terminal()
-        self.say("\x1b]2;%s\x07" % self.title + resume_report(self.command_line))
+        self.say("\x1b]2;%s\x07" % self.title + plugins.resume_report(self.command_line))
         try:
             while not self.leaving:
                 self.step(wake)

@@ -42,7 +42,8 @@ ARGS = {
 # actions with no entry in the host's table of window commands
 MODES = {"client.mode.enter", "client.mode.exit", "client.mode.exit_all"}
 HOSTS = {"client.host.connect", "client.host.disconnect"}
-OWN = {"client.host.connect", "client.host.disconnect", "client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all", "pane.balance"}
+OWN = {"client.config.reload", "client.host.connect", "client.host.disconnect", "client.url.open", "client.tab.move", "client.mode.enter", "client.mode.exit", "client.mode.exit_all",
+       "client.tab.move_to_next_session", "client.tab.move_to_previous_session", "pane.balance", "pane.move_to_new_tab", "pane.new_floating"}
 # the actions that can be told which block to act on, and how the window takes it
 ON_PANE = {"pane.split", "pane.zoom", "pane.close", "pane.resize", "pane.rename", "pane.swap", "pane.go", "pane.focus"}
 TYPES = {"string": lambda v: isinstance(v, str), "boolean": lambda v: isinstance(v, bool),
@@ -166,6 +167,14 @@ def perform(host, table, args, failure):
         do("dactyl-topbar.split_" + (given.get("direction") or action[11:]), {})
     elif action == "pane.resize":
         resize(host, block or focused(host, failure), given["direction"], given.get("amount") or 5, failure)
+    elif action == "client.config.reload":
+        reload_config(host, failure)
+    elif action.startswith("client.tab.move_to_"):
+        to_neighbor(host, 1 if action.endswith("next_session") else -1, failure)
+    elif action == "pane.move_to_new_tab":
+        host.move_to_new_window(block or focused(host, failure))
+    elif action == "pane.new_floating":
+        new_floating(host, block)
     elif action == "pane.balance":
         balance(host, block or focused(host, failure), failure)
     elif action == "pane.focus" and given.get("wrap") is not False:
@@ -180,6 +189,39 @@ def perform(host, table, args, failure):
             do("pane.focus", {"terminal": block})
         do(command, params)
     return {"performed_by": WINDOW}
+
+
+def reload_config(host, failure):
+    """as rex config reload does it: the running blocks, then the window's keys"""
+    import subprocess
+    import sys
+    runner = os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-lua")
+    done = subprocess.run([sys.executable, "-B", runner, "config", "reload"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if done.returncode:
+        wrong = [line for line in done.stdout.splitlines() if line.startswith("error ")] or done.stderr.strip().splitlines()[-1:]
+        raise failure("refused: " + (wrong[0] if wrong else "the configuration was not read"))
+
+
+def to_neighbor(host, step, failure):
+    """the shown tab into the session after or before its own"""
+    shown = host.shown()
+    order = [s["raw"] for s in host.world().sessions]
+    if shown.get("space") not in order or not shown.get("tab"):
+        raise failure("refused: the window shows no tab")
+    at = order.index(shown["space"]) + step
+    if not 0 <= at < len(order):
+        raise failure("refused: there is no session " + ("after" if step > 0 else "before") + " this one")
+    host.session_transfer_window({"session_id": "session:" + shown["space"], "window_id": "window:" + shown["tab"],
+                                  "to_session_id": "session:" + order[at], "focus": True})
+
+
+def new_floating(host, block):
+    addr = block or host.focused_terminal()
+    here = host.core.call("terminal.get", {"terminal": addr}) if addr else {}
+    folder = (here.get("foreground") or {}).get("cwd") or here.get("cwd")
+    window = next((b["window"]["id"] for b in host.world().blocks if b["addr"] == addr and b["window"]), None)
+    host.session_new_layer({"session_id": session_of(host, addr), "window_id": window, "bounds": [0.15, 0.15, 0.7, 0.7], "focus": True,
+                            "layout": {"block": {"flavor": "shell", "options": {"cwd": folder} if folder and "/" not in str(addr) else {}}}})
 
 
 def session_of(host, block=None):
@@ -352,6 +394,9 @@ def listed(host, session_id=None, kinds=None):
                           "connection_state": "connected", "principal": principal(),
                           "info": {"kind": "cli", "name": "attached", "platform": sys.platform},
                           "session_ids": sorted("session:" + s for s in spaces)})
+    if not host.machine:
+        import scriptclient
+        found += [scriptclient.view(r) for r in scriptclient.records()]
     if session_id:
         found = [c for c in found if session_id in c["session_ids"]]
     if kinds:
@@ -375,7 +420,12 @@ def inspect(host, table, args, failure):
     client = next((c for c in listed(host) if c["client_id"] == ident), None)
     if not client:
         raise failure("not_found: no client " + ident)
-    actions = [{"name": n, "kind": "client", "title": title(n), "args_schema": schema(n)} for n in names(table)] if ident == WINDOW else []
+    if ident == WINDOW:
+        actions = [{"name": n, "kind": "client", "title": title(n), "args_schema": schema(n)} for n in names(table)]
+    else:
+        import scriptclient
+        declared = next((r.get("actions") for r in scriptclient.records() if r["client_id"] == ident), None) or {}
+        actions = [{"name": n, "kind": "client", **a} for n, a in sorted(declared.items())]
     return {"client": client, "actions": actions}
 
 

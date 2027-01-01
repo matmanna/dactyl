@@ -4,13 +4,14 @@
 Every few seconds: find codex, opencode, crush and the agents in RESUME running in a terminal
 that speaks OSC 7577, work out the command that reopens the same session, and write the report
 to that terminal.
-claude code reports through its own hook (agents/claude-code).
+claude code reports through its own hook (agents/claude-code), pi and omp by themselves.
 """
 import base64
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -34,7 +35,8 @@ def mac_processes():
             argv, env = macproc.arguments(p.pid)
             token = env.get("OSC7577_TOKEN", "")
             if tty and argv and token:
-                yield {"pid": p.pid, "argv": argv, "token": token, "cwd": macproc.folder(p.pid), "started": p.started, "tty": tty}
+                yield {"pid": p.pid, "argv": argv, "token": token, "cwd": macproc.folder(p.pid), "started": p.started, "tty": tty,
+                       "path": env.get("PATH", "")}
         except OSError:
             continue
 
@@ -65,6 +67,7 @@ def processes():
             yield {
                 "pid": int(entry), "argv": argv, "token": token, "cwd": os.readlink(base / "cwd"),
                 "started": BOOT + start / TICK, "tty": f"/dev/pts/{tty_nr & 0xff | (tty_nr >> 12 & 0xfff00)}",
+                "path": env.get(b"PATH", b"").decode("utf-8", "replace"),
             }
         except (OSError, ValueError, IndexError):
             continue
@@ -146,6 +149,7 @@ RESUME = {
                                    "--session-id": "gemini --resume {}"}),
     "amp": ("amp", {"continue": "amp threads continue {}"}),
     "pi": ("pi --continue", {"--session": "pi --session {}", "--session-id": "pi --session-id {}"}),
+    "omp": ("omp --continue", {"--session": "omp --resume {}", "--resume": "omp --resume {}", "-r": "omp --resume {}"}),
     "aider": ("aider --restore-chat-history", {}),
     "droid": ("droid --resume", {"--resume": "droid --resume {}"}),
     "goose": ("goose session --resume", {"--session-id": "goose session --resume --session-id {}",
@@ -158,6 +162,8 @@ RESUME = {
                                  "--resume": "kimi --session {}", "-r": "kimi --session {}"}),
     "bob": ("bob chat --resume latest", {"--resume": "bob chat --resume {}"}),
 }
+# from these versions on they report it themselves, and know the session better than their command line does
+OWN = {"pi": (1, 7, 0), "omp": (19, 3, 0)}
 RUNTIMES = ("node", "bun", "deno", "python")
 
 
@@ -182,6 +188,24 @@ def resume(name, rest):
         if value and not value.startswith("-") and value != "latest" and not value.isdigit():
             return [w.replace("{}", value) for w in flags[flag].split()]
     return fallback.split()
+
+
+def version(p, name):
+    """of the npm package this agent runs from, or None, as for one that is a single compiled file"""
+    named = next((a for a in p["argv"][:3] if os.path.isabs(a) and Path(a).name == name), None)
+    found = named or shutil.which(name, path=p["path"])
+    for folder in Path(os.path.realpath(found)).parents if found else ():
+        try:
+            package = json.loads((folder / "package.json").read_text())
+            if package["name"].endswith("/pi-coding-agent"):
+                return tuple(int(n) for n in re.findall(r"\d+", package["version"])[:3])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return None
+
+
+def reports_itself(p, name):
+    return name in OWN and (version(p, name) or OWN[name]) >= OWN[name]
 
 
 def codex(p, rest):
@@ -270,7 +294,7 @@ def report(p, argv):
 
 def main():
     once = "--once" in sys.argv
-    said = {}
+    said, silent = {}, set()
     while True:
         seen = set()
         for p in processes():
@@ -279,6 +303,9 @@ def main():
                 continue
             key = (p["pid"], p["started"])
             seen.add(key)
+            if key not in said and (key in silent or reports_itself(p, name)):
+                silent.add(key)
+                continue
             argv = FIND[name](p, rest) if name in FIND else resume(name, rest)
             if said.get(key) != argv:
                 try:
@@ -290,6 +317,7 @@ def main():
                     pass
         for key in [k for k in said if k not in seen]:
             del said[key]
+        silent &= seen
         if once:
             return
         time.sleep(5)

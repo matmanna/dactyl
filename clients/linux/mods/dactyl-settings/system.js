@@ -23,7 +23,7 @@ export function debugText({ system, desktop, session, layout, sessions, programs
   return [
     versionText(versions),
     `system ${/^[\w.+ -]{1,60}$/.test(system ?? "") ? system : "unknown"}`,
-    `desktop ${word(desktop)}, ${word(session)}`,
+    ...(desktop === null ? [] : [`desktop ${word(desktop)}, ${word(session)}`]),
     `layout ${LAYOUTS.includes(layout) ? layout : "other"}`,
     `${count(sessions, "session")}, ${count(programs, "running program")}, ${count(machines, "other machine")}`,
     count(errors, "window error"),

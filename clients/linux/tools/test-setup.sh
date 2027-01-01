@@ -28,7 +28,7 @@ check "and leaves that file as it was" "$code"
 
 # herdr-app status answers, so this only refreshes the files
 launch() { run env DACTYL_APP_HOME="$D/b" DACTYL_CORE_KIND="${2:-dactyl}" bash "$1/clients/linux/setup/run-dactyl.sh" >"$D/run.log" 2>&1; }
-same() { diff -r -x 'installed-files*' "$1" "$2" >"$D/diff" || { head -n 20 "$D/diff"; return 1; }; }
+same() { diff -r -x 'installed-files*' -x start.lock "$1" "$2" >"$D/diff" || { head -n 20 "$D/diff"; return 1; }; }
 # changes when a file is written again, even with the same bytes
 written() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_ino, s.st_ctime_ns)' "$1"; }
 REPO="$(cd "$SETUP/../../.." && pwd)"
@@ -147,22 +147,80 @@ cat >"$D/stubs/herdr-app" <<'EOF'
 case "${1:-}" in
   status) [ -e "$HERDR_APP_HOME/up" ] || exit 2; echo '{'; echo '  "layout": "dactyl-glass"'; echo '}' ;;
   do) echo "$*" >>"$HERDR_APP_HOME/asked" ;;
-  '') [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
-      sleep 1; : >"$HERDR_APP_HOME/up"; sleep 1 ;;
+  '') cp "$HERDR_APP_HOME/shared.json" "$HERDR_APP_HOME/at-start"
+      [ ! -e "$HERDR_APP_HOME/broken" ] || { echo "no display"; exit 1; }
+      echo start >>"$HERDR_APP_HOME/starts"; sleep 1; : >"$HERDR_APP_HOME/up"; sleep 1 ;;
 esac
 EOF
 ln -s /bin/true "$D/stubs/dactyl-core"
 echo '{"list": ["dactyl"]}' >"$D/b/dactyl/groups.json"
 echo '{"list": ["herdr"]}' >"$D/b/dactyl/groups.herdr-core.json"
 echo dactyl >"$D/b/dactyl/core"
+echo '{"layout": "main", "other": 1}' >"$D/b/shared.json"
 code=0; launch "$C" herdr || code=1
 grep -q dactyl-glass "$D/run.log" && [ ! -e "$D/b/asked" ] || code=1
 check "a slow window is waited for, and keeps the layout the person chose" "$code"
 code=0; grep -q herdr "$D/b/dactyl/groups.json" && grep -q dactyl "$D/b/dactyl/groups.dactyl-core.json" || code=1
 check "and each core has its own groups" "$code"
+at_start() { python3 -I -c 'import json, sys; assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])' "$D/b/at-start" "$1"; }
+code=0; at_start '{"layout": "dactyl", "other": 1}' || code=1
+check "a window last left in another layout starts in Dactyl's" "$code"
+# left <text>: what a start makes of a shared.json with this text
+left() {
+  rm -f "$D/b/up"
+  printf '%s' "$1" >"$D/b/shared.json"
+  launch "$C" && ! grep -q Traceback "$D/run.log" && cat "$D/b/at-start"
+}
+code=0; [ "$(left '{"layout": ')" = '{"layout": ' ] && [ "$(left '[1]')" = '[1]' ] || code=1
+check "a shared.json that can not be read is left as it is" "$code"
+mv "$D/b/shared.json" "$D/b/kept.json"; ln -s kept.json "$D/b/shared.json"; chmod 600 "$D/b/kept.json"
+code=0; left '{"layout": "main"}' | grep -q dactyl && [ -L "$D/b/shared.json" ] && [ "$(find "$D/b/kept.json" -perm 600)" ] || code=1
+check "one that is a link stays one, with its permissions" "$code"
+rm "$D/b/shared.json"
+echo '{"layout": "dactyl-glass"}' >"$D/b/shared.json"
+# a second start brings the window forward, and opens what it was asked for
+again() {
+  : >"$D/b/asked"; code=0
+  (cd "$D" && run env CDPATH="${CDPATH:-}" DACTYL_APP_HOME="$D/b" bash "$C/clients/linux/setup/run-dactyl.sh" "$@") >"$D/run.log" 2>&1 || code=$?
+}
+asks() { [ "$(cat "$D/b/asked")" = "$(printf '%s\n' "$@")" ] || code=1; }
+raise="do mod.open --name dactyl-raise"
+again; asks "$raise"
+check "a second start brings the window forward" "$code"
+mkdir -p "$D/my shop"
+again "my shop"; asks "$raise" "do space.new --folder $D/my shop"
+check "with a folder it opens there" "$code"
+line="$D/two
+lines
+"
+mkdir -p "$line"
+again "$line"; asks "$raise" "do space.new --folder $line"
+[ "$(tail -c 2 "$D/b/asked" | wc -l)" = 2 ] || code=1
+check "a folder's name can end with a new line" "$code"
+mkdir -p "$D/else/my shop"
+CDPATH="$D/else" again "my shop"; asks "$raise" "do space.new --folder $D/my shop"
+check "and is looked for only here" "$code"
+again --new-session; asks "$raise" "do space.new"
+check "the launcher's new session" "$code"
+again --settings; asks "$raise" "do mod.open --name dactyl-settings"
+check "the launcher's settings" "$code"
+again "$D/none"; [ "$code" = 1 ] && [ ! -s "$D/b/asked" ] && grep -q "not a folder: $D/none" "$D/run.log" && code=0 || code=1
+check "a folder that is not there is an error" "$code"
+rm "$D/b/up"
+again "$D/my shop"; asks "do space.new --folder $D/my shop"
+check "a first start opens the folder too" "$code"
+rm "$D/b/up" "$D/b/starts"
+again "$D/my shop" & other=$!
+again --new-session
+wait "$other" || true
+[ "$(cat "$D/b/starts")" = start ] || code=1
+check "two starts at once open one window" "$code"
+code=0
+if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate "$REPO/packaging/aur/dactyl.desktop" "$REPO/clients/linux/setup/dactyl.desktop" >"$D/run.log" || { code=1; cat "$D/run.log"; }; fi
+check "the launcher entries are valid" "$code"
 rm "$D/b/up"
 : >"$D/b/broken"
 code=1; launch "$C" || code=0
-grep -q "no display" "$D/run.log" || code=1
+at_start '{"layout": "dactyl-glass"}' && grep -q "no display" "$D/run.log" || code=1
 check "a window that ends at once is reported with its log" "$code"
 exit "$FAIL"

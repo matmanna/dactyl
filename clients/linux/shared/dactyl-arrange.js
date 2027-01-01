@@ -1,4 +1,4 @@
-import { layout, layoutOptions, shared, setShared, run, appHome } from "herdr";
+import { layout, layoutOptions, shared, setShared, run, appHome, notify } from "herdr";
 import { editJson } from "./dactyl-save.js";
 
 export const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
@@ -54,11 +54,13 @@ export function followOptions() {
   const was = shared("dactyl.sidebar.option") ?? "hidden";
   if (was === sidebar) return;
   setShared("dactyl.sidebar.option", sidebar);
+  setShared("dactyl.sidebar.folded", null);
   if (sidebar === "hidden") run("layout.hide", { id: "sidebar" });
   else if (was === "hidden") run("layout.show", { id: "sidebar" });
 }
 
-export const changeSettings = (change) => editJson(`${appHome()}/settings.json`, (s) => change(s ?? {})).catch(() => {});
+export const changeSettings = (change) => editJson(`${appHome()}/settings.json`, (s) => change(s ?? {}))
+  .catch((e) => { notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }); });
 
 // every Dactyl layout gets the choice, so turning glass on or off keeps it
 export const setOption = (key, value) => changeSettings((s) => {

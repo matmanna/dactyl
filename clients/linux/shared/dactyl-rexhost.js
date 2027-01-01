@@ -43,6 +43,16 @@ export async function loadServers() {
   return true;
 }
 
+// connects again to the servers that should be connected and are not. returns the names of those that still are not
+export async function refreshServers() {
+  const away = () => servers().filter((s) => s.want && s.state !== "connected");
+  await loadServers().catch(() => {});
+  if (!away().length) return [];
+  await Promise.all(away().map((s) => rex("reconnect", s.id).catch(() => {})));
+  await loadServers().catch(() => {});
+  return away().map((s) => s.name);
+}
+
 // the ports each pane's bridge wrote down, shaped like the ports popup's own rows
 export async function rexPorts(terminals) {
   const rows = [];

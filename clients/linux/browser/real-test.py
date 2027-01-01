@@ -28,17 +28,20 @@ import chrome  # noqa: E402
 
 BROWSER = os.path.join(HERE, "dactyl-browser")
 ROWS, COLS, CELL_W, CELL_H, GAP = 30, 100, 8, 18, 4
+# chromium's first start on a new ci machine reads it from a cold disk: 2 to 20 seconds
+FIRST = 60
+# chromium can tell a title before the page's script has run, so a page that gets keys or presses sets its own once it listens
 PAGES = {
-    "/one": "<title>one</title><a href='/two' style='display:block;height:100vh'>next</a>",
+    "/one": "<a href='/two' style='display:block;height:100vh'>next</a><script>document.title = 'one'</script>",
     "/two": "<title>two</title><p>second</p>",
-    "/three": "<title>three</title><input autofocus oninput='document.title = this.value'>",
+    "/three": "<input autofocus onfocus='document.title = \"three\"' oninput='document.title = this.value'>",
     "/four": "<title>four</title><p>fourth</p>",
     "/slow": "<title>slow</title>" + " " * 4096,
     "/ask": "<title>ask</title><script>onload = () => setTimeout(() => { document.title = confirm('sure?') ? 'yes' : 'no' }, 50)</script>",
-    "/keys": "<title>keys</title><script>onkeydown = (e) => { document.title = (e.ctrlKey ? 'ctrl ' : '') + (e.shiftKey ? 'shift ' : '') + (e.key == ' ' ? 'Space' : e.key) }</script>",
-    "/tools": "<title>tools</title><body style='margin:0;font:16px monospace'><div style='height:40px'>some words to choose</div>"
+    "/keys": "<script>onkeydown = (e) => { document.title = (e.ctrlKey ? 'ctrl ' : '') + (e.shiftKey ? 'shift ' : '') + (e.key == ' ' ? 'Space' : e.key) }; document.title = 'keys'</script>",
+    "/tools": "<body style='margin:0;font:16px monospace'><div style='height:40px'>some words to choose</div>"
               "<button style='width:300px;height:100px' onclick=\"navigator.clipboard.writeText('from the page')\">copy</button>"
-              "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }</script>",
+              "<script>document.onselectionchange = () => { document.title = 'chose ' + getSelection() }; document.title = 'tools'</script>",
     "/dark": "<title>dark</title><script>const q = matchMedia('(prefers-color-scheme: dark)'), say = () => { document.title = (q.matches ? 'dark' : 'light') + devicePixelRatio }; q.onchange = say; say()</script>",
     "/moving": "<title>moving</title><script>let n = 0; setInterval(() => { document.documentElement.style.background = n++ % 2 ? '#fff' : '#eee' }, 30)</script>",
     "/box": "<title>box</title><body style='margin:0;overflow:hidden'><div id=b style='position:absolute;width:160px;height:160px;background:#d9643a'></div>"
@@ -46,8 +49,8 @@ PAGES = {
             "document.title = (on ? 'box ' : 'rest ') + (t / 20 | 0); requestAnimationFrame(step) }; step(); "
             "document.onvisibilitychange = () => { if (document.hidden) document.title = 'hidden' }; onkeydown = () => { on = !on }; "
             "const beat = () => fetch('/beat').then(beat); beat()</script>",
-    "/film": "<title>film</title><body style='margin:0'><canvas id=c width=300 height=200></canvas><video id=v width=300 height=200></video>"
-             "<script>const x = c.getContext('2d'); let t = 0; const step = () => { x.fillStyle = `hsl(${t++ % 360} 70% 50%)`; x.fillRect(0, 0, 300, 200); requestAnimationFrame(step) }; step(); "
+    "/film": "<body style='margin:0'><canvas id=c width=300 height=200></canvas><video id=v width=300 height=200></video>"
+             "<script>const x = c.getContext('2d'); let t = 0; const step = () => { x.fillStyle = `hsl(${t++ % 360} 70% 50%)`; x.fillRect(0, 0, 300, 200); if (t == 3) { document.title = 'film'; parent.postMessage('waits', '*') } requestAnimationFrame(step) }; step(); "
              "v.srcObject = c.captureStream(); onkeydown = onmousedown = () => { v.muted = !v.paused; v.play().then(() => { document.title = v.muted ? 'muted' : 'plays'; parent.postMessage(document.title, '*') }) }</script>",
     "/framed": "<title>framed</title><body style='margin:0'><iframe style='border:0;width:700px;height:400px'></iframe><script>onmessage = (e) => { document.title = 'inside ' + e.data }; "
                "document.querySelector('iframe').src = location.search ? '/film' : 'http://localhost:' + location.port + '/film'</script>",
@@ -58,8 +61,8 @@ PAGES = {
              "<script>for (const k of ['mousedown', 'mouseup', 'click', 'pointerdown', 'keydown']) addEventListener(k, () => { document.title = 'got ' + k }, true);"
              "function Row() {} const go = document.getElementById('go'); go.__reactFiber$x = { _debugSource: { fileName: 'src/Go.tsx', lineNumber: 7 }, _debugOwner: { type: Row } }</script>",
     "/field": "<title>field</title><input autofocus>",
-    "/where": "<title>where</title><body style='margin:0;height:4000px'><script>onclick = (e) => { document.title = 'at ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }; "
-              "let far = 0; onwheel = (e) => { far += e.deltaY; document.title = 'rolled ' + Math.round(far) }</script>",
+    "/where": "<body style='margin:0;height:4000px'><script>onclick = (e) => { document.title = 'at ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }; "
+              "let far = 0; onwheel = (e) => { far += e.deltaY; document.title = 'rolled ' + Math.round(far) }; document.title = 'where'</script>",
     "/hover": "<title>hover</title><body style='margin:0'><script>let n = 0, m = 0; onmousemove = () => { document.body.style.background = m++ % 2 ? '#fff' : '#eed' }; "
               "onmousedown = (e) => { document.title = 'at ' + (++n) + ' ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY) }</script>" + "<p style='text-shadow:0 0 30px #999'>a row of text that takes time to draw</p>" * 200,
     "/set": "<title>set</title>",
@@ -276,6 +279,12 @@ def rows_of(png):
     return rows, step
 
 
+def coloured(png):
+    rows, step = rows_of(png)
+    pixel = rows[100][100 * step:100 * step + 3]
+    return max(pixel) - min(pixel) > 60
+
+
 def apart(one, two):
     """(how far the channels of two pictures are apart at most, how many pixels differ, the first and last of their rows),
     or with pictures of two sizes: the width, height and bytes for a pixel of each"""
@@ -368,8 +377,8 @@ def page_tools(env, site):
                 assert said(env, pane.pid, {"do": "pick"}) == {"ok": False, "why": "pick is already on"}
                 pane.wait(1)
                 pane.press(*place(150, 130))
-                pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)
-                           and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)", pane.out)[-1]).startswith(b"<button> on http://"))
+                pane.until("with no agent the element is copied", lambda: re.search(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)\x1b\\", pane.out)
+                           and base64.b64decode(re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]+)\x1b\\", pane.out)[-1]).startswith(b"<button> on http://"))
                 pane.until("and it says so", lambda: b"No agent is beside this pane. The element is copied" in pane.out)
                 got = asks(env, pane, {"do": "pick"}, lambda: pane.keys(b"\x0c\x1bC"))
                 assert got["why"] == "cancelled", got
@@ -388,6 +397,29 @@ def page_tools(env, site):
         finally:
             pane.end()
     shutil.rmtree(env["XDG_CONFIG_HOME"])
+
+
+def after_a_restart(env, site):
+    """the tabs of before, first with no window"""
+    pane = Pane(env, ["resume", "2", *(f"http://{site}/{page}" for page in ("one", "box", "four"))])
+    pane.shows = False
+    try:
+        pane.until("the tab that was in front is there again", lambda: (pane.title or "").startswith("box") and b"four" not in pane.out)
+        pane.wait(18)
+        pane.pictures.clear()
+        pane.wait(2)
+        assert pane.title == "hidden" and not pane.pictures, (pane.title, len(pane.pictures))
+        print("ok   and stops drawing while there is no window")
+        pane.shows = True
+        pane.until("then it does", lambda: pane.title.startswith("box") and pane.pictures and pane.pictures[-1]["rows"] == ROWS - 2, 5)
+        pane.keys(b"\x1b[5;3~")
+        pane.until("the tab before it", lambda: pane.title == "one")
+        pane.keys(b"\x1b[5;3~")
+        pane.until("and the last one", lambda: pane.title == "four")
+        pane.keys(b"\x11")
+        pane.until("ctrl-q leaves them", lambda: pane.code is not None, 10)
+    finally:
+        pane.end()
 
 
 def main_browser(binary, folder, port):
@@ -463,7 +495,6 @@ def looks_and_works(env, site):
         pane.keys(b"\x0c")
         pane.keys(f"{site}/tools\r".encode())
         pane.until("a page with a button", lambda: pane.title == "tools")
-        time.sleep(0.5)
         pane.keys(b"\x1b[<0;1;2M")
         for col in (4, 8, 12):
             pane.keys(b"\x1b[<32;%d;2M" % col)
@@ -565,8 +596,9 @@ def video_in_a_frame(env, site):
     for page, whose in (("framed?own", "the page's own"), ("framed", "another site's")):
         pane = Pane(env, f"{site}/{page}")
         try:
-            pane.until(f"a page with a video in {whose} frame", lambda: pane.title == "framed" and pane.pictures)
-            pane.wait(1)
+            pane.until(f"a page with a video in {whose} frame", lambda: pane.title == "inside waits" and pane.pictures)
+            # a press goes to the frame once chromium has drawn it: its canvas is the only colour
+            pane.until("and the frame is drawn", lambda: coloured(pane.last))
             rates = {}
             for word in ("plays", "muted"):
                 pane.press(10, 8)
@@ -680,9 +712,11 @@ def main():
     os.environ.clear()
     os.environ.update(env)
     pane = Pane(env, f"{site}/one")
+    began = time.time()
     try:
         # a slow machine may be shown the page at chromium's own size for a moment first
-        pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures and pane.pictures[-1]["height"] == (ROWS - 1) * CELL_H - GAP)
+        pane.until("the first page is drawn", lambda: pane.title == "one" and pane.pictures and pane.pictures[-1]["height"] == (ROWS - 1) * CELL_H - GAP, FIRST)
+        print(f"     {time.time() - began:.1f} s after the start")
         shot = pane.pictures[-1]
         assert shot["png"] and (shot["width"], shot["height"]) == (COLS * CELL_W, (ROWS - 1) * CELL_H - GAP), shot
         assert (shot["cols"], shot["rows"]) == (COLS, ROWS - 1), shot
@@ -692,7 +726,6 @@ def main():
         pane.keys(b"\x0c")
         pane.keys(f"{site}/three\r".encode())
         pane.until("an address typed after ctrl-l is opened", lambda: pane.title == "three")
-        time.sleep(0.5)
         pane.keys(b"hey")
         pane.until("keys reach the page", lambda: pane.title == "hey")
         pane.keys(b"\x1b[1;3D")
@@ -756,6 +789,7 @@ def main():
         video_in_a_frame(env, site)
         press_while_sharp(env, site)
         between_sizes(env, site)
+        after_a_restart(env, site)
         page_tools(env, site)
         keeps_logins(env, server.server_address[1])
         with_main_browser(env, server.server_address[1])

@@ -137,8 +137,36 @@ check("a mark adds a style to the cell that is there", block.render({"kind": "fr
 for given, want in (("\x1b[1;5D", "ctrl+left"), ("\x1b[3;3~", "alt+delete"), ("\x1b\x7f", "alt+backspace"),
                     ("\x1b[15~", "f5"), ("\x1bOP", "f1"), ("\x1b[1;2H", "shift+home")):
     check("key %s" % want, block.keys_of(given) == [want], block.keys_of(given))
-parts, left = block.split_input("a\x1b[200~b\nc\x1b[201~d\x1b[200~e")
+parts, left, _ = block.split_input("a\x1b[200~b\nc\x1b[201~d\x1b[200~e")
 check("input is split at a paste", parts == [("keys", "a"), ("paste", "b\nc"), ("keys", "d")] and left == "\x1b[200~e", (parts, left))
+
+
+def fed(text, size):
+    """the parts of text read size characters at a time, with keys next to each other as one"""
+    out, left, dropping = [], "", False
+    for i in range(0, len(text), size):
+        parts, left, dropping = block.split_input(left + text[i:i + size], dropping)
+        for kind, value in parts:
+            if kind == "keys" and out and out[-1][0] == "keys":
+                out[-1] = ("keys", out[-1][1] + value)
+            else:
+                out.append((kind, value))
+    return out, left, dropping
+
+
+large = "p" * 1200000
+for size in (4096, 65536, len(large) + 20):
+    got = fed("a\x1b[200~" + large + "\x1b[201~b", size)
+    check("a paste of 1.2 MB is left out, read by %d" % size, got == ([("keys", "a"), ("dropped", None), ("keys", "b")], "", False), str(got)[:200])
+_, left, dropping = block.split_input("\x1b[200~" + large)
+for cut in range(1, 6):
+    one, rest, still = block.split_input(left + "\x1b[201~"[:cut], dropping)
+    two = block.split_input(rest + "\x1b[201~"[cut:] + "b", still)
+    check("its end marker split after %d" % cut, (one, still, two) == ([], True, ([("keys", "b")], "", False)), (one, still, two))
+check("a paste of 1 MiB still arrives", fed("\x1b[200~" + "p" * block.MAX_LINE + "\x1b[201~", 4096)[0] == [("paste", "p" * block.MAX_LINE)])
+for cut in (3, 4, 5):
+    check("a start marker split after %d" % cut, fed("\x1b[200~"[:cut], 9)[0] == [] and
+          block.split_input(fed("\x1b[200~"[:cut], 9)[1] + "\x1b[200~"[cut:] + "x\x1b[201~")[0] == [("paste", "x")])
 check("osc 11 says light or dark", block.is_light("rgb:ffff/ffff/ffff") and block.is_light("rgb:1e1e/1e1e/2e2e") is False
       and block.is_light("nonsense") is None)
 pair = {"sgr": "1;{31~32}"}

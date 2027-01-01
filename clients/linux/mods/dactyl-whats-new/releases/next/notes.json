@@ -1,16 +1,39 @@
 {
-  "summary": "",
-  "highlights": [],
+  "highlights": [
+    {
+      "title": "A new first start",
+      "text": "A short opening, then a Welcome tab that brings your sessions, theme and shortcuts over from Herdr, Rex or Ghostty and lets you pick a look. Welcome in the command palette opens it again.",
+      "clip": "opening.webp",
+      "still": "opening-still.webp",
+      "alt": "Dactyl's mascot rises, the picture shrinks into the app's icon, and the Welcome tab lists a Herdr and a Rex setup to bring over",
+      "seconds": 3.5
+    },
+    {
+      "title": "Add your own theme",
+      "text": "Settings > Appearance ends with Add your own. Pick a theme from your Ghostty, or choose the background, text, accent and terminal colors yourself.",
+      "clip": "own-theme.webp",
+      "still": "own-theme-still.webp",
+      "alt": "Add your own opens a list of Ghostty themes, and choosing Harbor Lights changes the window's colors",
+      "seconds": 10.1
+    }
+  ],
   "also": [
-    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
-    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits.",
-    "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.",
-    "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
-    "A pane that a Rex script or `rex new --keep-open` asked to keep on this machine stays with its last screen when its program ends.",
-    "The browser pane has devtools: F12 opens them in a pane to the right of the page, and an agent beside it can read the page's console and requests with dactyl page console and dactyl page network.",
-    "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
-    "Dactyl installs on a Mac with Apple silicon and macOS 12 or newer, with the same command as on Linux. Dactyl.app goes into the Applications folder of your home, and notifications come from Dactyl.",
-    "The theme previews in settings fill the row at every zoom.",
+    "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
+    "Blocks from Lua files and plugins, such as a board, come back in their pane after a reboot. They became a plain shell before.",
+    "Browser panes come back after a reboot with the tabs that were open. Addresses are saved without what looks like a login or a key.",
+    "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day.",
+    "Opening Dactyl again brings its window forward. dactyl-app FOLDER opens a folder, and the launcher icon has New session and Settings.",
+    "A right-click near the edge of the window no longer opens the menu with Close pane under the pointer.",
+    "Tab and Shift+Tab move through dialogs, menus and the command palette.",
+    "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
+    "Settings > About can copy your sessions, theme, font and shortcuts from Herdr, Rex or Ghostty. Rex sessions can keep running.",
+    "Middle-click a tab to close it, double-click to rename it. The mouse's back and forward buttons work too.",
+    "Text fields have a right-click menu, and Ctrl+Shift+Z redoes.",
+    "Settings and other long lists have a scrollbar, and icon buttons show their name and shortcut.",
+    "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
+    "In a small window the sidebar folds away and popups fit. The sidebar keeps its width after a restart.",
+    "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
+    "The command palette puts the row you mean first, uses the same names as menus and settings, and finds settings it could not find before.",
     "Drag a tab from the sidebar or the top bar onto a pane to put it into the split, or a pane's header back onto either to make it a tab again. The notice after a move has an Undo button."
   ]
 }

@@ -1,6 +1,8 @@
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
@@ -8,6 +10,7 @@ import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { covers } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
 const TYPED = ["text", "path", "json", "integer", "number"];
@@ -39,7 +42,7 @@ export default class DactylBlockForm extends View {
     cx.bind_keys(TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
     for (const [i, f] of this.fields.entries()) {
       if (!TYPED.includes(f.kind)) continue;
-      const input = InputState.new({ value: this.values[f.name] });
+      const input = newField(cx, { value: this.values[f.name] });
       input.on("change", (_e, cx) => { this.values[f.name] = input.value(); this.error = ""; cx.notify(); });
       input.on("submit", (_e, cx) => this.open(cx));
       this.inputs[f.name] = input;
@@ -103,7 +106,7 @@ export default class DactylBlockForm extends View {
 
   segments(t, id, options, on, pick) {
     return h_flex().flex_wrap().gap(2).children(options.map(([value, label], n) =>
-      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(13)
+      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
         .text_color(on === value ? t.foreground : t.muted).when(on === value, (e) => e.bg(t.selected).font_medium())
         .hover((s) => s.bg(on === value ? t.selected : t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })
@@ -131,7 +134,7 @@ export default class DactylBlockForm extends View {
     }
     return box.child(head)
       .child(div().w_full().h(30).px(8).flex().items_center().rounded(7).border(1).border_color(this.at === i ? t.accent : t.border)
-        .child(Input.new(this.inputs[f.name]).flex_1().h_full().text_size(13).text_color(t.foreground)))
+        .child(field(t, this.inputs[f.name])))
       .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.needs ?? t.blocked).child(errors[f.name])));
   }
 
@@ -143,7 +146,7 @@ export default class DactylBlockForm extends View {
     const { errors, ready } = this.check();
     const last = this.fields.length;
     const turn = (by) => (_e, cx) => { this.focus((this.at + by) % (last + 1)); cx.notify(); };
-    return this.appear.on(shell)
+    return covers(this.appear.on(shell))
       .key_context(CONTEXT)
       .on_action(TABS[0][1], turn(1))
       .on_action(TABS[1][1], turn(last))
@@ -166,13 +169,13 @@ export default class DactylBlockForm extends View {
       .child(v_flex().px(18).gap(4)
         .child(div().text_size(15).font_medium().text_color(t.foreground).child(block.title))
         .when(Boolean(block.about), (e) => e.child(div().text_size(13).text_color(t.muted).child(block.about))))
-      .child(v_flex().id("bf-rows").track_scroll(this.scroller).overflow_y_scroll().max_h(520).w_full().px(8)
+      .child(scrollbar("bf-rows", v_flex().id("bf-rows").track_scroll(this.scroller).overflow_y_scroll().max_h(520).w_full().px(8)
         .children(this.fields.map((f, i) => this.row(t, f, i, errors)))
         .child(v_flex().id("bf-place").flex_none().w_full().px(10).py(8).gap(6).rounded(8)
           .when(this.at === last, (e) => e.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => { if (this.at !== last) { this.focus(last); cx.notify(); } })
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
-          .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; }))))
+          .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; })))))
       .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.needs ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))

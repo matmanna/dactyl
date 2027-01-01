@@ -3,8 +3,9 @@ import { div, image, svg } from "gpui-kit";
 import { appHome, readTextFile, checking, terminals, theme, shared, settings } from "herdr";
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
-import { blockTitle, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
+import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
 import { repeat } from "./dactyl-repeat.js";
+import { WELCOME } from "./dactyl-welcome.js";
 
 const BASE = "dactyl/icons";
 const HOLD_MS = 1000;
@@ -14,7 +15,7 @@ const ATTENTION = "#2F6FD6";
 // lighter top edge on stack slivers so dark ones stay visible on a dark row
 export const SLIVER_EDGE = "#FFFFFF24";
 
-function lightTheme() {
+export function lightTheme() {
   const hex = theme()?.chrome ?? "#000000";
   const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return (v[0] * 299 + v[1] * 587 + v[2] * 114) / 1000 > 140;
@@ -25,7 +26,8 @@ export const KEY_TO_TILE = {
   claude: "claude-code", codex: "codex", opencode: "opencode", pi: "pi", crush: "crush",
   gemini: "gemini", cursor: "cursor", agent: "cursor", "cursor-agent": "cursor", amp: "amp",
   copilot: "copilot", goose: "goose", kiro: "kiro", grok: "grok", ollama: "ollama",
-  droid: "droid", devin: "devin", junie: "junie", bob: "bob",
+  droid: "droid", devin: "devin", junie: "junie", bob: "bob", omp: "omp",
+  [WELCOME]: "dactyl",
 
   shell: "shell", nvim: "neovim", vim: "vim", vi: "vim", hx: "helix", emacs: "emacs",
   emacsclient: "emacs", micro: "micro", kak: "kakoune", htop: "htop", btop: "btop", k9s: "k9s",
@@ -98,6 +100,8 @@ const BLOCK = { key: "dactyl-block", icon: `${BASE}/marks/lua-block.svg`, tint: 
 
 const WEB = { key: "dactyl-browser", icon: `${BASE}/marks/web-page.svg`, tint: true, tile: "#0F8B8D", color: "#FFFFFF" };
 
+const PAGE = { key: WELCOME, name: "Welcome", icon: "mods/dactyl-welcome/mark.svg", tint: true, tile: "#6C93FF", color: "#FFFFFF" };
+
 // for a moment the window draws a new pane as a shell, before it knows the terminal
 function startingTitle(pane) {
   const s = shared(STARTING);
@@ -106,6 +110,7 @@ function startingTitle(pane) {
 
 // a plugin block's pane runs the plugin's own program, so the pane is read as a block
 export function asBlock(pane) {
+  if (pane?.mod === WELCOME) return { ...pane, name: pane.name || "Welcome", program: PAGE };
   if (!pane?.terminal) return pane;
   const terminal = terminalOf(pane.terminal);
   const page = pageState(terminal);
@@ -376,7 +381,7 @@ export class Recency {
     let blockedId = null;
     let urgency = 9;
     for (const p of panesOfSession) {
-      if (p.mod) continue;
+      if (p.mod && p.mod !== WELCOME) continue;
       const program = paneProgram(p);
       const key = identity(program);
       if (!byId.has(key)) byId.set(key, program);
@@ -418,14 +423,24 @@ export class Recency {
 
 const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 
+// pi writes "\u03c0 - session - folder", omp "\u03c0 > session" with a sign for its state, both only the folder before there is a session
+const SIGNED = /^(?:\S+ )?\u03c0(?:-\S+)?(?: [^\p{L}\p{N}\s]+|:)(?: +(.*))?$/u;
+function sessionTitle(title, cwd) {
+  const [signed, rest = ""] = SIGNED.exec(title ?? "") ?? [];
+  if (signed === undefined) return title;
+  const folder = folderName(cwd ?? "");
+  return rest === folder ? "" : rest.endsWith(` - ${folder}`) ? rest.slice(0, -folder.length - 3) : rest;
+}
+
 // a tab's name, or its agent's live title when nobody named the tab
 export function tabLabel(tab, pane) {
   const lead = asBlock(pane);
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
   if (!lead?.program?.agent || shared("dactyl.tabs.task") === false) return base;
-  const live = cleanTitle(lead.title);
-  const path = /^[~/]/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const title = sessionTitle(lead.title, lead.cwd);
+  const live = cleanTitle(title);
+  const path = /^[~/]/.test((title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }

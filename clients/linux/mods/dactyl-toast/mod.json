@@ -1,1 +1,6 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    { "title": "Dismiss notifications", "command": "dactyl-toast.dismiss", "group": "Dactyl", "words": "toast close hide notice" }
+  ]
+}

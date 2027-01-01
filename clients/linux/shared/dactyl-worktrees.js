@@ -1,3 +1,6 @@
+import { folderName } from "./dactyl-bar.js";
+import { windowsPath, backslashed, isAbsolute, splitPath, within } from "./dactyl-paths.js";
+
 // the list hands renames and deletes to the top bar, which outlives it
 export const START = "dactyl.worktrees.start";
 export const JOB = "dactyl.worktree.job";
@@ -6,15 +9,15 @@ export const WATCHED = "dactyl.worktree.watched";
 
 const lines = (text) => String(text ?? "").split("\n").filter(Boolean);
 
-// git worktree list --porcelain: the main worktree is always first
-export function parseWorktrees(text) {
+// git worktree list --porcelain: the main worktree is always first. git for windows writes C:/ and //server/
+export function parseWorktrees(text, windows = false) {
   return String(text ?? "").split("\n\n").map((block) => {
     const w = { path: "", branch: null, head: "", commit: "", bare: false, locked: false, missing: false };
     for (const line of lines(block)) {
       const cut = line.indexOf(" ");
       const key = cut < 0 ? line : line.slice(0, cut);
       const value = cut < 0 ? "" : line.slice(cut + 1);
-      if (key === "worktree") w.path = value;
+      if (key === "worktree") w.path = windows && /^([A-Za-z]:|\/)\//.test(value) ? backslashed(value) : value;
       else if (key === "HEAD") { w.commit = value; w.head = value.slice(0, 7); }
       else if (key === "branch") w.branch = value.replace(/^refs\/heads\//, "");
       else if (key === "bare") w.bare = true;
@@ -54,21 +57,31 @@ export function validBranch(name) {
 export function settingBase(text, home) {
   try {
     const at = JSON.parse(text ?? "{}").worktrees.directory.trim();
-    if (at === "~" || at.startsWith("~/")) return home + at.slice(1);
-    return at.startsWith("/") ? at : "";
+    const windows = windowsPath(home);
+    if (at === "~" || at.startsWith("~/") || (windows && at.startsWith("~\\"))) return home + at.slice(1);
+    return isAbsolute(at, windows) ? at : "";
   } catch {
     return "";
   }
 }
 
-// beside the repository, or in <base>/<repository> when a folder is set
+// a drive, or a share of another computer
+const TOP = /^([A-Za-z]:|[\\/]{2}[^\\/]+[\\/][^\\/]+)$/;
+
+// beside the repository, or in <base>/<repository> when a folder is set. nothing is beside the top of a drive
 export function folderFor(main, branch, base) {
-  const at = main.replace(/\/\.git$/, "").replace(/\/+$/, "");
-  const cut = at.lastIndexOf("/");
-  const repo = at.slice(cut + 1).replace(/\.git$/, "");
-  const root = String(base ?? "").trim().replace(/\/+$/, "");
-  const parent = !root ? `${at.slice(0, cut)}/${repo}.worktrees` : `${root.startsWith("/") ? root : `${at}/${root}`}/${repo}`;
-  return `${parent}/${branch.replace(/\//g, "-")}`;
+  const windows = windowsPath(main);
+  const ends = windows ? /[\\/]+$/ : /\/+$/;
+  const at = main.replace(windows ? /[\\/]\.git$/ : /\/\.git$/, "").replace(ends, "");
+  const top = windows && TOP.test(at);
+  const [folder, last] = top ? [at, ""] : splitPath(at);
+  const repo = top ? at.replace(/:$/, "").split(/[\\/]/).pop() : last.replace(/\.git$/, "");
+  const set = String(base ?? "").trim();
+  const root = (windows ? backslashed(set) : set).replace(ends, "");
+  const full = isAbsolute(windows ? `${root}\\` : root, windows);
+  const parent = !root ? `${folder}/${top ? "" : repo}.worktrees` : `${full ? root : `${at}/${root}`}/${repo}`;
+  const path = `${parent}/${branch.replace(/\//g, "-")}`;
+  return windows ? backslashed(path) : path;
 }
 
 // git keeps branches as files, so a branch cannot also be the start of another's name
@@ -82,8 +95,10 @@ export function nameProblem(name, branches, old = null) {
 
 // a folder named after its branch gets the new name, any other stays where it is
 export function folderAfter(path, old, name) {
-  const cut = path.lastIndexOf("/");
-  return path.slice(cut + 1) === old.replace(/\//g, "-") ? `${path.slice(0, cut)}/${name.replace(/\//g, "-")}` : path;
+  const [folder, last] = splitPath(path);
+  if (last !== old.replace(/\//g, "-")) return path;
+  const to = `${folder}/${name.replace(/\//g, "-")}`;
+  return windowsPath(path) ? backslashed(to) : to;
 }
 
 export function addArgs({ name, from, fresh }, path) {
@@ -92,8 +107,7 @@ export function addArgs({ name, from, fresh }, path) {
 }
 
 export function worktreeAt(worktrees, folder) {
-  const holds = (w) => folder === w.path || String(folder ?? "").startsWith(`${w.path}/`);
-  return worktrees.filter((w) => !w.bare && holds(w)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+  return worktrees.filter((w) => !w.bare && within(w.path, folder)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
 // where a session's panes are now comes before the folder it started in, which a rename leaves behind
@@ -105,11 +119,12 @@ export function sessionsIn(worktrees, path, spaces, machine, panes = []) {
   return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && place(s)?.path === path);
 }
 
-export const titleOf = (w) => w.branch ?? (w.head ? `detached at ${w.head}` : w.path.split("/").pop());
+export const titleOf = (w) => w.branch ?? (w.head ? `detached at ${w.head}` : folderName(w.path));
 
 export const changes = (status) => lines(status).length;
 
 const SAID = [
+  [/^env: \W?git\W?: /m, "Git is not installed"],
   [/contains modified or untracked files/, "It has changes that are not committed"],
   [/containing submodules cannot be/, "It has submodules, and git cannot move or delete a worktree with those"],
   [/a locked working tree/, "This worktree is locked"],

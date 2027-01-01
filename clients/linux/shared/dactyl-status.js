@@ -167,12 +167,17 @@ export function asleep(t, label) {
     .child(div().w_full().px(12).text_center().text_size(12).text_color(t.dim).child(label));
 }
 
-// where a popup goes under the control at bounds b: `at` is in px before zoom, bounds come after it
+const zoom = () => Number(settings()?.zoom) || 1;
+
+// a place given in px before zoom, for a popup with no control to go under
+export const placeAt = (x, y) => ({ x: x * zoom(), y: y * zoom() });
+
+// where a popup goes under the control at bounds b: a place and bounds are in window px, a width and a gap are not
 export function below(b, width, align = "left", gap = 6) {
   if (!b) return "pointer";
-  const z = Number(settings()?.zoom) || 1;
-  const x = align === "right" ? (b.x + b.width) / z - width : b.x / z;
-  return { x: Math.max(8, x), y: (b.y + b.height) / z + gap };
+  const z = zoom();
+  const x = align === "right" ? b.x + b.width - width * z : b.x;
+  return { x: Math.max(8, x), y: b.y + b.height + gap * z };
 }
 
 // the app keeps a popup inside the window, so with the bar at the bottom this room holds it above the bar

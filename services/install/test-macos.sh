@@ -487,8 +487,8 @@ else
   done
   eq "a mac gets command shortcuts, and Dactyl's own" "$(python3 -c 'import json, sys
 k = json.load(open(sys.argv[1]))
-print(k["terminal"]["cmd-c"], k["global"]["cmd-,"], k["global"]["ctrl-shift-d"], "ctrl-shift-c" in k["terminal"])' "$D/keys/keys.json")" \
-    "terminal.copy mod.open:dactyl-settings pane.split:right False"
+print(k["terminal"]["cmd-c"], k["global"]["cmd-,"], k["global"]["ctrl-shift-d"], "ctrl-shift-c" in k["terminal"], k["layout:dactyl"]["cmd-w"])' "$D/keys/keys.json")" \
+    "terminal.copy mod.open:dactyl-settings pane.split:right False dactyl-topbar.close"
 fi
 
 step "window"
@@ -502,9 +502,9 @@ if [ -z "$MAC" ]; then
   eq "it is detached from the terminal it was opened in" "$pid" "$sid"
   eq "it looks for its core in Dactyl's files" "$(there "$dirs/hc")" yes
 else
-  has "a first start shows the welcome screen" "$(cat "$D/status")" dactyl-welcome
+  sleep 5
+  has "a first start shows the welcome page" "$(app ls)" '"name": "Welcome"'
   if [ -n "$OUT" ]; then app shot "$OUT/welcome.png" >/dev/null || true; fi
-  app do overlay.close >/dev/null
   app do space.new >/dev/null
   pink=0
   for _ in $(seq 20); do

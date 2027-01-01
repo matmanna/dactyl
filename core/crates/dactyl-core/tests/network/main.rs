@@ -603,7 +603,10 @@ fn invited_admin_hosted_relogin_succeeds() {
     assert_eq!(relogin_a["admin"], true);
     assert_eq!(relogin_a["network_id"], login_a["network_id"]);
 
-    wait_connected(&b, "founder");
+    // the line from before the login can still show as connected, and drops during the call
+    wait_until("founder answers after the login", || {
+        b.hc(&["--json", "exec", "--on", "founder", "--", "echo", "relogin-ok"]).status.success()
+    });
     assert_eq!(exec_stdout(&b, "founder", &["echo", "relogin-ok"]).trim(), "relogin-ok");
 }
 

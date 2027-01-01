@@ -1,13 +1,18 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, machines, panes, focused, shared, exec, hc, home, notify, checking } from "herdr";
+import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
-import { shellQuote, typable, joinPath, splitTyped, parseLs, uniq, order } from "./paths.js";
+import { uniq, order } from "./paths.js";
+import { shellQuote, windowsQuote, windowsCd, notTyped, backslashed, isAbsolute, joinPath, splitTyped } from "./dactyl-paths.js";
+import { onWindows, listFolder, filesBelow } from "./dactyl-host.js";
 import { tilde } from "./dactyl-bar.js";
 import { git } from "./dactyl-git.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { Appear } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
+import { fitWidth, fitRows } from "./dactyl-fit.js";
 
 const WIDTH = 620;
 const SHOWN = 10;
@@ -15,7 +20,7 @@ const ROW_H = 32;
 const MAX_FILES = 5000;
 // find prints its own folder first, so one more line than is kept
 const FIND = `find . -maxdepth 4 '(' -name .git -o -name node_modules ')' -prune -o -print | head -n ${MAX_FILES + 1}`;
-const PLACEHOLDER = { host: "New session on host", dir: "Go to directory", path: "Insert path" };
+const PLACEHOLDER = { host: "New session on a machine", dir: "Go to directory", path: "Insert file path" };
 // the clipboard tools keep a child running; without the redirects exec would wait for it
 const CLIP = 'if [ "$(uname -s)" = Darwin ]; then printf %s "$1" | pbcopy; '
   + 'elif [ -n "$WAYLAND_DISPLAY" ] && command -v wl-copy >/dev/null 2>&1; then wl-copy -- "$1" </dev/null >/dev/null 2>&1; '
@@ -36,6 +41,8 @@ export default class DactylGo extends View {
     this.machine = space?.machine ?? null;
     this.terminal = f?.shown ?? f?.terminal ?? null;
     this.shell = Boolean(pane?.program?.shell);
+    this.windows = onWindows(this.machine);
+    this.reader = this.shell ? pane.program.name : "";
     this.cwd = f?.cwd ?? pane?.cwd ?? space?.folder ?? "";
     this.home = this.machine ? "" : home();
     this.base = [];
@@ -45,7 +52,7 @@ export default class DactylGo extends View {
     this.sel = 0;
     this.top = 0;
     this.seed(all, space);
-    this.input = InputState.new({ placeholder: PLACEHOLDER[this.kind] });
+    this.input = newField(cx, { placeholder: PLACEHOLDER[this.kind] });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value();
       this.sel = 0;
@@ -55,6 +62,7 @@ export default class DactylGo extends View {
     });
     this.input.on("submit", (_e, cx) => this.runAt(this.sel, cx));
     this.input.focus();
+    bindTabs(cx);
     this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.after(300, () => this.input.focus());
@@ -96,7 +104,7 @@ export default class DactylGo extends View {
       let below = [];
       let known = [];
       if (this.cwd) {
-        try { below = parseLs((await exec("ls", ["-1Ap", "--", this.cwd], { on, timeout: 5000 })).stdout).filter((x) => x.dir && !x.name.startsWith(".")).map((x) => joinPath(this.cwd, x.name)); } catch {}
+        try { below = (await listFolder(this.cwd, on)).filter((x) => x.dir && !x.name.startsWith(".")).map((x) => joinPath(this.cwd, x.name)); } catch {}
       }
       try { known = lines((await exec("zoxide", ["query", "-l"], { on, timeout: 5000 })).stdout).slice(0, 300); } catch {}
       this.base = uniq([...this.base.map((e) => e.path), ...below, ...known]).map((p) => this.place(p));
@@ -104,17 +112,21 @@ export default class DactylGo extends View {
       const opts = { cwd: this.cwd, on, timeout: 8000 };
       let found = [];
       try {
-        const r = await git(["ls-files", "--cached", "--others", "--exclude-standard"], opts);
-        if (r.code === 0) found = lines(r.stdout);
+        const r = await git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], opts);
+        if (r.code === 0) found = r.stdout.split("\0").filter(Boolean);
       } catch {}
       if (!found.length) {
         try {
-          const r = await exec("sh", ["-c", FIND], opts);
-          found = lines(r.stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
+          found = this.windows ? await filesBelow(this.cwd, MAX_FILES)
+            : lines((await exec("sh", ["-c", FIND], opts)).stdout).map((p) => p.replace(/^\.\//, "")).filter((p) => p !== ".");
         } catch {}
       }
-      this.base = found.slice(0, MAX_FILES).map((p) => ({ id: p, title: p, path: p }));
+      this.base = found.slice(0, MAX_FILES).map((p) => (this.windows ? backslashed(p) : p)).map((p) => ({ id: p, title: p.replace(/[\x00-\x1f\x7f-\x9f]/g, "?"), path: p }));
     }
+  }
+
+  sep() {
+    return this.windows ? "\\" : "/";
   }
 
   typed() {
@@ -127,7 +139,7 @@ export default class DactylGo extends View {
     this.asked.add(dir);
     cx.spawn(async (cx) => {
       let found = [];
-      try { found = parseLs((await exec("ls", ["-1Ap", "--", dir], { on: this.machine, timeout: 5000 })).stdout); } catch {}
+      try { found = await listFolder(dir, this.machine); } catch {}
       this.listed.set(dir, found);
       cx.notify();
     });
@@ -143,10 +155,10 @@ export default class DactylGo extends View {
   }
 
   find(typed, inside) {
-    if (!typed) return order(this.query, this.base, scoreEntry);
+    if (!typed) return order(this.windows ? backslashed(this.query) : this.query, this.base, scoreEntry);
     const where = tilde(typed.dir, this.home);
     const entries = inside.filter((x) => x.dir || this.kind === "path")
-      .map((x) => ({ id: joinPath(typed.dir, x.name), title: x.dir ? `${x.name}/` : x.name, path: joinPath(typed.dir, x.name), dir: x.dir, where }));
+      .map((x) => ({ id: joinPath(typed.dir, x.name), title: x.dir ? x.name + this.sep() : x.name, path: joinPath(typed.dir, x.name), dir: x.dir, where }));
     const self = typed.rest ? [] : [{ e: { id: typed.dir, title: where, path: typed.dir, dir: true }, hits: [] }];
     return [...self, ...order(typed.rest, entries, scoreEntry)];
   }
@@ -163,14 +175,15 @@ export default class DactylGo extends View {
       run("space.new", { machine: e.machine });
       return;
     }
-    if (!typable(e.path) && !(this.kind === "dir" && !(this.shell && this.terminal))) {
-      notify({ title: "Path not typed", body: "Its name holds control characters.", level: "error" });
+    const no = this.kind === "dir" && !(this.shell && this.terminal) ? "" : notTyped(e.path, this.windows, this.reader);
+    if (no) {
+      notify({ title: "Path not typed", body: no, level: "error" });
       return;
     }
     if (this.kind === "dir") {
       if (this.shell && this.terminal) {
         cx.spawn(async () => {
-          try { await hc(["send", this.terminal, `cd -- ${shellQuote(e.path)}`]); } catch (err) { notify({ title: "Could not change directory", body: String(err?.message ?? err), level: "error" }); }
+          try { await hc(["send", this.terminal, this.windows ? windowsCd(e.path, this.reader) : `cd -- ${shellQuote(e.path)}`]); } catch (err) { notify({ title: "Could not change directory", body: String(err?.message ?? err), level: "error" }); }
           this.close();
         });
       } else {
@@ -179,11 +192,17 @@ export default class DactylGo extends View {
       }
       return;
     }
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
+      if (this.windows) {
+        cx.write_to_clipboard(windowsQuote(e.path, this.reader));
+        this.close();
+        run("terminal.paste");
+        return;
+      }
       let code = 1;
       try { code = (await exec("sh", ["-c", CLIP, "sh", shellQuote(e.path)], { timeout: 5000 })).code; } catch {}
       if (code !== 0) {
-        notify({ title: "No clipboard tool found", body: "Insert path needs wl-copy, xclip or xsel.", level: "error" });
+        notify({ title: "No clipboard tool found", body: "Insert file path needs wl-copy, xclip or xsel.", level: "error" });
         return;
       }
       this.close();
@@ -194,8 +213,7 @@ export default class DactylGo extends View {
   descend(cx) {
     const e = this.rows()[this.sel]?.e;
     if (!e?.path || this.kind === "host") return;
-    const full = e.path.startsWith("/") ? e.path : joinPath(this.cwd, e.path);
-    const next = tilde(full, this.home) + (e.dir ? "/" : "");
+    const next = tilde(isAbsolute(e.path, this.windows) ? e.path : joinPath(this.cwd, e.path), this.home) + (e.dir && !e.path.endsWith(this.sep()) ? this.sep() : "");
     this.input.set_value(next);
     this.query = next;
     this.sel = 0;
@@ -206,19 +224,20 @@ export default class DactylGo extends View {
   render() {
     const t = onPopover(theme());
     const rows = this.rows();
+    const shown = fitRows(SHOWN, ROW_H, 84);
     const n = rows.length;
     this.sel = Math.min(this.sel, Math.max(0, n - 1));
     if (this.sel < this.top) this.top = this.sel;
-    if (this.sel >= this.top + SHOWN) this.top = this.sel - SHOWN + 1;
-    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - SHOWN)));
+    if (this.sel >= this.top + shown) this.top = this.sel - shown + 1;
+    this.top = Math.max(0, Math.min(this.top, Math.max(0, n - shown)));
     const selectedBg = t.select ?? t.accent;
     const onSelected = t.accent_foreground ?? "#FFFFFF";
-    const list = rows.slice(this.top, this.top + SHOWN).map((r, k) => {
+    const list = rows.slice(this.top, this.top + shown).map((r, k) => {
       const i = this.top + k;
       const selected = i === this.sel;
       return h_flex().id(`dg-row-${k}`).h(ROW_H).flex_none().mx(8).px(10).gap(8).items_center().rounded(8)
         .when(selected, (x) => x.bg(selectedBg))
-        .hover((h) => h.bg(selected ? selectedBg : t.hover)).cursor_pointer()
+        .hover((h) => h.bg(selected ? selectedBg : t.hover))
         .on_click((_e, cx) => this.runAt(i, cx))
         .child(h_flex().flex_1().min_w(0).items_center().overflow_hidden().whitespace_nowrap().text_size(13)
           .child(titleWithHits(t, r.e.title, r.hits, selected)))
@@ -227,7 +246,7 @@ export default class DactylGo extends View {
     const typed = this.typed();
     const waiting = Boolean(typed) && !this.listed.has(typed.dir);
     const under = this.kind === "host" ? null : (this.machine ? `${this.machine}: ` : "") + (tilde(this.cwd, this.home) || "no folder");
-    return this.appear.on(v_flex().id("dactyl-go")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-go")), (by, cx) => { if (by > 0 && this.kind !== "host") this.descend(cx); else if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
@@ -235,12 +254,11 @@ export default class DactylGo extends View {
           cx.stop_propagation();
           return this.close();
         }
-        if (k === "tab") this.descend(cx);
-        else if (!n) return;
+        if (!n) return;
         else if (k === "down") this.sel = Math.min(this.sel + 1, n - 1);
         else if (k === "up") this.sel = Math.max(this.sel - 1, 0);
-        else if (k === "pagedown") this.sel = Math.min(this.sel + SHOWN, n - 1);
-        else if (k === "pageup") this.sel = Math.max(this.sel - SHOWN, 0);
+        else if (k === "pagedown") this.sel = Math.min(this.sel + shown, n - 1);
+        else if (k === "pageup") this.sel = Math.max(this.sel - shown, 0);
         else return;
         cx.stop_propagation();
         cx.notify();
@@ -248,7 +266,7 @@ export default class DactylGo extends View {
       .child(
         h_flex().id("dg-head").h(48).px(16).gap(10).items_center().flex_none()
           .child(svg("mods/dactyl-go/search.svg").size(16).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(15).text_color(t.foreground))
+          .child(field(t, this.input, 15))
           .child(div().text_size(11).text_color(t.dim).child("Esc"))
       )
       .when(Boolean(under), (x) => x.child(

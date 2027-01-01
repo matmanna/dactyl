@@ -56,7 +56,7 @@ const host = {
 globalThis.H = new Proxy(host, { get: (t, k) => t[k] ?? (() => undefined) });
 
 const mod = "mods/dactyl-settings/";
-const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
+const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-bring.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
 const { default: Settings } = await load("main.js");
 const { loadPluginRows } = await load("rows-plugins.js");
 const { loadPlugins } = await load("dactyl-plugins.js");
@@ -229,7 +229,7 @@ const { problems, adds, usage, sentence } = await load("dactyl-plugins.js");
 const found = { mac_only: ["osascript"], needs: "No Lua", build: ["Makefile"], programs: [{ name: "sh", installed: true }, { name: "wt", installed: false }, { name: "jq", installed: false, unnamed: true }],
   actions: [{ name: "pick", title: "Trees: Pick one" }], blocks: [{ flavor: "me.trees", title: "Trees" }], missing: [{ call: "rex.a", actions: ["pick"] }, { call: "rex.b", actions: ["pick"], blocks: ["me.trees"] }] };
 eq("what stops a plugin, the worst first", problems(found).map((r) => [r.title, r.note]), [["No Lua", "It cannot load until one is installed"], ["Made for macOS only", "Uses osascript"],
-  ["May not work: Trees: Pick one, Trees", "Uses a Rex feature Dactyl does not have"], ["Needs wt and jq, which are not installed", undefined], ["Has a build step that Dactyl does not run", "Makefile"]]);
+  ["May not work: Trees: Pick one, Trees", "Uses a Rex feature Dactyl does not have"], ["Needs wt and jq, which are not installed", undefined], ["May need to be built first", "Has Makefile. Add it with dactyl plugin add in a terminal to give the command its readme names"]]);
 eq("a missing call nothing is known of", problems({ missing: [{ call: "rex.d", actions: [] }] }).map((r) => r.title), ["Parts of it may not work"]);
 eq("one beside a known one", problems({ ...found, needs: null, mac_only: [], build: [], programs: [], missing: [...found.missing, { call: "rex.d" }] }).map((r) => r.title), ["May not work: Trees: Pick one, Trees, and other parts"]);
 eq("programs are the ones its source names", adds(found).at(-1), { id: "programs", title: "Programs named in its source", note: "sh, wt. It may run others" });

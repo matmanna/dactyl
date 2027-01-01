@@ -2,12 +2,12 @@
 import { readFileSync } from "node:fs";
 import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withoutTerminals } from "../shared/dactyl-undo.js";
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
-import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith } from "../shared/dactyl-system.js";
+import { readyToUpdate, parseInfo, startedWith, questions } from "../shared/dactyl-system.js";
 import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
 import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, addArgs, worktreeAt, sessionsIn, titleOf, gitError, nameProblem, folderAfter } from "../shared/dactyl-worktrees.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
 import { rowText, screenText, candidates, resolve, selectedText, isBinary } from "../mods/dactyl-quicklook/scan.js";
-import { strip, tail, errorsOf, questions, sections } from "../mods/dactyl-diagnostics/report.js";
+import { strip, tail, errorsOf, sections } from "../mods/dactyl-diagnostics/report.js";
 import { eq, fakeHost, finish } from "./harness.mjs";
 
 // undo close
@@ -66,14 +66,7 @@ eq("working stays working", markState("working", true), "working");
 eq("blocked stays blocked", markState("blocked", true), "blocked");
 eq("no flag changes nothing", markState("idle", false), "idle");
 
-// full screen and update
-eq("probe parse", parseProbe("niri=1 hypr= sway= wmctrl=/usr/bin/wmctrl"), { niri: true, hypr: false, sway: false, wmctrl: true });
-eq("niri first", fullscreenPlan({ niri: true, hypr: true, wmctrl: true }), { cmd: "niri", args: ["msg", "action", "fullscreen-window"] });
-eq("hyprland", fullscreenPlan({ hypr: true, wmctrl: true }), { cmd: "hyprctl", args: ["dispatch", "fullscreen"] });
-eq("sway", fullscreenPlan({ sway: true }), { cmd: "swaymsg", args: ["fullscreen", "toggle"] });
-eq("wmctrl as the fallback", fullscreenPlan({ wmctrl: true }), { cmd: "wmctrl", args: ["-r", ":ACTIVE:", "-b", "toggle,fullscreen"] });
-eq("nothing available", fullscreenPlan({}), null);
-eq("garbled probe finds nothing", fullscreenPlan(parseProbe("")), null);
+// update
 eq("idle when nothing works", readyToUpdate([{ status: "idle" }, { status: "done" }, { status: "blocked" }]), true);
 eq("not idle while one works", readyToUpdate([{ status: "idle" }, { status: "working" }]), false);
 
@@ -219,11 +212,11 @@ eq("binary detection", [isBinary("abc\u0000d"), isBinary("plain text")], [true, 
 // diagnostics
 eq("ansi stripped", strip("\u001b[2m2026\u001b[0m WARN"), "2026 WARN");
 eq("tail keeps the last lines", [tail("a\n\nb\nc\n", 2), tail("a\r\n\r\nb\r\nc\r\n", 2)], [["b", "c"], ["b", "c"]]);
-for (const os of ["linux", "macos"]) {
-  eq(`what diagnostics runs on ${os}`, questions("/home/u/app", os),
+for (const [os, home] of [["linux", "/home/u"], ["macos", "/Users/u"]]) {
+  eq(`what diagnostics runs on ${os}`, questions(home, "/home/u/app"),
     { status: ["env", ["HERDR_APP_HOME=/home/u/app", "herdr-app", "status"]], version: ["herdr-app", ["--version"]], log: ["tail", ["-n", "200", "/home/u/app/app.log"]] });
 }
-const asked = questions("C:\\Users\\O'Neil\\.herdr-app-dactyl", "windows");
+const asked = questions("C:\\Users\\O'Neil", "C:\\Users\\O'Neil\\.herdr-app-dactyl");
 eq("on windows the window app is started by its path", [asked.status, asked.version].map(([program, args]) => [program, args.at(-1)]),
   ["status", "--version"].map((what) => ["powershell", `& ($env:LOCALAPPDATA + '\\Programs\\dactyl\\app\\herdr-app.exe') ${what}`]));
 eq("on windows the log's end is read by powershell", [asked.log[0], asked.log[1].at(-1).split("; ")[1]],
@@ -257,6 +250,22 @@ for (const [command, title, then] of [["close_window", "Close window?", "window.
   new ExtraCommands().run(command, {});
   for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
   eq(`${command} asks first`, [opened, kept["dactyl.confirm"]?.title, kept["dactyl.confirm"]?.command], [[["mod.open", { name: "dactyl-confirm" }]], title, then]);
+}
+
+// check for updates answers every time
+const updater = { out: "", code: 0 };
+const said = [];
+Object.assign(globalThis.H, { notify: (n) => said.push([n.title, n.level]), updates: () => null, readTextFile: async (p) => (p.endsWith("/updater") && updater.out !== null ? "/u/update.py" : null), exec: async () => ({ code: updater.code, stdout: updater.out ?? "", stderr: "no network" }) });
+for (const [name, state, want] of [
+  ["the latest version", { out: '{"kind":"release","installed":"1.0","latest":"1.0","available":false}', code: 0 }, ["Up to date", "success"]],
+  ["a check that fails", { out: "", code: 1 }, ["Could not check for updates", "error"]],
+  ["a copy with no updater", { out: null, code: 0 }, ["Check for updates", "info"]],
+]) {
+  said.length = 0;
+  Object.assign(updater, state);
+  new ExtraCommands().run("install_update", {});
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  eq(`check for updates: ${name}`, said, [want]);
 }
 
 eq("sequences default file has none bound", JSON.parse(text("assets/sequences.json")), { sequences: {}, modes: {} });

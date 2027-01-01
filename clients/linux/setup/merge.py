@@ -10,7 +10,10 @@ DEFAULTS = {"telemetry": False}
 
 # values Dactyl shipped before the current one, as {(scope, key): [value]}: homes set up before there was a
 # record of what was written are compared with these, so add the old value here when a default changes
-EARLIER = {}
+EARLIER = {(f"layout:{name}", "ctrl-shift-w"): ["dactyl-topbar.close_tab"] for name in ("dactyl", "dactyl-glass", "dactyl-frost")}
+
+# shortcuts herdr-app has that Dactyl does not: these lead to the window's own layouts, and back only with another press
+DROPPED = {("global", "ctrl-shift-l"): "layout.switch", ("global", "cmd-shift-l"): "layout.switch"}
 
 
 def load(path):
@@ -53,11 +56,28 @@ def herdr_defaults():
     return load(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
 
 
+def kept(herdr):
+    return {scope: {k: v for k, v in binds.items() if DROPPED.get((scope, k)) != v} for scope, binds in herdr.items()}
+
+
+def drop(keys, record):
+    """once for each home, as what the person binds after that is theirs: null in the record says it was done"""
+    if record is None:
+        return
+    for (scope, key), value in DROPPED.items():
+        done = record.setdefault(scope, {})
+        if key in done and done[key] is None:
+            continue
+        if keys.get(scope, {}).get(key) == value:
+            del keys[scope][key]
+        done[key] = None
+
+
 def seeds(keys, herdr):
     """herdr-app writes its own shortcuts only when a home has no keys.json, and ours is made first."""
     own = {"tab.new", "space.new"} & {v for v in keys.get("global", {}).values() if isinstance(v, str)}
-    # zoom keys are added to every home: without them ctrl with + or - does nothing
-    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_")}
+    # zoom keys are added to every home: without them ctrl with + or - does nothing. a layout's keys are Dactyl's own
+    return {scope: {k: v for k, v in binds.items() if not own or v.startswith("app.zoom_") or scope.startswith("layout:")}
             for scope, binds in herdr.items()}
 
 
@@ -72,6 +92,36 @@ def shipped_record(path):
     return None
 
 
+ALIASES = {"control": "ctrl", "super": "cmd", "win": "cmd", "secondary": "cmd" if sys.platform == "darwin" else "ctrl"}
+
+
+def presses(key):
+    """a key's presses, each the same however it is written: ctrl-R, control-shift-r and shift-ctrl-r are one"""
+    found = []
+    for press in key.split():
+        parts = press.split("-")
+        shifted = len(parts[-1]) == 1 and "A" <= parts[-1] <= "Z"
+        parts = [ALIASES.get(p, p) for p in map(str.lower, parts)]
+        found.append(sorted(parts + ["shift"] if shifted and "shift" not in parts else parts))
+    return found
+
+
+def held(keys, record, ours, herdr, scope, key):
+    """whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that"""
+    if key in (record or {}).get("global", {}) and key not in keys.get("global", {}):
+        return True
+    # with a terminal focused its keys win over a layout's
+    under = [name for name in keys if scope == "terminal" and name.startswith("layout:") and isinstance(keys[name], dict)]
+    for name in {scope, "global", *under}:
+        for have, value in keys.get(name, {}).items():
+            if presses(have)[:1] != presses(key):
+                continue
+            shipped = [source[name][have] for source in (record or {}, ours, herdr) if have in source.get(name, {})] + EARLIER.get((name, have), [])
+            if value not in shipped:
+                return True
+    return False
+
+
 def merge_keys(keys, ours, herdr, record):
     """Write a key, or a program's entry, only where it is new, or still holds what was shipped. Returns the new record."""
     wanted = seeds(keys, herdr)
@@ -84,7 +134,7 @@ def merge_keys(keys, ours, herdr, record):
             was = (record or {}).get(scope, {})
             if key not in have:
                 # a key that was written once and is gone was removed by the person
-                if key not in was:
+                if key not in was and not (herdr and held(keys, record, ours, herdr, scope, key)):
                     have[key] = value
             elif record is not None:
                 if key in was:
@@ -102,6 +152,9 @@ def layouts(src, dst):
     """copy the shipped layouts, keeping the theme picked in each: herdr-app stores it in the layout file or beside it"""
     for name in sorted(n for n in os.listdir(src) if n.endswith(".json")):
         shipped = load(os.path.join(src, name))
+        if sys.platform == "darwin":
+            # macos draws its window buttons there, so a hidden tab bar keeps the height they need
+            shipped["options"]["bar_hidden"]["set"]["on"]["tabs"]["size"]["px"] = 40
         picked = None
         for old in (os.path.join(dst, ".state", name), os.path.join(dst, name)):
             try:
@@ -113,6 +166,8 @@ def layouts(src, dst):
                 break
         if picked and picked != shipped.get("theme"):
             save(os.path.join(dst, name), {**shipped, "theme": picked})
+        elif sys.platform == "darwin":
+            save(os.path.join(dst, name), shipped)
         else:
             shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
 
@@ -127,12 +182,13 @@ def main(src, home, own):
     if record is None:
         print("could not read " + shipped + ", so only missing shortcuts were added")
     ours = load(os.path.join(src, "keys.json"))
-    written = merge_keys(keys, ours, herdr_defaults(), record)
+    herdr = kept(herdr_defaults())
+    drop(keys, record)
+    written = merge_keys(keys, ours, herdr, record)
     save(os.path.join(home, "keys.json"), keys)
     os.makedirs(os.path.dirname(shipped), exist_ok=True)
     save(shipped, written)
     # what the keyboard settings compare with and reset to
-    herdr = herdr_defaults()
     save(os.path.join(home, "dactyl", "keys-default.json"),
          {scope: {**herdr.get(scope, {}), **ours.get(scope, {})} for scope in {**herdr, **ours}})
 

@@ -1,0 +1,238 @@
+---
+title: what's new
+description: what changed in each version of Dactyl, newest first
+---
+
+{/* made by site/tools/whats-new.mjs: change the notes in the app, not this page */}
+
+## 0.1.0-beta.14 [#0.1.0-beta.14]
+
+<Released version="0.1.0-beta.14" date="2026-12-31" />
+
+Devtools for the browser pane, Mac support, and links that open in your own browser.
+
+### Devtools beside the page [!toc] [#0.1.0-beta.14-devtools-beside-the-page]
+
+Press F12 in the browser pane, or the devtools button in its toolbar, and Chromium's devtools open in a pane to the right. They stay with the page when it reloads or goes to another address.
+
+<Clip title={"Devtools beside the page"} alt={"devtools open in a pane to the right of a classes page, and their console shows the failed request"} still={"/img/whats-new/0.1.0-beta.14/devtools-still.webp"} clip={"/img/whats-new/0.1.0-beta.14/devtools.webp"} seconds={7.6} width={960} height={540} />
+
+### Your agent sees what failed [!toc] [#0.1.0-beta.14-your-agent-sees-what-failed]
+
+An agent beside the browser pane can run dactyl page console and dactyl page network to read the page's errors and requests. Devtools do not have to be open.
+
+<Clip title={"Your agent sees what failed"} alt={"an agent beside the page runs dactyl page console and dactyl page network, and finds the request that failed"} still={"/img/whats-new/0.1.0-beta.14/agent-still.webp"} clip={"/img/whats-new/0.1.0-beta.14/agent.webp"} seconds={7.8} width={960} height={540} />
+
+### Links in your own browser [!toc] [#0.1.0-beta.14-links-in-your-own-browser]
+
+Ctrl-click on a web link now opens your own browser. Only links to localhost open in a browser pane, unless you had already chosen where links open.
+
+Change it in Settings \> Terminal \> Links that open in a browser pane.
+
+<Clip title={"Links in your own browser"} alt={"a localhost link opens in a pane beside the terminal, then the settings show Links that open in a browser pane set to Localhost only"} still={"/img/whats-new/0.1.0-beta.14/links-still.webp"} clip={"/img/whats-new/0.1.0-beta.14/links.webp"} seconds={6.8} width={960} height={540} />
+
+### Forward ports both ways [!toc] [#0.1.0-beta.14-forward-ports-both-ways]
+
+The ports button opens a port of an ssh machine on this computer, or a port of this computer on that machine. A forward that drops starts again by itself.
+
+<Clip title={"Forward ports both ways"} alt={"the ports list of an ssh machine opens port 5173 on this computer and sends port 3000 to the machine"} still={"/img/whats-new/0.1.0-beta.14/ports-still.webp"} clip={"/img/whats-new/0.1.0-beta.14/ports.webp"} seconds={7.7} width={960} height={540} />
+
+### Ctrl+Shift+W closes a pane [!toc] [#0.1.0-beta.14-ctrl-shift-w-closes-a-pane]
+
+It closes the pane you are in, and the tab once no other pane is left. Ctrl+Alt+W still closes the whole tab. On a Mac the keys are Cmd+W and Cmd+Option+W.
+
+Change it in Settings \> Keyboard \> Close pane, tab or window.
+
+<Clip title={"Ctrl+Shift+W closes a pane"} alt={"one of two panes closes and the tab stays, then the tab closes with its last pane"} still={"/img/whats-new/0.1.0-beta.14/close-still.webp"} clip={"/img/whats-new/0.1.0-beta.14/close.webp"} seconds={6.1} width={960} height={540} />
+
+### Also in this release [!toc] [#0.1.0-beta.14-also]
+
+- Dactyl runs on a Mac with Apple silicon and macOS 12 or newer. The install command is the same as on Linux, and it puts Dactyl.app in the Applications folder of your home.
+- On Windows, files and folders open in Explorer with the file selected, and programs come back after a restart unless Dactyl runs as administrator.
+- Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.
+- The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.
+- Menus open under their button at every zoom.
+- New shortcuts refresh the sessions, delete to the start of a line, go to its start or end, and reveal a tab bar or pane headers you have hidden. (Settings \> Keyboard)
+- The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.
+- Scripts and plugins written for Rex can do more: list folders, follow the ports a pane listens on, answer other scripts, move tabs between sessions, and be built with a command you confirm.
+- dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits.
+- A pane that a Rex script or rex new --keep-open asked to keep on this machine stays with its last screen when its program ends.
+- A floating pane opened by a script written for Rex has the right place and size when the window is zoomed.
+
+## 0.1.0-beta.13 [#0.1.0-beta.13]
+
+<Released version="0.1.0-beta.13" date="2026-12-29" />
+
+Pick an element or take a screenshot in the browser pane for the agent beside it, and choose where web links open.
+
+### Pick an element for your agent [!toc] [#0.1.0-beta.13-pick-an-element-for-your-agent]
+
+Press Alt+Shift+C in the browser pane, or the pointer button in its toolbar, and click an element. The agent beside the pane gets its selector, text, html and picture.
+
+<Clip title={"Pick an element for your agent"} alt={"a table cell in a bookings page has a blue outline and a label with its tag and size, with an agent in the pane on the left"} still={"/img/browser-pick.webp"} width={1280} height={820} />
+
+### Screenshots of a page [!toc] [#0.1.0-beta.13-screenshots-of-a-page]
+
+The camera button takes the part of the page you see and gives it to the agent beside the pane. Screenshot full page in the command palette takes all of it.
+
+### A toolbar and sharp pages [!toc] [#0.1.0-beta.13-a-toolbar-and-sharp-pages]
+
+The browser pane has back, forward, reload and the address in one row of icons. Text is sharp on hi-dpi screens, and a page that does not open says why.
+
+<Clip title={"A toolbar and sharp pages"} alt={"the browser pane with two tabs above one row of buttons and the address"} still={"/img/browser-tabs.webp"} width={1280} height={820} />
+
+### Choose where web links open [!toc] [#0.1.0-beta.13-choose-where-web-links-open]
+
+A ctrl-click on a link opens it in the browser pane, another block, a program or your own browser. Two lists of sites win over that choice.
+
+Change it in Settings \> Terminal \> Links that open in a browser pane.
+
+### Also in this release [!toc] [#0.1.0-beta.13-also]
+
+- After an update, a card offers what's new. What's new in the command palette opens it at any time. (Settings \> About \> Offer what's new after an update)
+- dactyl send-to-agent puts text or a picture in the input of the agent beside a pane, and dactyl pane-api lets a program find, split and type into panes.
+- Keys from a Rex config can move between panes, go to a folder and balance panes. A key that closes a pane, a tab or a session asks first.
+- A javascript file in \~/.config/dactyl/page-tools/ adds a page command of your own.
+- Scripts and agents can wait for what a plugin's block emits, and lists with columns, prefilled prompts and line numbers work in plugins written for Rex.
+- On macOS (Apple silicon, still behind DACTYL\_MACOS=1), the ports list, notifications, links, the resume service, Lua blocks and plugins, and the browser pane now have macOS versions.
+
+## 0.1.0-beta.12 [#0.1.0-beta.12]
+
+<Released version="0.1.0-beta.12" date="2026-12-28" />
+
+Answer agents from the activity list, open web pages in a pane, and drag tabs into order.
+
+### Answer agents from Activity [!toc] [#0.1.0-beta.12-answer-agents-from-activity]
+
+Press Ctrl+Shift+. to see the agents that wait for you. Pick an option by its number, or press R to write a reply.
+
+### Web pages in a pane [!toc] [#0.1.0-beta.12-web-pages-in-a-pane]
+
+Open Browser from the command palette to read a page beside the terminal that serves it. Ctrl-click a link in a terminal to open it there.
+
+Change it in Settings \> Terminal \> Links that open in a browser pane.
+
+<Clip title={"Web pages in a pane"} alt={"a terminal on the left ran dactyl browser localhost:5173/bookings, and the page shows in a pane on the right"} still={"/img/browser-split.webp"} width={1280} height={820} />
+
+### Drag tabs into order [!toc] [#0.1.0-beta.12-drag-tabs-into-order]
+
+Drag a tab along the bar to move it. Ctrl+Shift+Up and Ctrl+Shift+Down move the tab you are in, and the order stays after a restart.
+
+Change it in Settings \> Keyboard \> Move tab.
+
+### Worktrees from one list [!toc] [#0.1.0-beta.12-worktrees-from-one-list]
+
+Ctrl+Alt+G lists the git worktrees of the folder you are in. Type a branch name to create one, rename it with Ctrl+R, or delete it with Ctrl+D.
+
+Change it in Settings \> Keyboard \> Worktrees.
+
+### Also in this release [!toc] [#0.1.0-beta.12-also]
+
+- Dactyl works with plugins written for Rex. Add plugin in the command palette takes a GitHub link, and dactyl plugin add does the same in a terminal. (Settings \> Blocks)
+- A plugin's tab can run on another machine: one with dactyl-core, one with a Rex server, or one you only reach over ssh.
+- rex -S HOST runs a rex command on another machine.
+- Move tab left and Move tab right are in a tab's right-click menu.
+
+## 0.1.0-beta.11 [#0.1.0-beta.11]
+
+<Released version="0.1.0-beta.11" date="2026-12-27" />
+
+- A fix to how releases are built. The app is the same as in 0.1.0-beta.10.
+
+## 0.1.0-beta.10 [#0.1.0-beta.10]
+
+<Released version="0.1.0-beta.10" date="2026-12-27" />
+
+- The window opens sooner when nothing was updated since the last start.
+- An idle window redraws and polls less.
+- The questions before closing or deleting something look the same everywhere, and the welcome card is smaller.
+- Git calls from the window run a repository's own programs only after asking.
+- dcore machine callbacks lists which machines may reach your terminals here, and takes that access away.
+
+## 0.1.0-beta.9 [#0.1.0-beta.9]
+
+<Released version="0.1.0-beta.9" date="2026-12-25" />
+
+- The activity list shows what Claude Code is asking, with Approve and Deny.
+- Apps that connect over MCP get only the access you give them. dactyl apps adds, lists, changes and revokes it.
+- The window uses far less processor time while agents work.
+- Four more themes: Rose Pine, Rose Pine Dawn, Gruvbox Dark and Gruvbox Light.
+- A right click on a tab in the top bar opens its menu.
+- rex cp copies files to and from other machines.
+- On Windows, dactyl update works, and an install keeps your shortcuts, programs and settings.
+- Nix has a NixOS module and a home-manager module.
+
+## 0.1.0-beta.8 [#0.1.0-beta.8]
+
+<Released version="0.1.0-beta.8" date="2026-12-25" />
+
+- Custom blocks open from the command palette, the pane menu and the terminal's right-click menu.
+- A block restarts in the same pane when its files change, and keeps its state.
+- rex.plugin works in init.lua: a plugin is a program or a Lua file that adds blocks.
+- A click on a desktop notification raises the window and goes to that agent's pane.
+
+## 0.1.0-beta.7 [#0.1.0-beta.7]
+
+<Released version="0.1.0-beta.7" date="2026-12-24" />
+
+- Settings \> Keyboard lists every shortcut. Click a key and press the new one to change it.
+- Settings \> Appearance shows every theme as a small preview.
+- Settings has new sections for closing, agents and the server, and more choices for terminals and notifications.
+- Claude Code, Codex, OpenCode and Crush each come back in their own session after a restart.
+- Rex's apps can connect over ssh. This is experimental and off by default: Settings \> Machines turns it on.
+
+## 0.1.0-beta.6 [#0.1.0-beta.6]
+
+<Released version="0.1.0-beta.6" date="2026-12-24" />
+
+- Dactyl has its own settings screen, with a search over every section. Ctrl+, opens it.
+- The sidebar slides in and out, and the command palette, menus and switches move. Reduce motion turns that off.
+- Dactyl installs with apt, dnf and nix.
+
+## 0.1.0-beta.5 [#0.1.0-beta.5]
+
+<Released version="0.1.0-beta.5" date="2026-12-24" />
+
+### Git worktrees [!toc] [#0.1.0-beta.5-git-worktrees]
+
+Press Ctrl+Alt+G and pick or name a branch to get a session in its own worktree. dactyl worktree does the same from a terminal.
+
+<Clip title={"Git worktrees"} alt={"the worktree list makes a session for a new branch called rate-limits, then removes it"} still={"/img/whats-new/0.1.0-beta.5/worktrees-still.webp"} clip={"/img/whats-new/0.1.0-beta.5/worktrees.webp"} seconds={8} width={960} height={614} />
+
+### Custom blocks in Lua [!toc] [#0.1.0-beta.5-custom-blocks-in-lua]
+
+A Lua script can draw its own block in a pane, with text, lists, a text field and key hints. This is experimental.
+
+<Clip title={"Custom blocks in Lua"} alt={"a deploy board drawn by a Lua script in a pane beside a terminal"} still={"/img/whats-new/0.1.0-beta.5/lua-blocks-still.webp"} width={1280} height={820} />
+
+### Also in this release [!toc] [#0.1.0-beta.5-also]
+
+- Closing a pane, tab or session with a program running asks first and names the program.
+- Connect to a Rex server in the command palette shows that server's sessions, tabs and splits in the window.
+- A charcoal theme, dark and light. dactyl theme import takes a Ghostty theme file.
+- Ctrl with + and - zooms the window in every install.
+- Tabs and sidebar rows move when they open, close or change place. Reduce motion turns that off.
+- Hold a dragged file over a tab for half a second to open it, then drop the file in its terminal.
+
+## 0.1.0-beta.3 [#0.1.0-beta.3]
+
+<Released version="0.1.0-beta.3" date="2026-12-24" />
+
+### A palette that keeps up with typing [!toc] [#0.1.0-beta.3-a-palette-that-keeps-up-with-typing]
+
+Fast typing no longer breaks the command palette, and it names panes as their headers do.
+
+<Clip title={"A palette that keeps up with typing"} alt={"typing in the command palette narrows the list to Zoom pane, which fills the window with one pane"} still={"/img/whats-new/0.1.0-beta.3/palette-still.webp"} clip={"/img/whats-new/0.1.0-beta.3/palette.webp"} seconds={5.4} width={960} height={614} />
+
+### Clearer notifications [!toc] [#0.1.0-beta.3-clearer-notifications]
+
+An agent's notification shows its program icon, its session and what it said. A click goes to the agent.
+
+<Clip title={"Clearer notifications"} alt={"a notification says an agent needs permission, and a click opens its pane"} still={"/img/whats-new/0.1.0-beta.3/notification-still.webp"} clip={"/img/whats-new/0.1.0-beta.3/notification.webp"} seconds={6.9} width={960} height={614} />
+
+### Also in this release [!toc] [#0.1.0-beta.3-also]
+
+- Tabs sit under their session while the sidebar is open, and in the top bar while it is closed.
+- The activity, ports, search and pane menu buttons close their popup on a second click.
+
+every release, with its files, is on [GitHub](https://github.com/matmanna/dactyl/releases).

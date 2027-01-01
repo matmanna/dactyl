@@ -2,20 +2,25 @@ name: compat
 
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - core/**
       - compat/**
       - services/bridge/**
+      - clients/linux/browser/**
       - clients/linux/setup/**
+      - bench/lua/**
       - "!**/*.md"
+      # rex prints it
+      - compat/rex-cli/SKILL.md
       - .github/workflows/compat.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: compat-${{ github.ref }}
+  group: compat-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

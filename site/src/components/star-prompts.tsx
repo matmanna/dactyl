@@ -9,10 +9,13 @@ import { Mascot } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
-const WAIT = 30_000;
-const NOTE = 'dx-star-note';
+const WAIT = 500;
+const COUNTED = 'dx-star-note';
 const CARD = 'dx-copy-card';
 const END_NOTE = 'dx-star-note-end';
+
+// kept until the page is loaded again
+let answered = false;
 
 // a browser that blocks storage could not remember an answer, so it reads as answered
 function read(store: 'localStorage' | 'sessionStorage', key: string) {
@@ -30,7 +33,7 @@ function write(store: 'localStorage' | 'sessionStorage', key: string, value: str
 }
 
 function endNote() {
-  write('localStorage', NOTE, 'answered');
+  answered = true;
   document.dispatchEvent(new Event(END_NOTE));
 }
 
@@ -65,27 +68,16 @@ export function StarNote() {
   const { phase, show, leave, motion } = usePhase();
 
   useEffect(() => {
-    const now = Date.now();
-    const start = Number(read('sessionStorage', 'dx-visit-start')) || now;
-    const first = read('sessionStorage', 'dx-visit-page') ?? pathname;
-    write('sessionStorage', 'dx-visit-start', String(start));
-    write('sessionStorage', 'dx-visit-page', first);
     if (mode !== 'full' || collapsed) return;
 
-    const timer = setTimeout(
-      () => {
-        const seen = read('localStorage', NOTE);
-        if (seen === 'answered' || read('sessionStorage', CARD)) return;
-        if (seen && !read('sessionStorage', NOTE)) return;
-        if (!seen) {
-          write('localStorage', NOTE, 'shown');
-          write('sessionStorage', NOTE, 'shown');
-          track('star note shown');
-        }
-        show();
-      },
-      first === pathname ? Math.max(600, start + WAIT - now) : 600,
-    );
+    const timer = setTimeout(() => {
+      if (answered) return;
+      if (!read('sessionStorage', COUNTED)) {
+        write('sessionStorage', COUNTED, 'shown');
+        track('star note shown');
+      }
+      show();
+    }, WAIT);
     return () => clearTimeout(timer);
   }, [pathname, mode, collapsed]);
 
@@ -99,8 +91,10 @@ export function StarNote() {
     <div className="dx-star" {...motion}>
       <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
         <Star size={20} />
-        <strong>Star Dactyl on GitHub</strong>
-        <span>It helps other people find it.</span>
+        <strong>
+          Star <u>Dactyl on GitHub</u>
+        </strong>
+        <span>Any support is appreciated :)</span>
       </a>
       <button
         type="button"
@@ -130,8 +124,7 @@ export function CopyCard() {
       if (shown || read('localStorage', CARD)) return;
       shown = true;
       before.current = document.activeElement === document.body ? null : (document.activeElement as HTMLElement | null);
-      write('sessionStorage', CARD, 'shown');
-      document.dispatchEvent(new Event(END_NOTE));
+      endNote();
       track('copy card shown');
       show();
     };

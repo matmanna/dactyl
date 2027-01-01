@@ -27,6 +27,7 @@ ADDED = {
     "devin": ("Devin", "devin", []),
     "junie": ("Junie", "junie", []),
     "bob": ("Bob", "bob", []),
+    "omp": ("omp", "omp", []),
     "micro": ("micro", "micro", []),
     "kak": ("Kakoune", "kakoune", []),
     "btop": ("btop", "btop", []),
@@ -70,6 +71,8 @@ ADDED = {
     "tailscale": ("Tailscale", "tailscale", []),
     "az": ("Azure CLI", "azure", []),
 }
+# the app icon, a picture without a one-colour mark: its colours are the sky's and the mascot's
+LOGO = ("dactyl", ["#6C93FF", "#FFFFFF"])
 INK = re.compile(r'(?:fill|stroke)="(#[0-9A-Fa-f]{3,6})"')
 
 
@@ -86,6 +89,9 @@ def main():
             continue
         shutil.copyfile(f, tiles_out / f.name)
         if f.stem.endswith("-wide"):
+            continue
+        if f.stem == LOGO[0]:
+            data[f.stem] = LOGO[1]
             continue
         text = f.read_text()
         bg = BG.search(text)

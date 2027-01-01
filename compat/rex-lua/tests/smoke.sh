@@ -12,6 +12,7 @@ py waiting.py
 py connect.py
 py keyevent.py
 py plugincheck.py
+py comeback.py
 py installed.py
 py keys.py
 py managers.py
@@ -22,7 +23,7 @@ mkdir -p "$dir/config" "$dir/state" "$dir/run"
 chmod 700 "$dir/run" "$dir/state"
 export DACTYL_LUA_HERDR_APP=false HERDR_APP_HOME="$dir/app"
 export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR="$dir/run" DC_SESSION=rexlua
-unset DC_TERMINAL_ID DC_TERMINAL_SOCKET REX_BLOCK DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
+unset DC_TERMINAL_ID DC_TERMINAL_SOCKET OSC7577_TOKEN REX_BLOCK DC_SCOPE DC_RUNTIME DC_SOCKET HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE HC_RUNTIME DACTYL_LUA_WINDOW
 
 status=$(dcore server status --json) || { rm -rf "$dir"; exit 1; }
 pid=$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])')
@@ -48,6 +49,7 @@ if [ "$(dcore ls --all --json)" != '{"hidden_finished":0,"terminals":[]}' ]; the
 fi
 
 py asks.py
+py askers.py
 cd "$dir"
 "$lua" do --fail-fast "$here/api.lua" n=2 name=x > api.out 2> api.err || echo "FAIL api.lua: $(cat api.err)" >> api.out
 cat api.out
@@ -56,6 +58,8 @@ cat events.out
 "$lua" do --fail-fast "$here/more.lua" > more.out 2> more.err || echo "FAIL more.lua: $(cat more.err)" >> more.out
 "$lua" do --fail-fast "$here/clipboard.lua" >> more.out 2>> more.err || echo "FAIL clipboard.lua" >> more.out
 "$lua" do --fail-fast "$here/clipboard.lua" ask=yes >> more.out 2>> more.err || echo "FAIL clipboard.lua ask=yes" >> more.out
+mkdir -p list/.hid list/One list/two && touch list/file.txt && ln -s two list/link && ln -s none list/dead
+"$lua" do --fail-fast "$here/calls.lua" dir="$dir/list" >> more.out 2>> more.err || echo "FAIL calls.lua: $(cat more.err)" >> more.out
 cat more.out
 # -s picks the session calls default to, and --all hears the others
 dcore server status >/dev/null

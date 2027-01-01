@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """run: python3 -B clients/linux/browser/test.py
 the parts of the browser that need no chromium: what the terminal sends, addresses, picture bytes"""
+import hashlib
 import os
+import re
 import struct
 import sys
 import zlib
@@ -254,10 +256,18 @@ sent.clear()
 slow.missed(slow.cast + 0.5)
 early = list(sent)
 slow.missed(slow.cast + 2)
-check("frames are asked for again when none came, also over an older picture", (drawn, early, sent, bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
-for _ in range(5):
-    slow.missed(slow.cast + 2)
-check("and not for ever", sent.count("Page.startScreencast"), 3)
+check("frames are asked for again when none came, also over an older picture", (drawn, early, sent[-1:], bool(slow.picture)), ([], [], ["Page.startScreencast"], True))
+soon = len(sent)
+slow.missed(slow.cast + 1.9)
+check("with more time each time", len(sent), soon)
+for _ in range(9):
+    slow.missed(slow.cast + 40)
+check("and not for ever", (sent.count("Page.startScreencast"), sent.count("Emulation.setDeviceMetricsOverride")), (pane.AGAIN, pane.AGAIN))
+slow.reasked = 0
+slow.event(frame(800, 479))
+sent.clear()
+slow.missed(slow.cast + 2)
+check("a frame of another size does not end that", sent[-1:], ["Page.startScreencast"])
 slow.event(frame(800, 518))
 sent.clear()
 slow.missed(slow.cast + 2)
@@ -473,6 +483,12 @@ def requested(log, ident, url, **more):
 
 
 log = recorded()
+hears(log, "Network.requestWillBeSentExtraInfo", requestId="E", headers={"Cookie": "a=1"})
+hears(log, "Network.responseReceivedExtraInfo", requestId="E", headers={"Set-Cookie": "b=2"})
+requested(log, "E", "http://127.0.0.1:3000/early")
+hears(log, "Network.responseReceived", requestId="E", type="Fetch", response={"status": 200, "headers": {"Accept": "x"}})
+check("headers that come before their request are kept", ([log.requests["E"][k] for k in ("sent", "got")], log.early), ([{"Cookie": "a=1"}, {"Set-Cookie": "b=2"}], {}))
+log = recorded()
 requested(log, "D", "http://127.0.0.1:3000/", type="Document", frameId="F", loaderId="D")
 requested(log, "R", "http://127.0.0.1:3000/api")
 hears(log, "Network.responseReceived", requestId="R", type="Fetch", response={"status": 500, "statusText": "Broken", "mimeType": "text/plain", "headers": {"Set-Cookie": "sid=two", "X-Trace": "a\x1b[2J\nstatus: 200"}})
@@ -663,9 +679,21 @@ passed, shut = [], []
 host = SimpleNamespace(sel=SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None, modify=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False,
                        send=lambda method, params=None, *a, **k: shut.append((method, params)), chrome=SimpleNamespace(handed={}, send=lambda method, params, session, then: passed.append((method, session))))
 tools = devtools.Devtools(host)
-check("the command opens once", (tools.toggle(), tools.toggle()["ok"]), ({"ok": True, "open": True}, False))
+fresh = pane.Browser(None, pane.config.Config())
+check("on a clock that starts at zero nobody has pressed a key yet", [0.0 - at for at in (fresh.pressed, fresh.touched, fresh.asked, fresh.named, fresh.devtools.used)], [float("inf")] * 5)
+later, clock = [], time.monotonic
+time.monotonic = lambda: 0.0
+check("the command opens once, also with a clock that starts at zero", (tools.toggle(later.append), tools.toggle(later.append), tools.toggle(later.append), later), ({"ok": True, "open": True}, None, None, []))
+tools.poll(devtools.OPENING - 0.1)
+early = list(later)
+tools.poll(devtools.OPENING)
+check("one that comes meanwhile hears that no pane came", (early, later), ([], [{"ok": False, "why": "devtools did not open"}] * 2))
+later.clear()
+check("and the next one opens", (tools.toggle(later.append), tools.toggle(later.append)), ({"ok": True, "open": True}, None))
+time.monotonic = clock
 ours, theirs = socket.socketpair()
 check("one pane joins, a second does not", (tools.join(ours), tools.join(ours), theirs.recv(100)), (True, False, b'{"ok": true}\n'))
+check("and one that waited hears that they are open", later, [{"ok": True, "open": False}])
 tools.fronts, tools.sessions, host.chrome.handed = {"PAGE": "FRONT"}, {"DS"}, {"DS": tools.pass_on, "OTHER": print}
 wants = [("Input.dispatchKeyEvent", {}, "DS"), ("Page.navigate", {"url": "devtools://devtools/x"}, "DS"), ("Target.attachToTarget", {"targetId": "FRONT"}, None),
          ("Input.dispatchKeyEvent", {}, "PAGESESSION"), ("Page.navigate", {"url": "file:///etc/hosts"}, "DS"), ("Target.attachToTarget", {"targetId": "PAGE"}, None),
@@ -675,7 +703,7 @@ for n, (method, params, session) in enumerate(wants):
 check("a devtools pane reaches its own pages and nothing else", passed, [("Input.dispatchKeyEvent", "DS"), ("Page.navigate", "DS"), ("Target.attachToTarget", None)])
 theirs.setblocking(False)
 check("and is told so", [json.loads(m)["id"] for m in theirs.recv(1 << 16).split(b"\0") if m], [3, 4, 5, 6, 7, 8])
-check("the command closes them, with what drew them", (tools.toggle(), shut, tools.on, list(host.chrome.handed)), ({"ok": True, "open": False}, [("Target.closeTarget", {"targetId": "FRONT"})], False, ["OTHER"]))
+check("the command closes them, with what drew them", (tools.toggle(None), shut, tools.on, list(host.chrome.handed)), ({"ok": True, "open": False}, [("Target.closeTarget", {"targetId": "FRONT"})], False, ["OTHER"]))
 ours, theirs = socket.socketpair()
 tools.join(ours)
 theirs.recv(100)
@@ -701,13 +729,22 @@ check("a chromium that cannot show them says so in the pane", (tools.failed, too
 host.send = lambda method, params=None, *a, then=None, **k: then and then({"targetId": "FRONT2"} if method == "Target.openDevTools" else None, None)
 works = told(new)
 check("only for the page it was about", ([m["method"] for m in works], told(old), told(new)), (["Dactyl.show"], [wrong], works))
-beside = browser(framed=True, shown=1, sharp=False, why=None, about="", tools=SimpleNamespace(cancel=lambda why: None), fit=lambda tab: None, clear_page=lambda: sent.append("cleared"))
+beside = browser(rimmed=True, framed=True, shown=1, sharp=False, why=None, about="", tools=SimpleNamespace(cancel=lambda why: None), fit=lambda tab: None, clear_page=lambda: sent.append("cleared"))
 beside.__class__ = pane.DevtoolsPane
 beside.event(works[0])
 beside.event(wrong)
 failing = (beside.why, beside.tab)
 sent.clear()
 beside.event(works[0])
+shows = pane.Tab("FRONT2")
+shows.session, shows.sized = "S", (800, 540, 1, 1)
+beside.tabs, fitted = [shows], []
+beside.fit = lambda tab: fitted.append(tab.sized)
+beside.event({"method": "Page.loadEventFired", "sessionId": "S", "params": {}})
+waits["Runtime.evaluate"]({"result": {"type": "undefined"}}, None)
+again = list(fitted)
+waits["Runtime.evaluate"]({"result": {"type": "boolean", "value": True}}, None)
+check("devtools get their size once they have a window of their own", (again, fitted), ([], [None]))
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)
@@ -728,6 +765,109 @@ check("an answer from before they were closed is not about these", (late, tools.
 theirs.sendall(b"{}\0")
 tools.ready()
 check("a pane that says nonsense is let go", tools.on, False)
+
+import comeback  # noqa: E402
+for url, want in [
+    ("http://localhost:3000/#/rooms/12", "http://localhost:3000/#/rooms/12"),
+    ("https://a.dev/w/Terminal_emulator?page=2#History", "https://a.dev/w/Terminal_emulator?page=2#History"),
+    ("https://a.dev/docs/HTMLCanvasElement/toDataURL", "https://a.dev/docs/HTMLCanvasElement/toDataURL"),
+    ("https://a.dev/chat/0f8fad5b-d9cb-469f-a165-70867728950e", "https://a.dev/chat/0f8fad5b-d9cb-469f-a165-70867728950e"),
+    ("https://a.dev/commit/0123456789abcdef0123456789abcdef01234567", "https://a.dev/commit/0123456789abcdef0123456789abcdef01234567"),
+    ("https://a.dev/s?q=how+to+install+ubuntu+22+04+on+my+laptop", "https://a.dev/s?q=how%20to%20install%20ubuntu%2022%2004%20on%20my%20laptop"),
+    ("file:///home/me/a%20b.html?token=1#z", "file:///home/me/a%20b.html"),
+    ("", "about:blank"),
+    ("https://me:hunter2@a.dev:8/x", "https://a.dev:8/x"),
+    ("https://a.dev/x?p=1&access_token=hunter2", "https://a.dev/x"),
+    ("https://a.dev/x?p=1&author=hunter2", "https://a.dev/x"),
+    ("https://a.dev/x?p=1&X-Amz-Signature=hunter2", "https://a.dev/x"),
+    ("https://a.dev/x?p=1&to%6ben=hunter2", "https://a.dev/x"),
+    ("https://a.dev/x?p=1&next=https%3A%2F%2Fb.dev%2F%3Ftoken%3Dhunter2", "https://a.dev/x?p=1"),
+    ("https://a.dev/x?p=1&x=kJ8s-9dLq_2xBz-77QpLw", "https://a.dev/x?p=1"),
+    ("https://a.dev/x?p=1&x=0123456789abcdef0123456789abcdef", "https://a.dev/x?p=1"),
+    ("https://a.dev/x?kJ8s9dLq2xBz77QpLw", "https://a.dev/x"),
+    ("https://a.dev/cb?code=hunter2&state=x", "https://a.dev/cb"),
+    ("https://a.dev/x#access_token=hunter2", "https://a.dev/x"),
+    ("https://a.dev/x#kJ8s-9dLq_2xBz-77QpLw", "https://a.dev/x"),
+    ("https://a.dev/x#/reset/hunter2", "https://a.dev/x"),
+    ("https://a.dev/account/reset/hunter2", "https://a.dev/"),
+    ("https://a.dev/invite/hunter2/", "https://a.dev/"),
+    ("https://a.dev/reset_password/hunter2", "https://a.dev/"),
+    ("https://a.dev/t/team/shared_invite/zt-hunter2", "https://a.dev/"),
+    ("https://a.dev/confirm-email/hunter2", "https://a.dev/"),
+    ("https://a.dev/login/hunter2", "https://a.dev/"), ("https://a.dev/otp/123456", "https://a.dev/"),
+    ("https://a.dev/x?pw=hunter2", "https://a.dev/x"), ("https://a.dev/x?verify=hunter2", "https://a.dev/x"),
+    ("https://a.dev/docs/auth/providers", "https://a.dev/docs/auth/providers"),
+    ("https://a.dev/x;jsessionid=hunter2", "https://a.dev/"),
+    ("https://a.dev/w/https%3A%2F%2Fme%3Ahunter2%40b.dev/", "https://a.dev/"),
+    ("https://a.dev/bot12345:AAEhunter2kJ8s9dLq2xBz77QpLw/x", "https://a.dev/"),
+    ("https://a.dev/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit", "https://a.dev/"),
+    ("https://a.dev/" + "a/" * 1500, "https://a.dev/"),
+    ("data:text/html,hunter2", None), ("view-source:https://a.dev/", None), ("chrome://version", None), ("blob:https://a.dev/1", None),
+    ("file://host/x", None), ("https://a.dev\\@b.dev/", None), ("https://[a.dev/", None), ("https://a.dev/\x1b[2J", None),
+]:
+    check(f"what is saved of {url[:60]!r}", comeback.kept(url), want)
+check("the tabs, and which is in front", comeback.command("/b", ["https://a.dev/", "", "https://b.dev/x?token=1"], 2, ["--pane"]),
+      ["/b", "resume", "--pane", "3", "https://a.dev/", "about:blank", "https://b.dev/x"])
+check("a tab that is not saved leaves the one beside it in front", comeback.command("/b", ["https://a.dev/", "https://b.dev/", "data:,x"], 2),
+      ["/b", "resume", "2", "https://a.dev/", "https://b.dev/"])
+check("with none left the browser is empty", comeback.command("/b", ["data:,x"], 0), ["/b", "resume", "1", "about:blank"])
+os.environ["OSC7577_TOKEN"] = "token"
+for made, least in ((lambda n: f"https://a.dev/{n}", 50), (lambda n: f"https://a.dev/{n}/" + "ab-" * 400, 3)):
+    many = comeback.command("/b", [made(n) for n in range(100)], 70)
+    check("as many as fit in a report, around the one in front",
+          (len(many) <= 64, len(comeback.report(many)) <= 8192, len(many) - 3 >= least, many[2 + int(many[2])]), (True, True, True, comeback.kept(made(70))))
+check("a tab too long for a report leaves the others", comeback.command("/b", ["https://a.dev/1", "file:///" + "%E3%81%82" * 700, "https://a.dev/3"], 1),
+      ["/b", "resume", "1", "https://a.dev/1", "https://a.dev/3"])
+check("a file's address is read only when it can fit", comeback.kept("file:///" + "a:=" * 20000), None)
+check("the report is signed", re.fullmatch(rb"\x1b\]7577;(pid=\d+:time=\d+:argv=L2I=,YQ==):mac=(.*)\x1b\\", comeback.report(["/b", "a"])).group(2).decode(),
+      hashlib.sha256(re.search(rb"pid.*?(?=:mac)", comeback.report(["/b", "a"])).group() + b":token").hexdigest())
+check("a name that is not utf-8 is not reported", comeback.report(["/\udcff"]), b"")
+check("resume takes back what was saved", comeback.read(["--pane", "2", "https://a.dev/", "about:blank", "chrome://gpu"]),
+      (["https://a.dev/", "about:blank", "about:blank"], 1, ["--pane"]))
+check("and nothing else", [comeback.read(w) for w in ([], ["1"], ["x", "https://a.dev"], ["--other", "1", "https://a.dev"])], [None] * 4)
+
+clock, wrote = [100.0], []
+kept_time, pane.time = pane.time, SimpleNamespace(monotonic=lambda: clock[0])
+tabs = [pane.Tab("A", "https://a.dev/"), pane.Tab("B", "https://b.dev/")]
+keeps = browser(tabs=tabs, at="A", first=None, flags=[], saved=None, told=(0.0, None), write=wrote.append)
+
+
+def turn(seconds):
+    clock[0] += seconds
+    keeps.remember(clock[0])
+    return len(wrote)
+
+
+first = turn(0), turn(60)
+keeps.at = "B"
+second = turn(1)
+for n in range(20):
+    tabs[1].url = f"https://b.dev/{n}"
+    turn(0.1)
+check("it reports once, again for another tab, and not for each of many changes", (first, second, len(wrote)), ((1, 1), 2, 2))
+check("the last of them goes out later", (turn(3), keeps.told[1][2:]), (3, ["2", "https://a.dev/", "https://b.dev/19"]))
+tabs[1].url += "?token=hunter2"
+check("a change in what is not saved is not reported", turn(60), 3)
+del os.environ["OSC7577_TOKEN"]
+check("no token, no report", comeback.report(["/b"]), b"")
+pane.time = kept_time
+
+sent.clear()
+back = browser(first="https://a.dev/", rest=["https://b.dev/", "about:blank"], front=1, notes=[], gone=0.0, hidden=False, resized=lambda: None, tell=lambda tab: None,
+               fit=lambda tab: None, clear_page=lambda: None)
+back.tools.cancel = lambda why: None
+for n in range(3):
+    back.event({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": f"R{n}", "type": "page", "url": "about:blank"}}})
+check("tabs come back in their order with the same one in front",
+      ([t.url for t in back.tabs], back.at, [t.asleep for t in back.tabs], sent.count("Target.createTarget"), back.front),
+      (["https://a.dev/", "https://b.dev/", "about:blank"], "R1", [True, False, False], 2, None))
+sent.clear()
+back.attached(back.tabs[0], {"sessionId": "S0"})
+waits["Page.enable"]({}, None)
+asleep = "Page.navigate" in sent
+back.event({"method": "Page.frameNavigated", "sessionId": "S0", "params": {"frame": {"id": "R0", "url": "about:blank"}}})
+back.show("R0")
+check("one at the back loads its page once it is shown", (asleep, sent.count("Page.navigate"), back.tab.url), (False, 1, "https://a.dev/"))
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)

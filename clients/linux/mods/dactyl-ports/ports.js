@@ -93,37 +93,12 @@ for pid in $pids; do
 done
 `;
 
-// args: log file, then the command. prints its pid; setsid keeps it running when the app exits
-export const START = `
-log=$1; shift
-mkdir -p "$(dirname "$log")"
-if command -v setsid >/dev/null 2>&1; then
-  setsid sh -c 'echo $$; exec "$@" >"$0" 2>&1 </dev/null' "$log" "$@" &
-else
-  python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' sh -c 'echo $$; exec "$@" >"$0" 2>&1 </dev/null' "$log" "$@" &
-fi
-`;
-
 const STARTED = `
 if [ "$(uname -s)" = Darwin ]; then
-  PATH=$PATH:/usr/sbin:/sbin
   started() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/ *$//'; }
-  listens() { [ -n "$(lsof -nP -a -p "$1" -iTCP:"$2" -sTCP:LISTEN -t 2>/dev/null)" ]; }
 else
   started() { sed -n 's/^.*) //p' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
-  listens() { ss -ltnpH "sport = :$2" 2>/dev/null | grep -q "pid=$1,"; }
 fi
-`;
-
-// args: pid:local:log per forward. prints pid|start time|listening|last log line
-export const STATUS = `${STARTED}
-for f in "$@"; do
-  pid=\${f%%:*}; rest=\${f#*:}; port=\${rest%%:*}; log=\${rest#*:}
-  start=$(started "$pid")
-  up=0
-  [ -n "$start" ] && listens "$pid" "$port" && up=1
-  printf '%s|%s|%s|%s\\n' "$pid" "$start" "$up" "$(tail -n 1 "$log" 2>/dev/null | tr -d '|')"
-done
 `;
 
 // args: pid, start time, log file. the start time guards against a reused pid
@@ -202,78 +177,73 @@ export function hostFor(reach) {
   return reach.includes(":") ? `[${reach}]` : reach;
 }
 
-// a plain host:port is a host name to ssh, so a port goes in as ssh://
-export function sshTarget(target) {
-  const m = /^(.*):(\d+)$/.exec(target);
-  if (target.startsWith("ssh://") || !m) return target;
-  const host = m[1].includes("@") ? m[1].slice(m[1].indexOf("@") + 1) : m[1];
-  if (!host || host.includes(":") || host.includes("[")) return target;
-  return `ssh://${target}`;
-}
+// an address as the dactyl command writes it down with a forward
+export const plainTarget = (target) => String(target ?? "").replace(/^ssh:\/\//, "").split("/")[0];
 
-// machine: one entry of `machine ls --json`. network machines have no ssh, ssh machines are not on the network
-export function forwardCommand(machine, local, remote, core) {
-  const ok = (n) => Number.isInteger(n) && n >= 1 && n <= 65535;
-  if (!ok(local) || !ok(remote)) return { error: "That is not a port number" };
-  if (!machine?.name) return { error: "This machine is not in the machine list" };
+// machine: one entry of `machine ls --json`, or a rex server. named: whether the dactyl command knows it by name
+export function serverArgument(machine, named) {
+  if (!machine) return { error: "This machine is not in the machine list" };
   const target = String(machine.target ?? "");
   if (machine.via) return { error: `${machine.name} is reached with a custom command, which cannot forward ports` };
-  if (machine.network || target.startsWith("net:")) {
-    return { method: "network", argv: [core, "forward", machine.name, `${local}:${remote}`] };
-  }
-  if (!target || target.startsWith("-") || /\s/.test(target)) return { error: `${machine.name} has no ssh address` };
-  return {
-    method: "ssh",
-    argv: ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
-      "-L", `127.0.0.1:${local}:localhost:${remote}`, "--", sshTarget(target)],
-  };
+  if (named) return { server: machine.name };
+  if (machine.network || target.startsWith("net:")) return { server: `net:${machine.name}` };
+  if (!plainTarget(target) || target.startsWith("unix:")) return { error: `${machine.name} has no ssh address` };
+  return { server: `ssh://${plainTarget(target)}` };
 }
 
-// the remote port's own number when it is free here and unprivileged, else the next free one
-export function pickLocalPort(remote, taken) {
-  let p = remote < 1024 ? remote + 8000 : remote;
+// the port's own number when it is free at the other end and unprivileged, else the next free one
+export function pickPort(port, taken) {
+  let p = port < 1024 ? port + 8000 : port;
   for (let i = 0; i < 200 && p <= 65535; i += 1, p += 1) if (!taken.has(p)) return p;
   return null;
 }
 
-export function parseStatus(stdout) {
-  const out = new Map();
-  for (const line of String(stdout ?? "").split("\n")) {
-    if (!line) continue;
-    const [pid, start, up, ...rest] = line.split("|");
-    out.set(Number(pid), { start: start ?? "", listening: up === "1", line: rest.join("|").trim() });
-  }
-  return out;
-}
-
-const TIMEOUT = 20000;
-
-// stop lists forwards still connecting after the timeout
-export function reconcile(records, status, now) {
-  const stop = [];
-  const next = records.map((r) => {
-    if (r.state === "ended") return r;
-    const s = status.get(r.pid);
-    if (!s) return r;
-    const alive = Boolean(s.start) && (!r.start || s.start === r.start);
-    if (!alive) return { ...r, state: "ended", error: r.state === "starting" ? (s.line || "The forward ended before it connected") : (r.error ?? null) };
-    const start = r.start || s.start;
-    if (s.listening) return { ...r, start, state: "active", error: null };
-    if (r.state === "starting" && now - r.at > TIMEOUT) {
-      stop.push({ ...r, start });
-      return { ...r, start, state: "ended", error: `Timed out connecting to ${r.machine}` };
-    }
-    return { ...r, start };
+// `dactyl forward ls --json`. here: the forward opens a port on this computer
+export function parseForwards(stdout) {
+  let list;
+  try { list = JSON.parse(stdout).forwards; } catch { return null; }
+  if (!Array.isArray(list)) return null;
+  return list.map((f) => {
+    const listen = splitAddress(String(f.listen ?? "")) ?? { host: "", port: null };
+    const connect = splitAddress(String(f.connect ?? "")) ?? { host: "", port: null };
+    return {
+      id: f.forward_id, state: f.state, machine: f.machine ?? null, target: f.target ?? null, here: f.direction !== "server -> client" || !f.machine,
+      port: listen.port, to: connect.port, listen: String(f.listen ?? ""), connect: String(f.connect ?? ""),
+      reach: listen.port === null ? "" : reachOf(listen.host), error: f.error ?? null, retry: f.retry_ms ?? null,
+    };
   });
-  return { next, stop };
 }
 
-// args: none. prints the core the app runs: the first in HERDR_CORE_DIRS, else the one on PATH
-export const CORE = `
-IFS=:
-for d in \${HERDR_CORE_DIRS:-}; do for n in herdr-core hc; do [ -x "$d/$n" ] && { echo "$d/$n"; exit 0; }; done; done
-command -v hc || command -v herdr-core
-`;
+const local = (host) => host === "localhost" || isLoopback(host);
+
+// whether it leads to the machine itself and not to a host behind it
+export const toMachine = (f) => local(splitAddress(f.connect)?.host ?? "");
+
+// what a row says: where the port is open, and where that leads
+export function endsOf(f, machine) {
+  const name = (at, port, where) => (port === null ? at : `${where}:${port}`);
+  const connect = splitAddress(f.connect);
+  const far = f.machine ? machine : "localhost";
+  const toHost = connect && !local(connect.host) ? connect.host : f.here ? far : "localhost";
+  return { from: name(f.listen, f.port, f.here ? hostFor(f.reach || "loopback") : machine), to: name(f.connect, f.to, toHost) };
+}
+
+export function stateLine(f, now) {
+  if (f.state === "away") {
+    const left = Math.ceil(((f.retry ?? 0) - now) / 1000);
+    return `Connection lost, trying again${left > 1 ? ` in ${left} s` : ""}. ${f.error ?? ""}`.trim();
+  }
+  if (f.state === "failed") return f.error ?? "The forward ended";
+  if (f.state === "orphaned") return "Its program was ended from outside";
+  return "";
+}
+
+// what was typed as a port, or null
+export function typedPort(text) {
+  const m = /^(?:localhost:|127\.0\.0\.1:|:)?(\d{1,5})$/.exec(text.trim());
+  const port = Number(m?.[1]);
+  return port >= 1 && port <= 65535 ? port : null;
+}
 
 // args: none. prints what listens on this computer in the columns of ss
 export const TAKEN = `

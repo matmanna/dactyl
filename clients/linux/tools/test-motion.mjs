@@ -5,7 +5,7 @@ import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
 const load = fakeHost({
-  "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
+  "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js",
   "header.js": "mods/dactyl-pane-header/main.js",
 });
 
@@ -14,6 +14,7 @@ const program = { key: "claude", name: "Claude Code", agent: true };
 const tab = (id, index) => ({ id, index, name: id, active: index === 0 });
 const world = { options: {}, shared: {}, spaces: [], agents: [], panes: [] };
 globalThis.H = {
+  keys: () => [],
   theme: () => theme, layoutOptions: () => world.options, layout: () => ({}), layouts: () => [], settings: () => ({}), themes: () => [],
   shared: (k) => world.shared[k] ?? null, setShared: (k, v) => { world.shared[k] = v; },
   spaces: () => world.spaces, panes: () => world.panes, agents: () => world.agents, terminals: () => world.terminals ?? [], machines: () => [],
@@ -78,6 +79,12 @@ check("a lone icon has no ring to mismatch the row", boxes(icons.stack([program]
   check("and takes the block icon", icons.paneProgram(pane).key === "dactyl-block");
   check("its tab is called by the block's title", icons.tabLabel({ named: false }, pane) === "Clock");
   check("a named tab keeps its name", icons.tabLabel({ named: true, name: "logs" }, pane) === "logs");
+  for (const [title, name] of [["\u03c0 - shop", "Pi"], ["\u03c0 - Fix the login - shop", "Fix the login"], ["\u03c0 >", "Pi"], ["\u03c0 > shop", "Pi"],
+    ["\u03c0 > Fix the login", "Fix the login"], ["\u03c0 \u2819 Fix the login", "Fix the login"], ["\u03c0 ! Fix the login", "Fix the login"],
+    ["\u03c0: Fix the login", "Fix the login"], ["w \u03c0-work > Fix - the login", "Fix - the login"], ["\u2733 Fix the login", "Fix the login"]]) {
+    const got = icons.tabLabel({ named: false }, { terminal: "ts", title, cwd: "/h/shop", program: { key: "pi", name: "Pi", agent: true } });
+    check(`a tab whose title is ${title} is called ${name}`, got === name, got);
+  }
   check("another pane is left alone", icons.asBlock({ terminal: "ts", program: pane.program }).program.name === "sh" && icons.asBlock(null) === null);
 
   const argv = ["python3", "-B", "/x/rex-lua/plugins.py", "run", "example.demo.flaky", "--title", "Flaky", "--config", "/c"];
@@ -264,10 +271,7 @@ check("reduce motion: a new tab is just there", moving(views.bar()).length === 0
 world.options = { bar_tabs: "always", reduce_motion: "system" };
 world.shared["dactyl.motion.system"] = true;
 check("follow system: the desktop's choice applies", moving(views.bar()).length === 0 && moving(views.side()).length === 0);
-const welcome = draw((await load("welcome.js")).default)();
-check("reduce motion: the welcome card and mascot are still, eyes open", moving(welcome).length === 0 && walk(welcome).some((n) => has(n, "h") && n.calls.some((c) => c[0] === "h" && c[1] === 11)));
 world.options = { reduce_motion: "off" };
-check("the welcome moves otherwise", moving(draw((await load("welcome.js")).default)()).length > 0);
 
 // working marks: each step redraws the window, so all of them step together, and only in a window in front
 {

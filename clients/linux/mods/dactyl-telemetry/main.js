@@ -5,6 +5,7 @@ import { DETAILS_URL, readChoice, markAsked, choose, endpoint } from "./dactyl-t
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { Stops, ringed } from "./dactyl-tabs.js";
 
 const BUTTONS = [
   { id: "share", label: "Share anonymous telemetry", share: true },
@@ -14,12 +15,12 @@ const BUTTONS = [
 export default class DactylTelemetry extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
-    this.at = null;
     this.state = null;
     this.url = "";
     this.error = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    this.stops = new Stops(cx, this.handle);
     cx.spawn(async (cx) => {
       try {
         this.state = await readChoice();
@@ -45,18 +46,17 @@ export default class DactylTelemetry extends View {
 
   render(cx) {
     const t = onPopover(theme());
-    const ring = t.select ?? t.accent;
     const notes = [];
     if (this.state?.chosen) notes.push(this.state.share ? "Sharing is on." : "Sharing is off.");
     if (this.state && !this.url) notes.push("This build has no server to send to, so nothing is sent yet.");
     if (this.error) notes.push(this.error);
-    const button = (b, i) => dialogButton(t, `tel-${b.id}`, b.label, { strong: b.share })
-      .border_1().border_color(i === this.at ? ring : "#00000000")
+    const button = (b, i) => dialogButton(t, `tel-${b.id}`, b.label, { strong: b.share, ring: this.stops.at === i })
       .on_click((_e, cx) => this.pick(b.share, cx));
-    return this.appear.on(v_flex().id("dactyl-telemetry")).track_focus(this.handle).w_full().p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    const presses = [(cx) => cx.open_url(DETAILS_URL), ...[BUTTONS[1], BUTTONS[0]].map((b) => (cx) => this.pick(b.share, cx))];
+    return this.stops.on(this.appear.on(v_flex().id("dactyl-telemetry")), presses).track_focus(this.handle).w_full().p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key === "left" || e.key === "right" || e.key === "tab") this.at = this.at === null ? (e.key === "left" ? 1 : 0) : 1 - this.at;
-        else if (e.key === "enter" && this.at !== null) this.pick(BUTTONS[this.at].share, cx);
+        if (this.stops.key(e, cx)) return;
+        if (e.key === "left" || e.key === "right") this.stops.step(e.key === "left" ? -1 : 1);
         else if (e.key === "escape") this.close();
         else return;
         cx.stop_propagation();
@@ -64,9 +64,9 @@ export default class DactylTelemetry extends View {
       })
       .child(div().text_size(15).font_medium().text_color(t.foreground).child("Help improve Dactyl?"))
       .child(div().text_color(t.muted).child("Share anonymous usage stats and telemetry to improve the project."))
-      .child(h_flex().child(div().id("tel-details").text_size(12).text_color(t.muted).underline().cursor_pointer()
+      .child(h_flex().child(ringed(div().id("tel-details"), this.stops.at === 0, t).rounded(4).text_size(12).text_color(t.muted).underline().cursor_pointer()
         .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => cx.open_url(DETAILS_URL)).child("What is shared")))
       .children(notes.map((n) => div().text_size(12).text_color(t.muted).child(n)))
-      .child(h_flex().pt(4).gap(4).justify_end().children([button(BUTTONS[1], 1), button(BUTTONS[0], 0)]));
+      .child(h_flex().pt(4).gap(4).justify_end().children([button(BUTTONS[1], 1), button(BUTTONS[0], 2)]));
   }
 }

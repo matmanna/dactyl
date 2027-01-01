@@ -216,6 +216,8 @@ class Log:
         self.ready = self.over = False
         self.lines, self.dropped = [], 0
         self.requests, self.count, self.lost = {}, 0, 0
+        # headers can come before the request they are of: chromium sends the two from different processes
+        self.early = {}
         # false for a log that started on a page that was there already
         self.whole = False
         self.changed = 0.0
@@ -316,7 +318,7 @@ class Log:
         self.requests[ident] = {
             "number": self.count, "id": ident, "url": asked["url"] + asked.get("urlFragment", ""), "method": asked.get("method", ""), "type": p.get("type", ""),
             "started_by": started, "began": p["timestamp"], "sent": asked.get("headers", {}), "posts": bool(asked.get("hasPostData")), "post": asked.get("postData"),
-            "status": None, "said": "", "mime": "", "got": {}, "size": 0, "done": None, "wrong": None, "cached": False}
+            "status": None, "said": "", "mime": "", "got": {}, "size": 0, "done": None, "wrong": None, "cached": False, **self.early.pop(ident, {})}
         self.changed = time.monotonic()
         if len(self.requests) > REQUESTS:
             self.requests.pop(next(iter(self.requests)))
@@ -326,10 +328,18 @@ class Log:
         self.changed = time.monotonic()
         return self.requests.get(p["requestId"])
 
-    def on_Network_requestWillBeSentExtraInfo(self, p):
+    def fuller(self, p, name):
+        """the headers as they went over the network, with the cookies"""
         r = self.of(p)
-        if r:
-            r["sent"] = p.get("headers", r["sent"])
+        if r is None:
+            r = self.early.setdefault(p["requestId"], {})
+            if len(self.early) > REQUESTS:
+                self.early.pop(next(iter(self.early)))
+        if "headers" in p:
+            r[name] = p["headers"]
+
+    def on_Network_requestWillBeSentExtraInfo(self, p):
+        self.fuller(p, "sent")
 
     def answered(self, r, response):
         r["status"], r["said"] = response.get("status"), response.get("statusText", "")
@@ -344,10 +354,8 @@ class Log:
             r["type"] = p.get("type") or r["type"]
 
     def on_Network_responseReceivedExtraInfo(self, p):
-        r = self.of(p)
-        if r:
-            # a browser's cache answers with what it kept, and the server's own answer is a 304
-            r["got"] = p.get("headers", r["got"])
+        # a browser's cache answers with what it kept, and the server's own answer is a 304
+        self.fuller(p, "got")
 
     def on_Network_requestServedFromCache(self, p):
         r = self.of(p)

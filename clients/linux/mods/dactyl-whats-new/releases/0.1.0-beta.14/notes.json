@@ -1,0 +1,74 @@
+{
+  "summary": "Devtools for the browser pane, Mac support, and links that open in your own browser.",
+  "picture": "card.webp",
+  "highlights": [
+    {
+      "title": "Devtools beside the page",
+      "text": "Press F12 in the browser pane, or the devtools button in its toolbar, and Chromium's devtools open in a pane to the right. They stay with the page when it reloads or goes to another address.",
+      "clip": "devtools.webp",
+      "still": "devtools-still.webp",
+      "alt": "devtools open in a pane to the right of a classes page, and their console shows the failed request",
+      "seconds": 7.6
+    },
+    {
+      "title": "Your agent sees what failed",
+      "text": "An agent beside the browser pane can run dactyl page console and dactyl page network to read the page's errors and requests. Devtools do not have to be open.",
+      "clip": "agent.webp",
+      "still": "agent-still.webp",
+      "alt": "an agent beside the page runs dactyl page console and dactyl page network, and finds the request that failed",
+      "seconds": 7.8
+    },
+    {
+      "title": "Links in your own browser",
+      "text": "Ctrl-click on a web link now opens your own browser. Only links to localhost open in a browser pane, unless you had already chosen where links open.",
+      "clip": "links.webp",
+      "still": "links-still.webp",
+      "alt": "a localhost link opens in a pane beside the terminal, then the settings show Links that open in a browser pane set to Localhost only",
+      "seconds": 6.8,
+      "setting": {
+        "section": "terminal",
+        "row": "links_open",
+        "label": "Links that open in a browser pane"
+      }
+    },
+    {
+      "title": "Forward ports both ways",
+      "text": "The ports button opens a port of an ssh machine on this computer, or a port of this computer on that machine. A forward that drops starts again by itself.",
+      "clip": "ports.webp",
+      "still": "ports-still.webp",
+      "alt": "the ports list of an ssh machine opens port 5173 on this computer and sends port 3000 to the machine",
+      "seconds": 7.7
+    },
+    {
+      "title": "Ctrl+Shift+W closes a pane",
+      "text": "It closes the pane you are in, and the tab once no other pane is left. Ctrl+Alt+W still closes the whole tab. On a Mac the keys are Cmd+W and Cmd+Option+W.",
+      "clip": "close.webp",
+      "still": "close-still.webp",
+      "alt": "one of two panes closes and the tab stays, then the tab closes with its last pane",
+      "seconds": 6.1,
+      "setting": {
+        "section": "keyboard",
+        "find": "Close",
+        "label": "Close pane, tab or window"
+      }
+    }
+  ],
+  "also": [
+    "Dactyl runs on a Mac with Apple silicon and macOS 12 or newer. The install command is the same as on Linux, and it puts Dactyl.app in the Applications folder of your home.",
+    "On Windows, files and folders open in Explorer with the file selected, and programs come back after a restart unless Dactyl runs as administrator.",
+    "Panes no longer say another client is controlling them after the window was reopened at another size, or after a phone or another client has left.",
+    "The browser pane uses less processor time. A page that keeps moving is drawn less often while you do not use it, and stops drawing when no window shows it.",
+    "Menus open under their button at every zoom.",
+    {
+      "text": "New shortcuts refresh the sessions, delete to the start of a line, go to its start or end, and reveal a tab bar or pane headers you have hidden.",
+      "setting": {
+        "section": "keyboard"
+      }
+    },
+    "The window, its menus and its settings go by the name Dactyl. Feedback and usage data still go to the maker of the window app.",
+    "Scripts and plugins written for Rex can do more: list folders, follow the ports a pane listens on, answer other scripts, move tabs between sessions, and be built with a command you confirm.",
+    "dactyl plugin add takes the path of a git repository on this computer, such as ./clock, and update takes its newer commits.",
+    "A pane that a Rex script or rex new --keep-open asked to keep on this machine stays with its last screen when its program ends.",
+    "A floating pane opened by a script written for Rex has the right place and size when the window is zoomed."
+  ]
+}

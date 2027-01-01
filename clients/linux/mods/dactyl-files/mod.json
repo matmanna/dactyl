@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Files",
+  "focusable": false,
+  "overlay": { "kind": "popup", "at": "top", "offset": 110, "width": 380, "frame": "none" },
+  "palette": [
+    { "title": "Send or download files", "command": "mod.open", "args": { "name": "dactyl-files" }, "words": "upload copy transfer folder remote machine ssh scp cp fetch" }
+  ]
+}

@@ -1,14 +1,18 @@
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, theme, run, closeOverlay, props, setShared, agents } from "herdr";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { spaces, panes, machines, theme, run, closeOverlay, props, setShared, agents } from "herdr";
+import { newField, field } from "./dactyl-field.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, watchUserPrograms } from "./dactyl-icons.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { shortcut } from "./dactyl-shortcut.js";
 import { agentStates, mostUrgent, lineOf, rowMark, aboveBar, thisComputer } from "./dactyl-status.js";
 import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 import { Appear, MENU } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { eachOnce } from "./dactyl-bar.js";
+import { eachOnce, listComing } from "./dactyl-bar.js";
+import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
 function leadOf(space, allPanes) {
   const activeTab = (space.tabs ?? []).find((tb) => tb.active)?.id;
@@ -26,10 +30,11 @@ export default class DactylDeviceSwitcher extends View {
     this.picks = [];
     this.scroll = ScrollHandle.new();
     this.elastic = new Elastic(this.scroll);
-    this.input = InputState.new({ placeholder: "Filter or create" });
+    this.input = newField(cx, { placeholder: "Filter or create" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = this.query.trim() ? 0 : null; cx.notify(); });
     this.input.on("submit", () => this.picks[this.sel]?.go());
     this.input.focus();
+    bindTabs(cx);
     cx.timer.after(60, () => this.input.focus());
     this.overlay = props()?.overlay;
     popupOpened("dactyl-device-switcher", this.overlay);
@@ -63,7 +68,7 @@ export default class DactylDeviceSwitcher extends View {
   }
 
   render(cx) {
-    return aboveBar(this.panel(cx))
+    return onTab(aboveBar(this.panel(cx)), (by, cx) => this.move(by, cx))
       .on_key_down((e, cx) => {
         if (e.key === "down") this.move(1, cx);
         else if (e.key === "up") this.move(-1, cx);
@@ -104,7 +109,7 @@ export default class DactylDeviceSwitcher extends View {
     rows.push(
       h_flex().id("ds-filter").h(34).px(10).gap(8).items_center().rounded(8).bg(t.background).flex_none()
         .child(svg("mods/dactyl-device-switcher/search.svg").size(14).text_color(t.dim))
-        .child(Input.new(this.input).flex_1().h_full().text_size(13).text_color(t.foreground))
+        .child(field(t, this.input))
     );
 
     for (const [mkey, arr] of byMachine) {
@@ -142,16 +147,16 @@ export default class DactylDeviceSwitcher extends View {
         );
       }
     }
-    if (!list.length) listRows.push(div().p(10).text_size(12).text_color(t.dim).child("No sessions"));
-    rows.push(this.elastic.attach(v_flex().id("ds-list").w_full().max_h(440).overflow_y_scroll()).pt(2).children(this.elastic.rows(listRows)));
-
-    rows.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
+    if (!list.length && !listComing(machines())) listRows.push(div().p(10).text_size(12).text_color(t.dim).child("No sessions"));
+    // with no height for both, the actions scroll with the list
+    const under = fitHeight(440, 200) < 96 ? listRows : [];
+    under.push(div().id("ds-div").h(1).my(8).mx(2).bg(t.border).flex_none());
     const action = (id, icon, label, keys, go) => {
       const chosen = picked();
       const at = picks.length;
-      picks.push({ go });
-      rows.push(
-        h_flex().id(id).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8).cursor_pointer()
+      picks.push({ go, at: under === listRows ? listRows.length : undefined });
+      under.push(
+        h_flex().id(id).w_full().h(32).px(10).gap(8).items_center().flex_none().rounded(8)
           .when(chosen, (e) => e.bg(t.select ?? t.accent))
           .on_hover((h, cx) => { if (h && this.sel !== at) { this.sel = at; cx.notify(); } })
           .on_click(go)
@@ -164,13 +169,15 @@ export default class DactylDeviceSwitcher extends View {
     const exists = list.some((s) => (s.name ?? "").toLowerCase() === q);
     action("ds-new", "plus", name && !exists ? `New session "${name}"` : "New session", name ? "" : shortcut("space.new"),
       () => this.leave(() => run("space.new", name && !exists ? { name } : {})));
-    action("ds-add", "server", "Add remote host", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
+    action("ds-add", "server", "Add a machine", "", () => this.leave(() => run("mod.open", { name: "machine-add" })));
     action("ds-rex", "server", "Connect to a Rex server", "", () => this.leave(() => run("mod.open", { name: "dactyl-rex" })));
     action("ds-settings", "settings", "Settings", shortcut("mod.open", { name: "dactyl-settings" }), () => this.leave(() => run("mod.open", { name: "dactyl-settings" })));
+    rows.push(scrollbar("ds-list", this.elastic.attach(v_flex().id("ds-list").w_full().max_h(fitHeight(440, under === listRows ? 60 : 200)).overflow_y_scroll()).children(this.elastic.rows(listRows)), false, 8).mt(2));
+    if (under !== listRows) rows.push(...under);
     this.picks = picks;
     this.sel = Math.min(this.sel ?? 0, picks.length - 1);
 
-    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(300).p(8).rounded(12).bg(t.popover)
+    return this.appear.on(v_flex().id("dactyl-device-switcher")).w(fitWidth(300)).p(8).rounded(12).bg(t.popover)
       .border(1).border_color(t.border).children(rows);
   }
 }

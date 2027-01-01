@@ -9,7 +9,7 @@ writeFileSync(join(out, "package.json"), '{"type":"module"}');
 writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile", "window"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js", "dactyl-host.js", "dactyl-paths.js"]) copy(`${here}shared/${f}`, f);
 for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
@@ -54,10 +54,18 @@ check("another layout lists its own themes too", offered("main", "light"), [["li
 check("glass marks the palette it shows", groups("dactyl-glass", "dark", { dark: "dactyl-glass" })[0].items.map((i) => i.current), [true, false]);
 const lines = (query, columns) => m.themeRows(groups("dactyl", "system"), query, columns).map((r) => [r.title, r.items.map((i) => i.label)]);
 check("previews wrap into rows", lines("", 1), [["Dark theme", ["Dactyl"]], ["", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
-check("the card has as many previews beside each other at every zoom", [0.5, 0.8, 1, 1.25, 3].map((z) => m.fitted(760 * z, z)), Array(5).fill({ narrow: false, columns: 5 }));
-check("a small window has fewer", [m.fitted(500), m.fitted(500, 0.8)], [{ narrow: true, columns: 4 }, { narrow: false, columns: 4 }]);
+check("the card has as many previews beside each other at every zoom", [0.5, 0.8, 1, 1.25, 3].map((z) => m.fitted(760 * z, z)), Array(5).fill({ narrow: false, icons: false, short: false, columns: 5 }));
+check("a small window has fewer", [m.fitted(500), m.fitted(500, 0.8)], [{ narrow: true, icons: false, short: false, columns: 4 }, { narrow: false, icons: false, short: false, columns: 4 }]);
+check("a smaller one has the sections as icons, a low one no heading", [m.fitted(440), m.fitted(550, 1, 380), m.fitted(700, 1, 280)].map((f) => [f.narrow, f.icons, f.short]), [[true, true, false], [true, true, false], [false, false, true]]);
 check("a name searched for leaves that preview", lines("charc", 5), [["Dark theme", ["Charcoal"]], ["Light theme", ["Dactyl"]]]);
 check("the search finds them by name", m.filterRows(m.themeRows(groups("dactyl", "dark"), "charcoal", 5), "charcoal", "about").length, 1);
+
+const withAdd = (query, half = "system") => m.themeRows(groups("dactyl", half), query, 5, "Add your own").map((r) => [r.title, r.items.map((i) => i.label)]);
+check("adding your own comes once, after the last theme", withAdd(""), [["Dark theme", ["Dactyl", "Charcoal"]], ["Light theme", ["Dactyl", "Add your own"]]]);
+check("it is there with one half as well", withAdd("", "dark"), [["Dark theme", ["Dactyl", "Charcoal", "Add your own"]]]);
+const search = (q) => m.filterRows(m.themeRows(groups("dactyl", "system"), q, 5, "Add your own"), q, "about").map((r) => r.items.map((i) => i.label));
+check("the search finds it alone", ["ghostty", "custom theme", "import", "colors"].map(search), Array(4).fill([["Add your own"]]));
+check("a search for all themes keeps it last", search("theme"), [["Dactyl", "Charcoal"], ["Dactyl", "Add your own"]]);
 
 const nav = m.navItems(m.SECTIONS);
 check("sections are set apart in three groups", nav.filter((n) => n.gap).map((n) => n.id), ["terminal", "about"]);
@@ -107,9 +115,11 @@ const sets = [];
 const active = Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, v.default]));
 behaviorRows((section, id, title, control, more) => made.push({ section, id, title, ...control, ...more }), specs, active, (_cx, id, v) => sets.push([id, v]));
 check("every behavior row has a layout option and a section", made.filter((r) => !r.title || !o.SECTIONS.some(([s]) => s === r.section)).map((r) => r.id), []);
-check("the rows", made.map((r) => r.id), ["pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
-check("defaults are what the window did before", made.map((r) => r.value), ["always", false, true, false, "light", false, "running", "shortcut"]);
-made[1].set({}, true);
+check("the rows", made.map((r) => r.id), ["bar_hidden", "pane_headers", "tab_numbers", "tab_icons", "tabs_fill", "pane_fade", "pane_outline", "ask_close", "ask_window"]);
+check("defaults are what the window did before", made.map((r) => r.value), [false, "always", false, true, false, "light", false, "running", "shortcut"]);
+const noted = (win) => { let note; behaviorRows((_s, id, _t, _c, more) => { if (id === "bar_hidden") note = more.note; }, specs, active, () => {}, win); return note; };
+check("hiding the bar says what goes with it only where the bar has the window's buttons", [Boolean(noted({ buttons: true })), noted({ buttons: false }), noted()], [true, undefined, undefined]);
+made[2].set({}, true);
 check("a row writes its option", sets, [["tab_numbers", true]]);
 const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const own = main.children[1].children[1].children[1].children[0];

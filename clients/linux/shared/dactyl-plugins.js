@@ -88,7 +88,7 @@ export function problems(found) {
   const rest = missing.some((m) => !m.actions?.length && !m.blocks?.length);
   if (missing.length) say(hit.length ? `May not work: ${hit.join(", ")}${rest ? ", and other parts" : ""}` : "Parts of it may not work", "Uses a Rex feature Dactyl does not have");
   say(needsText(found.programs), undefined, { readme: true });
-  if (found.build?.length) say("Has a build step that Dactyl does not run", found.build.join(", "));
+  if (found.build?.length) say("May need to be built first", `Has ${found.build.join(", ")}. Add it with dactyl plugin add in a terminal to give the command its readme names`);
   return out;
 }
 

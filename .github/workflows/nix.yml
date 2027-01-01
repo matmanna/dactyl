@@ -10,12 +10,13 @@ on:
       - clients/linux/setup/**
       - .github/workflows/nix.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nix-${{ github.ref }}
+  group: nix-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

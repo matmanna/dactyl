@@ -18,6 +18,8 @@ _dactyl's layout, themes and mods for herdr-app_
 - motion lives in `shared/dactyl-motion.js`; every animation a mod adds must stop under reduce motion
 - periodic work goes through `repeat()` from `shared/dactyl-repeat.js`: it skips its turns while the window is hidden, and `wake()` in render makes up for one
 - a vertical list gets elastic ends from `shared/dactyl-scroll.js`: `new Elastic()` in init, `attach()` on the scroll area, `rows()` around its children
+- `scrollbar(id, area)` in `shared/dactyl-scrollbar.js` gives that area its scrollbar. keep top and bottom padding inside the area's children
+- a text field is made with `newField()` and drawn with `field()` from `shared/dactyl-field.js`, which bring its right-click menu, undo and redo
 - on/off controls are `switchControl()` from `shared/dactyl-switch.js`
 - `assets/`: app icon and other files setup copies
 

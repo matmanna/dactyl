@@ -1,11 +1,13 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme, exec, hc, home, appHome, checking, readTextFile, writeTextFile } from "herdr";
-import { SHIM, chosen, withCore, serverName } from "./core-setting.js";
+import { placesOn, chosen, withCore, serverName } from "./core-setting.js";
 import { tilde } from "./dactyl-bar.js";
+import { onWindows, programName, kindOf } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
 import { onPopover } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 
 const NAMES = { herdr: "herdr-core", dactyl: "dactyl-core" };
 const ORDER = ["herdr", "dactyl"];
@@ -28,10 +30,11 @@ export default class DactylCoreSwitch extends View {
     this.opened = null;
     this.running = null;
     this.found = {};
-    this.where = { shim: `${appHome()}/${SHIM}`, herdr: `${home()}/.local/bin/herdr-core`, unset: "herdr", home: home() };
+    this.where = placesOn(onWindows(), appHome(), home());
     this.error = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    bindTabs(cx);
     cx.spawn(async (cx) => {
       if (!checking()) await this.probeLookup();
       await this.read();
@@ -50,6 +53,7 @@ export default class DactylCoreSwitch extends View {
 
   // HERDR_CORE_DIRS replaces the app's search places, so no setting can mean either core
   async probeLookup() {
+    if (onWindows()) return;
     try {
       const r = await exec("sh", ["-c", 'printf "%s\\n" "${HERDR_CORE_DIRS:-}"; command -v herdr-core || true'], { timeout: 5000 });
       const [dirs, herdr] = r.stdout.split("\n");
@@ -85,7 +89,7 @@ export default class DactylCoreSwitch extends View {
 
   async probeDactyl() {
     const shim = this.where.shim;
-    if ((await readTextFile(shim)) === null) {
+    if ((await kindOf(shim)) === null) {
       this.found.dactyl = { missing: `Not installed. Looked for its launcher at ${tilde(shim, home())}` };
       return;
     }
@@ -96,8 +100,7 @@ export default class DactylCoreSwitch extends View {
   async probeRunning() {
     try {
       const status = JSON.parse((await hc(["server", "status", "--json"])).stdout);
-      const ps = await exec("ps", ["-p", String(status.pid), "-o", "comm="], { timeout: 5000 });
-      this.running = serverName(ps.stdout);
+      this.running = serverName(await programName(status.pid));
     } catch {
       this.running = null;
     }
@@ -167,7 +170,7 @@ export default class DactylCoreSwitch extends View {
       const state = this.state(id);
       return h_flex().id(`cs-${id}`).w_full().px(10).py(8).gap(10).items_center().rounded(8)
         .when(i === this.at, (e) => e.bg(t.selected))
-        .when(usable, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.at = i; this.choose(id, cx); }))
+        .when(usable, (e) => e.hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.at = i; this.choose(id, cx); }))
         .child(div().flex_none().size(14).rounded_full().border_1().border_color(on ? t.accent : t.input).flex().items_center().justify_center()
           .when(on, (e) => e.child(div().size(6).rounded_full().bg(t.accent))))
         .child(v_flex().flex_1().min_w(0).gap(2)
@@ -175,11 +178,13 @@ export default class DactylCoreSwitch extends View {
           .when(Boolean(this.note(id)), (e) => e.child(div().text_size(12).text_color(t.dim).child(this.note(id)))))
         .when(Boolean(state), (e) => e.child(div().flex_none().text_size(12).text_color(t.muted).child(state)));
     };
-    return this.appear.on(v_flex().id("dactyl-core-switch")).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+    const count = ORDER.length + (foot?.restart ? 1 : 0);
+    const step = (by) => { this.at = (this.at + by + count) % count; };
+    return onTab(this.appear.on(v_flex().id("dactyl-core-switch")), step).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % ORDER.length;
-        else if (e.key === "up") this.at = (this.at + ORDER.length - 1) % ORDER.length;
-        else if (e.key === "enter") this.choose(ORDER[this.at], cx);
+        if (e.key === "down") step(1);
+        else if (e.key === "up") step(-1);
+        else if (e.key === "enter" || e.key === "space") { if (ORDER[this.at]) this.choose(ORDER[this.at], cx); else if (foot?.restart) run("app.restart", {}); }
         else if (e.key === "escape") this.close();
         else return;
         cx.stop_propagation();
@@ -192,6 +197,6 @@ export default class DactylCoreSwitch extends View {
       .child(v_flex().gap(2).children(ORDER.map(row)))
       .when(Boolean(foot), (e) => e.child(h_flex().pt(12).gap(12).items_center().border_t_1().border_color(t.border)
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).child(foot.text))
-        .when(Boolean(foot.restart), (b) => b.child(dialogButton(t, "cs-restart", "Restart", { strong: true }).on_click(() => run("app.restart", {}))))));
+        .when(Boolean(foot.restart), (b) => b.child(dialogButton(t, "cs-restart", "Restart", { strong: true, ring: this.at === ORDER.length }).on_click(() => run("app.restart", {}))))));
   }
 }

@@ -34,7 +34,7 @@ runCommand "dactyl-setup-check" { nativeBuildInputs = [ systemctl ]; } ''
   # every start compares installed-files with the package and writes updater again
   if grep -rIl /nix/store "$HOME" | grep -v -E '/dactyl/(package|installed-files|updater)$'; then echo "a store path was written to the home folder"; exit 1; fi
 
-  grep -x "Exec=${dactyl}/bin/dactyl-app" ${dactyl}/share/applications/dactyl.desktop
+  grep -x "Exec=${dactyl}/bin/dactyl-app %f" ${dactyl}/share/applications/dactyl.desktop
   ${dactyl}/bin/dactyl --help >/dev/null
   touch $out
 ''

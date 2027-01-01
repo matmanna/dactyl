@@ -41,4 +41,22 @@ export async function onCore() {
   return ((await readTextFile(`${appHome()}/dactyl/core`)) ?? "").trim() !== "herdr";
 }
 
+// args: none. prints the core the app runs: the first in HERDR_CORE_DIRS, else the one on PATH
+const CORE = `
+IFS=:
+for d in \${HERDR_CORE_DIRS:-}; do for n in herdr-core hc; do [ -x "$d/$n" ] && { echo "$d/$n"; exit 0; }; done; done
+command -v hc || command -v herdr-core
+`;
+
+export async function corePath() {
+  try {
+    const core = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}").core;
+    if (typeof core === "string" && core) return core.startsWith("~/") ? `${home()}/${core.slice(2)}` : core;
+  } catch {}
+  return (await exec("sh", ["-c", CORE, "sh"], { timeout: 5000 })).stdout.trim().split("\n").pop() || "hc";
+}
+
+// for the command to ask that core instead of its own
+export const withCore = (core) => (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]];
+
 export const lastLine = (r) => (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(rex|Error): /, "");

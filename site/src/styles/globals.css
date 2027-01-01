@@ -58,6 +58,7 @@
   --dx-no: #c62f2a;
   --dx-later: #5c5f68;
   --dx-star: #b7791f;
+  --dx-zigzag: #6e72b3;
 }
 .dark {
   --dx-yes: #6fcf97;
@@ -65,6 +66,7 @@
   --dx-no: #f2615a;
   --dx-later: #8a8e96;
   --dx-star: #e3b341;
+  --dx-zigzag: #989dd4;
 }
 
 html {
@@ -280,6 +282,56 @@ button[aria-live='polite'][data-checked] {
   }
 }
 
+/* what's new: a rule between versions, none above the first */
+.dx-released {
+  display: flex;
+  gap: 16px;
+  margin: -8px 0 16px;
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+}
+.dx-released ~ h2:has(+ .dx-released) {
+  margin-top: 56px;
+  padding-top: 40px;
+  border-top: 1px solid var(--color-fd-border);
+}
+.dx-clip {
+  margin: 16px 0 36px;
+}
+.dx-clip > div {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  outline: 1px solid var(--color-fd-border);
+}
+.dx-clip img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dx-clip img + img {
+  position: absolute;
+  inset: 0;
+}
+.dx-clip button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 8px 0 0 -6px;
+  padding: 0 6px;
+  color: var(--color-fd-muted-foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+.dx-clip button:hover {
+  color: var(--color-fd-foreground);
+}
+.dx-clip button:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  border-radius: 6px;
+}
+
 .dx-404 {
   flex: 1;
   display: flex;
@@ -441,7 +493,7 @@ button[data-theme-toggle] {
 }
 .dx-star a svg {
   position: absolute;
-  top: 18px;
+  top: 19px;
   left: 7px;
   fill: currentColor;
   color: var(--dx-star);
@@ -458,8 +510,30 @@ button[data-theme-toggle] {
   line-height: 18px;
   color: var(--color-fd-foreground);
 }
+.dx-star u {
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
+  clip-path: inset(0 0 -3px);
+}
+.dx-star u::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px -8px;
+  height: 5px;
+  background: var(--dx-zigzag);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M-4 4L0 1l4 3 4-3 4 3' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 0 0 / 8px 5px repeat-x;
+  animation: dx-zigzag 900ms linear infinite;
+}
+.dx-star[data-phase='leaving'] u::after {
+  animation-play-state: paused;
+}
+.dx-star a:hover u::after {
+  background: var(--color-fd-primary);
+}
 .dx-star span {
   display: block;
+  margin-top: 2px;
   font-size: 12px;
   line-height: 17px;
   color: var(--color-fd-muted-foreground);
@@ -507,6 +581,11 @@ button[data-theme-toggle] {
 }
 div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
   animation: dx-nudge 300ms ease-out 240ms;
+}
+@keyframes dx-zigzag {
+  to {
+    transform: translateX(8px);
+  }
 }
 @keyframes dx-star-in {
   from {

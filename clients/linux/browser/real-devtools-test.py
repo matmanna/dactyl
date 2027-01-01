@@ -21,6 +21,8 @@ sys.dont_write_bytecode = True
 import chrome  # noqa: E402
 import devtools  # noqa: E402
 import pagelog  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "../../../compat/rex-cli"))
+import weblinks  # noqa: E402
 
 loader = importlib.machinery.SourceFileLoader("real", os.path.join(HERE, "real-test.py"))
 real = importlib.util.module_from_spec(importlib.util.spec_from_loader("real", loader))
@@ -77,7 +79,7 @@ def until(what, test, *panes, seconds=20):
         if test():
             print("ok  ", what)
             return
-    sys.exit(f"FAIL {what}: titles {[p.title for p in panes]}, pictures {[len(p.pictures) for p in panes]}, exits {[p.code for p in panes]}")
+    sys.exit(f"FAIL {what}: titles {[p.title for p in panes]}, pictures {[[(d['width'], d['height']) for d in p.pictures[-6:]] for p in panes]}, exits {[p.code for p in panes]}")
 
 
 def wait(seconds, *panes):
@@ -181,13 +183,19 @@ def main():
 
         # the pane
         check("a command is told to open them", ask(env, page, {"do": "devtools"}), {"ok": True, "open": True})
-        check("and only once", ask(env, page, {"do": "devtools"})["ok"], False)
+        second = threading.Thread(target=lambda: answers.append(weblinks.ask(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{page.pid}.sock", {"do": "devtools"}, 20)))
+        answers = []
+        second.start()
+        wait(1.5, page)
+        check("another that comes meanwhile waits", answers, [])
         tools = real.Pane(env, ["devtools", str(page.pid)])
         refused = devtools.TOO_OLD[:12].encode()
         until("devtools fill their own pane, or say why not", lambda: refused in tools.out or tools.pictures and tools.pictures[-1]["rows"] == real.ROWS and (tools.pictures[-1]["width"], tools.pictures[-1]["height"]) == (real.COLS * real.CELL_W, real.ROWS * real.CELL_H), page, tools)
         if refused in tools.out:
             print("skipped the rest: this chromium does not show its devtools")
             return 0
+        until("which answers the one that waited", lambda: answers, page, tools)
+        check("with nothing left to open", answers, [{"ok": True, "open": False}])
         until("and are named after the page", lambda: tools.title == "DevTools - a", page, tools)
         ports = listening(os.getpid())
         if ports is None:
