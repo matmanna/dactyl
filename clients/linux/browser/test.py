@@ -548,6 +548,26 @@ for url, cols, start, cell, want in ((LONG, 100, 6, 11, "boats"), (LONG, 40, 2, 
     types(bar, at_cell(bar, cell, "m"), CTRL_C)
     check(f"a drag on a resting address takes what was under it ({url}, {cols} wide)", (before[start:cell], copied, held[:8]), (want, [want], before[:8]))
 check("and the whole of it is in view after", drawn(bar)[1], "file:///srv/[boats]")
+bar, copied = row(cols=40)
+resting = drawn(bar)[1]
+click(bar, 3, 2)
+text = drawn(bar)[1]
+check("a double click on a resting address longer than the row shows its word, where it was", (text.replace("[", "").replace("]", "")[:10], text[:7]), (resting[:10], "a.[dev]"))
+types(bar, b"x")
+check("and typing replaces that word", bar.edit.text, LONG.replace("dev", "x"))
+bar, copied = row("https://a.dev/" + "0123456789" * 30, cols=40)
+click(bar, 8, 2)
+check("a word wider than the row shows its start", (drawn(bar)[1].startswith("a.dev/[0123456789"), len(bar.edit.chosen())), (True, 300))
+bar, copied = row()
+bar.pixels = True
+left = drawn(bar)[0] * 8
+press = lambda x, kind="M", button=0: b"\x1b[<%d;%d;5%s" % (button, left + x + 1, kind.encode())  # noqa: E731
+types(bar, press(52), press(57, button=32), press(59, button=32), press(59, "m"))
+check("a first click that moves by less than a cell still selects all", drawn(bar)[1], f"[{LONG}]")
+bar, copied = row()
+bar.pixels = True
+types(bar, press(48), press(56, button=32), press(88, button=32), press(88, "m"))
+check("with a whole cell it is a drag", bar.edit.chosen(), "boats")
 bar, copied = row("https://a.dev/" + "0123456789" * 30, cols=40)
 types(bar, CTRL_L, b"\x1b[H")
 drag(bar, 2, 60, 61, 62)
@@ -592,12 +612,17 @@ for n in range(150):
             types(bar, part)
             drawn(bar)
             edit = bar.edit
+            drawn(bar)
             if edit and not (0 <= edit.at <= len(edit.text) and 0 <= (edit.mark or 0) <= len(edit.text)):
                 wrong.append((n, part, edit.at, edit.mark, len(edit.text)))
             if edit:
-                before, picked, after, cursor = edit.view(20)
-                if termio.cells(before + picked + after) > 20 or cursor > 19 and not picked:
+                wide = next(b - a - 2 for _, a, b, what in bar.hits if what == ("address",))
+                before, picked, after, cursor = edit.view(wide)
+                if termio.cells(before + picked + after) > wide or cursor >= wide and not picked:
                     wrong.append((n, part, "wide", cursor))
+                chosen, double = edit.chosen(), part[-1:] == b"M" and bar.clicks[4] == 2
+                if chosen and not picked or double and termio.cells(chosen) < wide and picked != chosen:
+                    wrong.append((n, part, "out of view", picked, chosen))
         except Exception as e:
             wrong.append((n, part, repr(e)))
             break

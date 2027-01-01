@@ -1302,14 +1302,20 @@ class Browser:
             at, edit.aimed = edit.near(cell), edit.under(cell)
             edit.pull = (px, at, at)
             return
-        edit = self.edit
+        edit, aimed = self.edit, self.edit.aimed
+        edit.settle()
         edit.touched = True
         if count == 1:
-            edit.at, edit.mark, edit.aimed = edit.near(cell), None, None
+            edit.at, edit.mark = edit.near(cell), None
             edit.pull = (px, edit.at, edit.at)
             return
         if count == 2:
-            edit.mark, edit.at = edit.word(edit.under(cell) if edit.aimed is None else edit.aimed)
+            if aimed is not None:
+                edit.start = max(aimed - int(cell), 0)
+            edit.mark, edit.at = edit.word(edit.under(cell) if aimed is None else aimed)
+            edit.lead = edit.mark
+            fits = edit.back(edit.at, width - 1)
+            edit.start = min(max(edit.start, fits if fits <= edit.mark else 0), edit.mark)
         else:
             edit.all()
         edit.pull = (px, edit.mark or 0, edit.at)
@@ -1317,11 +1323,12 @@ class Browser:
     def drag_address(self, px):
         edit = self.edit
         start, first, last = edit.pull
-        if start is not None and abs(px - start) < self.cell[0] / 2:
+        # a hand that shakes does not turn the press that selects all into a drag
+        if start is not None and abs(px - start) < self.cell[0] * (1 if edit.still else 0.5):
             return
         cell, width = self.in_address(px)
         at = edit.near(min(cell, width))
-        edit.pull, edit.touched, edit.aimed = (None, first, last), True, None
+        edit.pull, edit.touched, edit.aimed, edit.lead = (None, first, last), True, None, None
         edit.mark, edit.at = (last, at) if at < first else (first, max(at, last))
         self.redraw = True
 
@@ -1917,8 +1924,8 @@ def address_of(tab):
 class Edit:
     """the address while it is being typed. what lies between at, the cursor, and mark is selected"""
     # the first character in view, the press that is being dragged, the character the first press was on,
-    # and whether the view stays as it was before that press
-    start, pull, aimed, still = 0, None, None, False
+    # whether the view stays as it was before that press, and what is kept in view in place of the cursor
+    start, pull, aimed, still, lead = 0, None, None, False, None
 
     def __init__(self, text):
         self.text = text
@@ -1937,7 +1944,7 @@ class Edit:
 
     def settle(self):
         """ends a drag: its places are those of the text before a key or a paste"""
-        self.pull, self.aimed, self.still = None, None, False
+        self.pull, self.aimed, self.still, self.lead = None, None, False, None
 
     def insert(self, text):
         self.settle()
@@ -1957,7 +1964,8 @@ class Edit:
         if not self.still:
             self.start = min(self.start, self.back(len(self.text), width - 1))
         if not self.still or self.pull[0] is None:
-            self.start = min(max(self.start, self.back(self.at, width - 1)), self.at)
+            eye = self.at if self.lead is None else self.lead
+            self.start = min(max(self.start, self.back(eye, width - 1)), eye)
         end = self.start + len(termio.fits(self.text[self.start:self.start + width * 2], width))
         first, last = (min(max(n, self.start), end) for n in self.span())
         return self.text[self.start:first], self.text[first:last], self.text[last:end], termio.cells(self.text[self.start:self.at])
