@@ -12,7 +12,7 @@ import { wasDismissed } from "./dactyl-popup.js";
 import { headAt } from "./dactyl-drops.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
-import { pullPane, pullGrip, onGrip, pressPane } from "./dactyl-pull.js";
+import { pullPane, pullGrip, onGrip } from "./dactyl-pull.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -51,13 +51,12 @@ export default class DactylPaneHeader extends View {
   grip(pane) {
     return div().id(`dh-g-${pane}`).absolute().left(0).top(0).right(0).h(0)
       .on_mouse_down_out((e) => {
-        this.gripped = onGrip(pane, this.box, e.position) ? Date.now() : 0;
+        this.gripped = onGrip(pane, this.box, e.position) ? { x: e.position.x, y: e.position.y, since: Date.now() } : null;
         this.pulled = false;
-        if (this.gripped) pressPane(pane);
       })
       .on_window_mouse_move((e) => {
         this.box = e.bounds;
-        if (e.pressed_button !== "left" || this.held) this.gripped = 0;
+        if (e.pressed_button !== "left" || this.held) this.gripped = null;
         if (this.gripped) this.pulled = pullGrip(pane, this.gripped, this.pulled, e);
       });
   }
@@ -94,12 +93,12 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .on_mouse_down("left", (e) => { this.held = e.position; pressPane(pane); })
+      .on_mouse_down("left", (e) => { this.held = { x: e.position.x, y: e.position.y }; })
       .on_window_mouse_up("left", () => { this.held = null; })
       // an element keeps one listener of a kind
       .on_window_mouse_move((e) => {
         headAt(pane, e);
-        if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = null;
+        if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = this.gripped = null;
       })
       .child(this.grip(pane))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))

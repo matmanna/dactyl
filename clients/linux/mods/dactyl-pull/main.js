@@ -140,14 +140,19 @@ export default class DactylPull extends View {
     this.phase = "back";
     this.fixed = {};
     holdPane(null);
-    if (this.back && panes().some((p) => p.pane === this.back)) run("pane.focus", { pane: this.back });
+    this.free();
     if (!cx || !this.full || !(box || list)) return this.close();
     cx.timer.after(MS, () => this.close());
     cx.notify();
   }
 
+  // the keyboard is the terminal's again while the panes still slide
+  free(pane = this.back) {
+    if (pane && panes().some((p) => p.pane === pane)) run("pane.focus", { pane });
+  }
+
   key(e, cx) {
-    if (e.key !== "escape") return;
+    if (e.key !== "escape" || this.phase !== "drag") return;
     cx.stop_propagation();
     escaped();
     this.end(cx);
@@ -172,13 +177,15 @@ export default class DactylPull extends View {
       this.late = true;
       return;
     }
-    if (to.why || !(to.box || to.list)) return this.end(cx);
-    const job = to.swap ? { pane: this.pane, target: panes().find((p) => p.terminal === to.over)?.pane } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
+    const target = to.swap && panes().find((p) => p.terminal === to.over)?.pane;
+    if (to.why || !(to.box || to.list) || (to.swap && !target)) return this.end(cx);
+    const job = to.swap ? { pane: this.pane, target } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
     if (this.full) {
       this.phase = "drop";
-      this.key = job.key = Date.now();
+      this.ticket = job.key = Date.now();
       this.fixed = to;
       this.since = Date.now();
+      this.free(to.swap ? this.pane : this.back);
       cx.timer.after(LONGEST, () => this.close());
       cx.notify();
     } else this.end();
@@ -186,7 +193,7 @@ export default class DactylPull extends View {
   }
 
   settle(cx) {
-    if (this.settled || this.phase !== "drop" || shared("dactyl.move.done") !== this.key) return;
+    if (this.settled || this.phase !== "drop" || shared("dactyl.move.done") !== this.ticket) return;
     this.settled = true;
     cx.timer.after(Math.max(SETTLE, MS - (Date.now() - this.since)), () => this.close());
   }

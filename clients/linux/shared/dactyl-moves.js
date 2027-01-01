@@ -110,11 +110,13 @@ export class Moves {
   async back(n) {
     const it = this.undos.find((u) => u.n === n);
     if (!it) return say("Not undone", "That move is too long ago", "warning");
+    const r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
+    const changed = r.code !== 0 && /changed since/.test(r.stderr);
+    if (r.code !== 0) say("Not undone", changed ? "Its panes have changed since" : lastLine(r), "warning");
+    // a later move can be what changed them, and it can be undone first
+    if (changed && this.undos.at(-1) !== it) return;
     this.undos = this.undos.filter((u) => u !== it);
     setShared("dactyl.move.undone", n);
-    if (it.swap) return this.swap(it.swap) ? undefined : say("Not undone", "Its panes have changed since", "warning");
-    const r = await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
-    if (r.code !== 0) say("Not undone", /changed since/.test(r.stderr) ? "Its panes have changed since" : lastLine(r), "warning");
   }
 
   run(command, cx) {

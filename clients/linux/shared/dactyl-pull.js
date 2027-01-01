@@ -6,15 +6,17 @@ import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { paneLabel } from "./dactyl-bar.js";
 import { SLOP, gapAt } from "./dactyl-tabdrag.js";
-import { barHidden } from "./dactyl-reveal.js";
+import { barHidden, headersHidden } from "./dactyl-reveal.js";
 import { reduced } from "./dactyl-motion.js";
 import { seeThrough } from "./dactyl-look.js";
 import { pictureOf, seenIn } from "./dactyl-picture.js";
 
 const BAR = "dactyl-topbar";
 const LISTS = ["dactyl-studio-sidebar", BAR];
-// half the width of the window's own grip, and how far it reaches down a pane
-const GRIP = { w: 20, h: 32 };
+// the window's own grip, measured: half its width, its height, and how far down a header it is. without headers it is at the edge
+const GRIP = { w: 14, h: 18, down: 7 };
+// a press that moves this far is on its way to be a drag
+const STIR = 3;
 const FLOAT = { w: 680, h: 440 };
 
 export const inside = (r, x, y) => Boolean(r) && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
@@ -132,7 +134,9 @@ export function placeBack(pane) {
   const p = panes().find((x) => x.pane === pane);
   const tabs = homeOf(p?.tab)?.tabs ?? [];
   const was = wasTab(p?.terminal).index;
-  return (Number.isInteger(was) ? tabs[Math.min(was, tabs.length) - 1]?.id : p?.tab) ?? null;
+  const before = Number.isInteger(was) ? was : tabs.findIndex((t) => t.id === p?.tab) + 1;
+  // the lists do not show the place of a tab put away
+  return tabs.slice(0, before).filter((t) => !t.settled).at(-1)?.id ?? null;
 }
 
 // while a pane is over the lists of tabs they show its place: { space, name, icon, after, back }. they move it with the pointer
@@ -202,8 +206,12 @@ function open(at, e, key, props) {
   });
 }
 
-// a pane's header is pressed
-export function pressPane(pane) {
+const far = (from, { x, y }) => Math.hypot(x - from.x, y - from.y);
+
+// reading starts a program for each pane, so a click must not
+function stirred(pane, from, e) {
+  if (from.read || far(from, e.position) < STIR) return;
+  from.read = true;
   const p = panes().find((x) => x.pane === pane);
   if (p && !whyNotTab(pane)) readAhead(pane, p.tab);
 }
@@ -215,7 +223,7 @@ function moved(id, { x, y }) {
   if (first?.id !== id || now - first.last > AGAIN) first = { id, x, y };
   first.last = now;
   if (ahead?.key === id) ahead.used = now;
-  return Math.hypot(x - first.x, y - first.y) >= SLOP;
+  return far(first, { x, y }) >= SLOP;
 }
 
 // call it with each move of the pointer while a tab is held. true: the drag is the overlay's now, release and escape too
@@ -231,28 +239,33 @@ export function pullTab({ id }, e) {
   return true;
 }
 
-// whether a press was on the grip the window draws over the middle of a pane's upper edge. box is the header's
+// whether a press was on the window's grip, in the middle of a pane's header or upper edge. box is the header's
 export function onGrip(pane, box, { x, y }) {
   const zoom = Number(settings()?.zoom) || 1;
-  return Boolean(box) && panes().some((p) => p.pane === pane && p.movable) && Math.abs(x - box.x - box.width / 2) <= GRIP.w * zoom && y >= box.y && y < box.y + GRIP.h * zoom;
+  const dx = box ? (x - box.x - box.width / 2) / zoom : NaN;
+  const dy = box ? (y - box.y) / zoom - (headersHidden() ? 0 : GRIP.down) : NaN;
+  return dx >= -GRIP.w && dx < GRIP.w && dy >= 0 && dy < GRIP.h && panes().some((p) => p.pane === pane && p.movable);
 }
 
 const ESCAPED = "dactyl.pull.escaped";
 export const escaped = () => setShared(ESCAPED, Date.now());
 
-// a pane held by the grip since a moment. the window moves it among the panes, and over the tabs it is ours.
+// a pane held by the grip, from { x, y, since }. the window moves it among the panes, and over the tabs it is ours.
 // true while it is there, and pulled is what the last call gave
-export function pullGrip(pane, since, pulled, e) {
+export function pullGrip(pane, from, pulled, e) {
+  if (e.pressed_button === "left") stirred(pane, from, e);
   const at = e.pressed_button === "left" ? room() : null;
   const p = at && panes().find((x) => x.pane === pane);
   if (!p || !at.lists.some((r) => inside(r, e.position.x / at.zoom, e.position.y / at.zoom))) return false;
-  if (!pulled && panes().filter((x) => x.tab === p.tab).length > 1 && !(shared(ESCAPED) > since)) open(at, e, pane, { pane, grip: true, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
+  if (!pulled && panes().filter((x) => x.tab === p.tab).length > 1 && !(shared(ESCAPED) > from.since)) open(at, e, pane, { pane, grip: true, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
   return true;
 }
 
 // a pane held by its header, from the place where it was pressed
 export function pullPane(pane, from, e) {
-  if (e.pressed_button !== "left" || Math.hypot(e.position.x - from.x, e.position.y - from.y) < SLOP) return false;
+  if (e.pressed_button !== "left") return false;
+  stirred(pane, from, e);
+  if (far(from, e.position) < SLOP) return false;
   const p = panes().find((x) => x.pane === pane);
   const at = p && panes().filter((x) => x.tab === p.tab).length > 1 && room();
   if (!at) return false;

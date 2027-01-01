@@ -216,6 +216,13 @@ export default class DactylStudioSidebar extends View {
     openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind, target } });
   }
 
+  letGo(cx) {
+    if (!this.pressed) return;
+    this.pressed = null;
+    this.over = null;
+    cx.notify();
+  }
+
   // press, move over another row of the same kind and group, release: reorder. release in place: select
   // held: what a drag from another program opens here
   reorder(el, kind, id, group, index, t, select, move, menu, held) {
@@ -494,12 +501,16 @@ export default class DactylStudioSidebar extends View {
     const lights = window()?.platform === "macos" && corner;
     const controls = corner ? windowButtons(t, "left") : null;
     const panel = v_flex().id("dactyl-studio").relative().size_full().pt(lights || controls ? 44 : 10).px(12).pb(12).gap(0)
-      .on_window_mouse_move((e, cx) => { if (this.pressed?.kind === "tab" && pullTab(this.pressed, e)) { this.pressed = null; this.over = null; cx.notify(); } })
-      .on_mouse_up("left", (_e, cx) => { if (this.pressed) { this.pressed = null; this.over = null; cx.notify(); } })
+      .on_window_mouse_move((e, cx) => { if (e.pressed_button !== "left" || (this.pressed?.kind === "tab" && pullTab(this.pressed, e))) this.letGo(cx); })
       // nothing is inside a zero sized box, so every press in the window reaches it
       .child(div().id("studio-presses").absolute().size(0)
         .on_mouse_down_out((_e, cx) => this.drag.press(cx))
-        .on_window_mouse_up("left", (_e, cx) => this.drag.release(cx)))
+        .on_window_mouse_up("left", (_e, cx) => {
+          this.drag.release(cx);
+          // the row under the pointer has its turn first
+          const was = this.pressed;
+          if (was) cx.timer.after(0, (cx) => { if (this.pressed === was) this.letGo(cx); });
+        }))
       .when(Boolean(controls), (e) => e.child(controls.absolute().top(13).left(12)))
       .when(this.filtering && !activity, (e) => e.child(
         h_flex().id("studio-filter").w_full().h(32).px(10).mb(6).gap(8).items_center().flex_none().rounded(8).bg(t.background)

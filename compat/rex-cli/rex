@@ -524,7 +524,7 @@ def match(kind, text, items, positional=False):
     hits = [x for x in items if x["id"].split(":", 1)[1] == raw]
     if not hits and not text.startswith(kind + ":"):
         hits = [x for x in items if x["label"] and x["label"].lower() == text.lower()]
-        if not hits and positional and text.isdigit() and 1 <= int(text) <= len(items):
+        if not hits and positional and 1 <= (whole(text) or 0) <= len(items):
             hits = [items[int(text) - 1]]
         if not hits and len(text) >= 4:
             hits = [x for x in items if x["id"].endswith(text)]
@@ -882,16 +882,17 @@ def rename_session(ctx, s, name):
     set_labels(ctx, s["blocks"], L_SESSION, name)
 
 
-def place(opts, items, me, kind):
+def place(opts, items, me, kind, anchors=None):
     given = [k for k in ("before", "after", "index") if opts.get(k) is not None]
     if len(given) != 1:
         raise Fail(USAGE, "rex: give exactly one of --before, --after or --index")
     others = [x for x in items if x is not me]
     if given[0] == "index":
-        if not opts["index"].isdigit() or int(opts["index"]) < 1:
+        index = whole(opts["index"])
+        if not index:
             raise Fail(USAGE, "rex: --index counts from one")
-        return min(int(opts["index"]), len(items))
-    anchor = need(kind, opts[given[0]], items, positional=kind == "window")
+        return min(index, len(items))
+    anchor = need(kind, opts[given[0]], anchors or items, positional=kind == "window")
     if anchor is me:
         return items.index(me) + 1
     return others.index(anchor) + (1 if given[0] == "before" else 2)
@@ -2147,6 +2148,11 @@ def settle_labels(ctx, labels):
             pass
 
 
+def was_labels(blocks):
+    """for an undo: what settle_labels() is about to take away"""
+    return {b["addr"]: (b["rec"].get("labels") or {}).get(L_WAS_TAB) or "" for b in blocks}
+
+
 def cmd_window_join(ctx, opts, pos, command):
     if len(pos) != 3:
         raise Fail(USAGE, "rex: window join takes WINDOW DIRECTION ANCHOR")
@@ -2165,6 +2171,7 @@ def cmd_window_join(ctx, opts, pos, command):
         return rexlayout.join(doc, w["raw"], anchor["addr"], pos[1], int(opts.get("ratio") or 50) / 100)
 
     undo, _ = ctx.relayout(change)
+    undo["labels"] = was_labels(w["blocks"])
     labels = {b["addr"]: {TAB: anchor["window"]["raw"], L_WAS_TAB: ""} for b in w["blocks"]}
     if len(labels) == 1:
         was = undo["before"][0]
@@ -2185,7 +2192,7 @@ def cmd_block_part(ctx, opts, pos, command):
         was = {"id": None, "name": "", "index": None, "beside": None}
 
     if any(opts.get(k) is not None for k in ("before", "after", "index")):
-        was["index"] = place(opts, b["session"]["windows"] + [b], b, "window") - 1
+        was["index"] = place(opts, b["session"]["windows"] + [b], b, "window", b["session"]["windows"]) - 1
 
     def change(doc):
         rexlayout.materialize(doc, b["session"])
@@ -2193,6 +2200,7 @@ def cmd_block_part(ctx, opts, pos, command):
         return tid, rexlayout.part(doc, b["addr"], tid, opts.get("label") or was["name"], was["index"], was["beside"])
 
     (tid, undo), _ = ctx.relayout(change)
+    undo["labels"] = was_labels([b])
     settle_labels(ctx, {b["addr"]: {TAB: tid, L_WAS_TAB: ""}})
     if opts.get("json"):
         emit_json({"window_id": "window:" + tid, "block_ids": [b["id"]], "undo": undo})
@@ -2203,12 +2211,13 @@ def cmd_window_restore(ctx, opts, pos, command):
         undo = json.load(sys.stdin)
         undo = undo.get("undo", undo)
         tabs = [t for was in undo["before"] for t in rexlayout.leaves(was["tab"]["root"])]
+        was_tabs = {str(addr): {L_WAS_TAB: str(value)} for addr, value in (undo.get("labels") or {}).items()}
         if not tabs or not isinstance(undo["after"], dict):
             raise KeyError("after")
         ctx.relayout(lambda doc: rexlayout.restore(doc, undo))
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Fail(USAGE, "rex: window restore reads what window join --json or block part --json printed")
-    settle_labels(ctx, {addr: {TAB: was["tab"]["id"]} for was in undo["before"] for addr in rexlayout.leaves(was["tab"]["root"])})
+    settle_labels(ctx, {addr: {TAB: was["tab"]["id"], **was_tabs.get(addr, {})} for was in undo["before"] for addr in rexlayout.leaves(was["tab"]["root"])})
 
 
 def current_root(ctx, opts):

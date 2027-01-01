@@ -33,6 +33,8 @@ def term(addr):
 def drawn(node):
     if rexlayout.terminal_of(node):
         return rexlayout.terminal_of(node)
+    if "content" in node:
+        return node["content"]["mod"]
     return node["type"][0] + "(" + " ".join(drawn(c) for c in node["children"]) + ")"
 
 
@@ -119,6 +121,71 @@ check("nothing is taken back once a pane closed", refused(lambda: rexlayout.rest
 doc = now
 rexlayout.join(doc, "tab2", "t2", "below")
 check("nor once a second tab joined", refused(lambda: rexlayout.restore(doc, undo)) == "the panes have changed since")
+
+# what the person changed after a move stays when it is undone
+def pane_of(doc, addr):
+    return rexlayout.locate(doc, addr)[2]
+
+
+def mod(name):
+    return {"id": "m-" + name, "type": "block", "content": {"mod": name}}
+
+
+def undone(doc, move, since):
+    undo = json.loads(json.dumps(move(doc)))
+    since(doc)
+    rexlayout.restore(doc, undo)
+    return doc
+
+
+def add_mod(doc):
+    root = doc["spaces"][0]["tabs"][0]["root"]
+    root["children"] = [dict(c, size={"weight": 1}) for c in root["children"]] + [mod("welcome")]
+
+
+def names(doc):
+    pane_of(doc, "t1")["title"], pane_of(doc, "t2")["title"] = "front", "mine"
+
+
+beside_t1 = lambda d: rexlayout.join(d, "tab1", "t1", "right")
+for name, doc, move in (("join", desk(term("t1"), term("t2")), beside_t1),
+                        ("part", desk(split("row", term("t1"), term("t2"), term("t3"))), lambda d: rexlayout.part(d, "t2", "new", ""))):
+    after = []
+    said = refused(lambda: undone(doc, move, lambda d: (add_mod(d), after.append(copy.deepcopy(d)))))
+    check("a mod pane opened since stops the undo of a " + name, said == "the panes have changed since" and doc == after[0], (said, doc))
+doc = undone(desk(split("row", term("t1"), mod("welcome")), term("t2")), beside_t1, names)
+check("a mod pane that was there does not", shape(doc) == [("tab0", "n0", "r(t1 welcome)"), ("tab1", "n1", "r(t2)")], doc)
+for name, doc, move in (("join", desk(term("t1"), term("t2")), beside_t1),
+                        ("part", desk(split("row", term("t1"), term("t2"), term("t3"))), lambda d: rexlayout.part(d, "t2", "new", ""))):
+    before = copy.deepcopy(doc)
+    undone(doc, move, names)
+    check("names given since stay after the undo of a " + name, [pane_of(doc, t).get("title") for t in ("t1", "t2")] == ["front", "mine"], doc)
+    names(before)
+    check("and nothing else differs", doc == before, doc)
+doc = desk(term("t1"), term("t2"))
+names(doc)
+check("a name taken away since stays away", "title" not in pane_of(undone(doc, beside_t1, lambda d: pane_of(d, "t2").pop("title")), "t2"), doc)
+sizes = {
+    "a border beside the joined pane": (desk(split("row", term("t1"), term("t2")), term("t3")), lambda d: rexlayout.join(d, "tab1", "t2", "right"), ("t1", "t2", "horizontal", 0.8), [0.6, 0.4]),
+    "a border beside a parted pane's place": (desk(split("row", term("t1"), term("t2"), term("t3"))), lambda d: rexlayout.part(d, "t2", "new", ""), ("t1", "t3", "horizontal", 0.5), [0.25, 0.25, 0.5]),
+    "a border that was not moved": (desk(split("row", term("t1"), term("t2")), term("t3")), lambda d: rexlayout.join(d, "tab1", "t2", "below"), None, [0.5, 0.5]),
+}
+for name, (doc, move, border, want) in sizes.items():
+    undone(doc, move, lambda d: border and rexlayout.set_ratio(d, *border))
+    check(name + " keeps its place", weights(doc) == want, weights(doc))
+doc = undone(desk(term("t1"), split("row", term("t3"), term("t4"))), beside_t1, lambda d: rexlayout.set_ratio(d, "t3", "t4", "horizontal", 0.75))
+check("so does one within the group that joined", [round(rexlayout.rects(doc["spaces"][0]["tabs"][1]["root"])[t][2], 3) for t in ("t3", "t4")] == [0.75, 0.25], doc)
+doc = desk(term("t1"), term("t2"), term("t3"))
+first = rexlayout.join(doc, "tab1", "t1", "right")
+second = rexlayout.join(doc, "tab2", "t2", "below")
+check("a move under a later one waits for it", refused(lambda: rexlayout.restore(doc, first)) == "the panes have changed since")
+rexlayout.restore(doc, second)
+rexlayout.restore(doc, first)
+check("and is taken back after it", shape(doc) == shape(desk(term("t1"), term("t2"), term("t3"))), shape(doc))
+doc = desk(term("t1"), term("t2"))
+undo = beside_t1(doc)
+rexlayout.swap(doc, "t1", "t2")
+check("panes that changed places since stop an undo", refused(lambda: rexlayout.restore(doc, undo)) == "the panes have changed since", doc)
 
 
 class Store:

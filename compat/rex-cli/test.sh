@@ -1520,6 +1520,25 @@ code "window restore needs its input" 2 R window restore </dev/null
 code "window join needs a direction" 2 R window join -s joins solo sideways "$JA"
 code "window join needs another window" 1 R window join -s joins solo left "$JB"
 code "window join stays in its session" 1 R window join -s joins solo left "$LD"
+UNDO="$(R window join -s joins solo above "$JA" --json)"
+echo "$UNDO" | R window restore
+R window rename -s joins solo later
+JC="$(R split -b "$JB" --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+R block part "$JB"
+eq "an undone join leaves no old name behind" "$(names)" "['base', 'later', 'later']"
+R block close "$JC"
+R window rename "$(solo)" solo
+R window join -s joins solo above "$JA"
+UNDO="$(R block part "$JB" --json)"
+echo "$UNDO" | R window restore
+R block part "$JB" --index 1
+eq "an undone part keeps the name for the next one" "$(names)" "['solo', 'base']"
+R window join -s joins solo above "$JA"
+for BAD in $'\302\262' 0 -1 x; do R block part "$JB" --index="$BAD" 2>&1 | tail -1; done >"$D/bad"
+eq "block part --index takes a number" "$(sort -u "$D/bad")" "rex: --index counts from one"
+R block rename "$JB" twin
+code "block part --after is not the block itself" 3 R block part "$JB" --after twin
+R block part "$JB" --after base
 R window join -s joins base right "$JB"
 eq "window join takes a whole window" "$(tree "$JB")" "row(${JB#block:}@0.5 $GROUP@0.5)"
 R session kill joins
