@@ -423,7 +423,7 @@ export default class DactylStudioSidebar extends View {
           const roll = folded ? mostUrgent(sp.map((s) => summaries.get(s.id)).filter(Boolean)) : null;
           const mark = roll ? rowMark(roll.state, t) : null;
           rows.push(
-            h_flex().id(`${mkey}-${k}`).w_full().h(30).px(8).pt(8).gap(6).items_center().flex_none()
+            h_flex().id(`${mkey}-${k}`).w_full().h(34).px(8).pt(8).pb(4).gap(6).items_center().flex_none()
               .text_color(t.dim).hover((s) => s.text_color(t.foreground))
               .on_mouse_down("right", () => this.menu("group", { id: gid }))
               .on_click((_e, cx) => this.foldGroup(gid, cx))
