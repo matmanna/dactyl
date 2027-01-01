@@ -533,7 +533,7 @@ for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
     work.openWorktrees(verb, "cart", key);
     const view = new List();
     view.appear = {};
-    view.init(null, { ...cx, timer: { after: (ms, f) => later.push([ms, f]) } });
+    view.init(null, { ...cx, timer: { every() {}, after: (ms, f) => later.push([ms, f]) } });
     await settle();
     focused = 0;
     for (const [ms, f] of later) if (!ms) f(cx);
