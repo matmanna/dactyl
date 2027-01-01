@@ -1506,6 +1506,12 @@ eq "window join puts it beside a block" "$(solo) $(names)" "$(R block inspect "$
 echo "$UNDO" | R window restore
 eq "window restore takes it back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
 R window join -s joins solo above "$JA"
+R block part "$JB" --index 1
+eq "block part --index says where" "$(names)" "['solo', 'base']"
+R window join -s joins solo above "$JA"
+R block part "$JB" --after base
+eq "block part --after goes beside a window" "$(names) $(tree "$JA")" "['base', 'solo'] $GROUP"
+R window join -s joins solo above "$JA"
 R block part "$JB"
 eq "a block that parts gets its window back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
 echo "$UNDO" | R window restore 2>/dev/null; eq "window restore refuses a layout that has changed" "$?" "1"

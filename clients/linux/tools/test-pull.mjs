@@ -26,7 +26,7 @@ globalThis.H = {
   layoutOptions: () => app.options,
 };
 const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js", "screen.js": "mods/dactyl-pull/screen.js" });
-const { pullTab, pullPane, aimAt, halfOf, boxesOf, closedUp, whyNotSplit, whyNotTab, room, floating } = await load("dactyl-pull.js");
+const { pullTab, pullPane, aimAt, halfOf, boxesOf, closedUp, whyNotSplit, whyNotTab, room, floating, onGrip, pullGrip, heldPane, holdPane, placeBack, aimRows, aimBar } = await load("dactyl-pull.js");
 const { Moves, move, UNDO_MOVE } = await load("dactyl-moves.js");
 const { default: Pull } = await load("pull.js");
 const { snapshot, diffClosed } = await load("dactyl-undo.js");
@@ -124,13 +124,76 @@ reset();
 app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
 v = view({ pane: "p9", at: { x: 700, y: 400 } });
 v.drop(cx);
-eq("a pane let go over the panes stays", jobs(), []);
+await tick();
+eq("a pane let go where no pane is known stays", jobs(), []);
 for (const [name, at] of [["the sidebar", { x: 100, y: 300 }], ["the bar", { x: 700, y: 20 }]]) {
   app.ran = [];
   v = view({ pane: "p9", at });
   v.drop(cx);
-  eq(`a pane let go on ${name} becomes a tab`, jobs(), [{ pane: "p9", shown: "a", back: "p1" }]);
+  eq(`a pane let go on ${name} becomes a tab`, jobs(), [{ pane: "p9", shown: "a", back: "p1", after: "a" }]);
 }
+
+// where a pane lands
+const held = () => heldPane()?.after;
+const row = (x, y, button = "left") => ({ pressed_button: button, local_position: { x, y }, bounds: { width: 250, height: 90 } });
+app.terminals = [{ address: "t9", labels: { "dactyl.was_tab": '{"index": 2}' } }];
+eq("a pane goes back to the place it had", placeBack("p9"), "b");
+app.terminals = [{ address: "t9", labels: { "dactyl.was_tab": '{"index": 0}' } }];
+eq("which can be the first", placeBack("p9"), null);
+app.terminals = [];
+eq("or after the tab it leaves", placeBack("p9"), "a");
+aimRows(["a"], 30, row(10, 10));
+eq("no place shows without a pane", heldPane(), null);
+v = view({ pane: "p9", at: { x: 100, y: 300 } });
+v.render(cx);
+eq("the lists hear of the pane", [heldPane().space, heldPane().after, heldPane().back], ["s", "a", "a"]);
+const rows = [[10, 0], [10, 35], [10, 100], [10, 119], [10, 125], [300, 35]].map(([x, y]) => { aimRows(["a", "b", "c"], 30, row(x, y)); return held(); });
+eq("the row under the pointer is its place", rows, [null, "a", "c", "c", "a", "a"]);
+aimRows(["a", "b", "c"], 30, row(10, 70));
+aimBar(["a", "b", "c"], [100, 100, 100], 0, row(10, -50));
+eq("the bar leaves the sidebar's place alone", held(), "b");
+aimBar(["a", "b", "c"], [100, 100, 100], 0, row(160, 20));
+eq("and has its own", held(), "b");
+aimBar(["a", "b", "c"], [100, 100, 100], 0, row(20, 20));
+app.ran = [];
+v.drop(cx);
+eq("a release takes the place that shows", [jobs()[0].after, heldPane()], [null, null]);
+holdPane({ space: "s", after: "a", back: "a" });
+aimRows(["a"], 30, row(10, 10, null));
+eq("a button found up takes the place away", heldPane(), null);
+
+// over another pane, and by the window's own grip
+app.answer = () => ({ code: 0, stdout: JSON.stringify({ layers: [{ layout: { rect: [0, 0, 1, 1], split: { before: { rect: [0, 0, 0.5, 1], block_id: "block:t1" }, after: { rect: [0.5, 0, 0.5, 1], block_id: "block:t9" } } } }] }) });
+app.ran = [];
+v = view({ pane: "p9", at: { x: 400, y: 400 } });
+await tick();
+v.drop(cx);
+eq("a pane let go on another one swaps with it", jobs(), [{ pane: "p9", target: "p1" }]);
+app.ran = [];
+v = view({ pane: "p9", at: { x: 1300, y: 400 } });
+await tick();
+v.drop(cx);
+eq("and on itself stays", jobs(), []);
+app.panes.at(-1).movable = true;
+const head = { x: 840, y: 60, width: 552, height: 0 };
+eq("the grip is in the middle of the header", [[1116, 70], [1130, 70], [1160, 70], [1116, 100]].map(([x, y]) => onGrip("p9", head, { x, y })), [true, true, false, false]);
+eq("a lone pane has none", onGrip("p2", head, { x: 1116, y: 70 }), false);
+app.open = [];
+eq("among the panes the window moves it", [pullGrip("p9", 1, false, ev(600, 400)), app.open.length], [false, 0]);
+eq("over the tabs it is ours", [pullGrip("p9", 1, false, ev(100, 300)), app.open.length, app.open[0].props.grip], [true, 1, true]);
+eq("once", [pullGrip("p9", 1, true, ev(100, 320)), app.open.length], [true, 1]);
+app.closed = [];
+v = view({ pane: "p9", grip: true, at: { x: 100, y: 300 } });
+v.drag(ev(600, 400), cx);
+eq("back among the panes it is the window's again", app.closed, ["o1"]);
+v = view({ pane: "p9", grip: true, at: { x: 100, y: 300 } });
+v.key({ key: "escape" }, cx);
+app.open = [];
+pullGrip("p9", Date.now() - 1000, false, ev(100, 300));
+eq("escape ends it until the next press", app.open.length, 0);
+app.options = { bar_hidden: true };
+eq("a hidden bar takes nothing", [room().lists.length, room().area.y], [1, 8]);
+app.options = { reduce_motion: "on" };
 
 // the sliding panes
 const { runsOf } = await load("dactyl-picture.js");
@@ -184,6 +247,20 @@ await tick();
 eq("without the text the plain zones stay", [Boolean(v.full), v.plain, Object.keys(v.boxes)], [false, true, ["t1"]]);
 
 // what the bar does with it
+reset();
+app.panes.push({ ...app.panes[0], pane: "p9", terminal: "t9" });
+{
+  const moves = new Moves({ list: [] });
+  await moves.add({ pane: "p9", target: "p1" }, cx);
+  eq("a swap is the window's", app.ran[0], ["pane.swap", { pane: "p9", target: "p1" }]);
+  app.ran = [];
+  moves.run(app.notes[0].action.name.slice("dactyl-topbar.".length), cx);
+  await moves.line;
+  eq("and its undo swaps back", app.ran, [["pane.swap", { pane: "p9", target: "p1" }]]);
+  app.answer = () => ({ code: 1, stdout: "", stderr: "no" });
+  for (const after of [undefined, null, "b"]) await moves.add({ pane: "p9", after }, cx);
+  eq("the layout is told the place", app.calls.map((a) => a.slice(a.indexOf("block:t9") + 1)), [["--json"], ["--index=1", "--json"], ["--after=window:b", "--json"]]);
+}
 const joined = (tab, to) => (args) => {
   if (args.includes("restore")) return { code: 0, stdout: "", stderr: "" };
   app.panes.forEach((p) => { if (p.tab === tab) p.tab = to; });

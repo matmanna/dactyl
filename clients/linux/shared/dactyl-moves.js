@@ -11,6 +11,8 @@ const KEPT = 5;
 // a view that closes drops what it waits for, so the bar does the work
 export const move = (job) => run(`dactyl-topbar.${GO}${JSON.stringify(job)}`);
 
+const placed = ({ after }) => (after === undefined ? [] : after === null ? ["--index=1"] : [`--after=window:${after}`]);
+
 const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
 const lead = (tab) => panes().find((p) => p.tab === tab && p.terminal);
 
@@ -50,8 +52,21 @@ export class Moves {
     return this.line;
   }
 
+  swap({ pane, target }) {
+    const [a, b] = [pane, target].map((id) => panes().find((p) => p.pane === id));
+    if (!a || !b || a.tab !== b.tab) return false;
+    run("pane.swap", { pane, target });
+    return [a, b];
+  }
+
   async go(job, cx) {
     const { tab, pane } = job;
+    if (job.target) {
+      const both = this.swap(job);
+      if (!both) return say("Panes not swapped", "That pane is closed", "warning");
+      run("pane.focus", { pane });
+      return this.told(`${paneName(both[0])} swapped with ${paneName(both[1])}`, { swap: job });
+    }
     const why = tab ? whyNotSplit(tab, job.shown) : whyNotTab(pane);
     if (why) return say(tab ? "Tab not moved" : "Pane not moved", why, "warning");
     const held = panes().find((p) => (tab ? p.tab === tab && p.terminal : p.pane === pane));
@@ -59,7 +74,7 @@ export class Moves {
     const title = tab ? nameOf(tab) : paneName(held);
     const r = await dactyl(tab
       ? ["window", "join", `window:${tab}`, WAY[job.way], `block:${job.beside}`, "--json"]
-      : ["block", "part", `block:${held.terminal}`, "--json"], { timeout: 15000 });
+      : ["block", "part", `block:${held.terminal}`, ...placed(job), "--json"], { timeout: 15000 });
     if (r.code !== 0) throw new Error(lastLine(r));
     const done = JSON.parse(r.stdout);
     const to = done.window_id.replace(/^window:/, "");
@@ -70,10 +85,14 @@ export class Moves {
       const stays = panes().find((p) => p.pane === job.back && p.tab !== to) ?? lead(job.shown);
       if (stays) run("pane.focus", { pane: stays.pane });
     }
+    this.told(tab ? `${title} moved into the split` : `${title} moved to its own tab`, { undo: done.undo });
+  }
+
+  told(title, undo) {
     // the last one undone is remembered over a restart, so no number comes twice
     const n = this.count = Math.max(this.count + 1, Date.now());
-    this.undos = [...this.undos, { n, undo: done.undo }].slice(-KEPT);
-    notify({ title: tab ? `${title} moved into the split` : `${title} moved to its own tab`, level: "info", timeout: 6000, action: { name: `${UNDO_MOVE}:${n}`, args: {} } });
+    this.undos = [...this.undos, { n, ...undo }].slice(-KEPT);
+    notify({ title, level: "info", timeout: 6000, action: { name: `${UNDO_MOVE}:${n}`, args: {} } });
   }
 
   // the window follows the layout a moment after it is written
@@ -91,6 +110,7 @@ export class Moves {
     if (!it) return say("Not undone", "That move is too long ago", "warning");
     this.undos = this.undos.filter((u) => u !== it);
     setShared("dactyl.move.undone", n);
+    if (it.swap) return this.swap(it.swap) ? undefined : say("Not undone", "Its panes have changed since", "warning");
     const r = await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
     if (r.code !== 0) say("Not undone", /changed since/.test(r.stderr) ? "Its panes have changed since" : lastLine(r), "warning");
   }

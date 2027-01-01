@@ -2,11 +2,10 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, theme, run, spaces, panes, closeOverlay, checking, appHome, readTextFile, layoutOptions, shared, home } from "herdr";
-import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating } from "./dactyl-pull.js";
+import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, escaped, still } from "./dactyl-pull.js";
 import { pictureOf, treeOf, seenIn } from "./dactyl-picture.js";
 import { move } from "./dactyl-moves.js";
 import { onPopover } from "./dactyl-look.js";
-import { reduced } from "./dactyl-motion.js";
 import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
 import Screen from "./screen.js";
@@ -34,9 +33,10 @@ export default class DactylPull extends View {
     this.boxes = {};
     this.over = [];
     this.looks = 0;
-    this.plain = reduced() || Boolean(this.why);
+    this.plain = still() || Boolean(this.why);
     this.handle = cx.focus_handle();
     this.handle.focus();
+    this.rested = !this.grip;
     this.look(cx, picture);
   }
 
@@ -48,7 +48,6 @@ export default class DactylPull extends View {
     if (!this.room || this.why) return;
     this.floats(cx);
     if (picture && !this.plain) return this.show(cx, picture);
-    if (this.pane && this.plain) return;
     this.loading = true;
     cx.spawn(async (cx) => {
       let got = null;
@@ -97,11 +96,13 @@ export default class DactylPull extends View {
     if (this.phase !== "drag") return this.fixed;
     const x = this.at.x / this.room.zoom, y = this.at.y / this.room.zoom;
     const list = this.room.lists.find((r) => inside(r, x, y));
-    if (this.pane) return list ? { list, why: this.why } : {};
+    if (list && this.pane) return { list, why: this.why };
+    if (this.grip) return {};
     if (!inside(this.room.area, x, y)) return {};
-    if (this.why) return { why: this.why };
+    if (this.why) return this.pane ? {} : { why: this.why };
     if (this.over.some((r) => inside(r, x, y))) return { why: "A floating pane is in the way" };
     const hit = aimAt(this.boxes, x, y);
+    if (this.pane) return hit && hit.over !== this.own().terminal ? { over: hit.over, swap: true, box: this.boxes[hit.over] } : {};
     return hit ? { ...hit, box: halfOf(this.boxes[hit.over], hit.way) } : {};
   }
 
@@ -111,9 +112,24 @@ export default class DactylPull extends View {
     return shown !== this.shown || !panes().some((p) => (this.pane ? p.pane === this.pane : p.tab === this.tab));
   }
 
+  own() {
+    return panes().find((p) => p.pane === this.pane) ?? {};
+  }
+
+  // the lists show where the pane would go
+  tell(list) {
+    if (!this.pane || this.phase !== "drag") return;
+    if (!list || this.why) return holdPane(null);
+    if (heldPane()) return;
+    const back = placeBack(this.pane);
+    const space = spaces().find((s) => s.tabs.some((t) => t.id === this.shown))?.id;
+    holdPane({ space, name: this.title, icon: this.own().program?.icon ?? null, after: back, back });
+  }
+
   close() {
     if (this.closed) return;
     this.closed = true;
+    holdPane(null);
     closeOverlay(this.overlay);
   }
 
@@ -123,29 +139,41 @@ export default class DactylPull extends View {
     const { box, list } = this.room ? this.target() : {};
     this.phase = "back";
     this.fixed = {};
+    holdPane(null);
     if (this.back && panes().some((p) => p.pane === this.back)) run("pane.focus", { pane: this.back });
     if (!cx || !this.full || !(box || list)) return this.close();
     cx.timer.after(MS, () => this.close());
     cx.notify();
   }
 
+  key(e, cx) {
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    escaped();
+    this.end(cx);
+  }
+
   drag(e, cx) {
     if (this.phase !== "drag" || this.late) return;
     if (e.pressed_button !== "left") return this.end(cx);
     this.at = e.position;
+    const { list } = this.target();
+    // among the panes the window's own drag goes on
+    if (this.grip && !list) return this.end();
+    this.tell(list);
     cx.notify();
   }
 
   drop(cx) {
     if (this.phase !== "drag") return;
     if (!this.room || this.lost()) return this.end();
-    if (this.loading) {
+    const to = this.target();
+    if (this.loading && !to.list) {
       this.late = true;
       return;
     }
-    const to = this.target();
     if (to.why || !(to.box || to.list)) return this.end(cx);
-    const job = to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back };
+    const job = to.swap ? { pane: this.pane, target: panes().find((p) => p.terminal === to.over)?.pane } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
     if (this.full) {
       this.phase = "drop";
       this.key = job.key = Date.now();
@@ -171,18 +199,26 @@ export default class DactylPull extends View {
     }
     if (this.phase === "drag" && seenIn(this.shown) !== this.seen) this.look(cx);
     this.settle(cx);
+    if (this.phase === "drag") this.tell(this.target().list);
+    if (!this.rested) {
+      this.rested = true;
+      cx.timer.after(16, (cx) => cx.notify());
+    }
     const root = div().id("dactyl-pull").size_full().relative().track_focus(this.handle).cursor_pointer()
       .on_window_mouse_move((e, cx) => this.drag(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.drop(cx))
-      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.end(cx); } });
+      .on_key_down((e, cx) => this.key(e, cx))
+      // the window's own drag takes the press of the key for itself
+      .on_key_up((e, cx) => this.key(e, cx));
     return this.full ? this.moving(root, theme()) : this.zones(root, theme());
   }
 
   zones(root, t) {
     const pop = onPopover(t);
     const { box, list, why } = this.target();
-    const mark = why ? null : box ?? list;
+    const mark = why ? null : box;
     const { x, y } = this.pointer();
+    if (list && !why) return this.listed(root, t, list).child(this.label(t, pop, x, y));
     return root
       .when(Boolean(mark), (el) => el.child(div().absolute().left(mark.x + INSET).top(mark.y + INSET).w(mark.w - 2 * INSET).h(mark.h - 2 * INSET)
         .rounded(9).bg(t.accent + "2E").border(2).border_color(t.accent)))
@@ -190,6 +226,28 @@ export default class DactylPull extends View {
         .rounded(9).bg(pop.popover).border(1).border_color(t.border).shadow_lg()
         .child(div().truncate().text_size(12.8).text_color(pop.foreground).child(this.title))
         .when(Boolean(why), (el) => el.child(div().text_size(11.5).text_color(pop.muted).child(why))));
+  }
+
+  listed(root, t, r) {
+    return root.child(at(div(), { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 }).rounded(9).border(1).border_color(t.accent));
+  }
+
+  // what a release over the tabs does
+  says() {
+    const { after } = heldPane() ?? {};
+    return after ? `New tab after ${nameOf(after)}` : after === null ? "New first tab" : "New tab";
+  }
+
+  // clear of the place it speaks of
+  beside(x, y, w, h) {
+    const { whole } = this.room;
+    return { x: Math.max(0, Math.min(x + 14, whole.w - w - 4)), y: y + 22 + h > whole.h ? y - h - 14 : y + 22, w, h };
+  }
+
+  label(t, pop, x, y) {
+    return at(v_flex().id("card"), this.beside(x, y, CARD, 48)).overflow_hidden().rounded(9).bg(pop.popover).border(1).border_color(t.border).shadow_lg().px(12).py(6)
+      .child(div().truncate().text_size(12.5).text_color(pop.foreground).child(this.title))
+      .child(div().truncate().text_size(11.5).text_color(pop.muted).child(this.says()));
   }
 
   pointer() {
@@ -207,21 +265,23 @@ export default class DactylPull extends View {
   }
 
   moving(root, t) {
-    const { box, over, way, list, why } = this.target();
+    const { box, over, way, list, why, swap } = this.rested ? this.target() : {};
     const { area, whole } = this.room;
     const boxes = this.pane && list && !why ? closedUp(this.tree, area, this.term, wasTab(this.term).beside) : { ...this.boxes };
-    if (box) boxes[over] = halfOf(this.boxes[over], OTHER[way]);
+    if (swap) [boxes[over], boxes[this.term]] = [this.boxes[this.term], box];
+    else if (box) boxes[over] = halfOf(this.boxes[over], OTHER[way]);
     // a pane in hand leaves its place empty until it is let go elsewhere
     const slot = box ?? (this.pane && this.phase === "drag" ? boxes[this.term] : null);
     root.child(at(div(), area).bg(t.chrome));
-    if (slot) root.child(glide(at(div().id("slot"), this.framed(slot))).rounded(ROUND).bg(t.raised).border(1).border_color(t.border));
+    if (slot) root.child(glide(at(div().id("slot"), this.framed(slot))).rounded(ROUND).bg(t.accent + "1F").border(1).border_color(t.accent));
     for (const id of Object.keys(boxes)) if (slot !== boxes[id]) root.child(this.copy(t, id, this.framed(boxes[id])));
     const { x, y } = this.pointer();
+    if (list && !why && this.phase === "drag") return this.listed(root, t, list).child(this.label(t, onPopover(t), x, y));
     const landed = this.phase === "drop" && box ? this.framed(box) : null;
     const away = this.phase === "back" || (this.phase === "drop" && !box);
     const small = !landed && (away || !inside(area, x, y) || Boolean(why));
     const [w, h] = small ? [CARD, why ? 48 : 30] : [HAND.w, HAND.h];
-    const r = landed ?? { x: Math.max(0, Math.min(x - (small ? 24 : HAND.dx), whole.w - w)), y: Math.max(0, Math.min(y - HAND.dy, whole.h - h)), w, h };
+    const r = landed ?? (small ? this.beside(x, y, w, h) : { x: Math.max(0, Math.min(x - HAND.dx, whole.w - w)), y: Math.max(0, Math.min(y - HAND.dy, whole.h - h)), w, h });
     const card = at(v_flex().id("card"), r).overflow_hidden().rounded(ROUND).bg(t.background).border(1).border_color(t.border).shadow_lg().opacity(away ? 0 : 1);
     ["width", "height", "opacity", ...(landed ? ["left", "top"] : [])].forEach((side) => card.transition(side, { duration: MS, easing: "ease-out" }));
     if (landed) return root.child(card.child(this.inner(t, { x: 0, y: 0, w: r.w, h: r.h }, true)));

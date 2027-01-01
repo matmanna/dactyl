@@ -12,7 +12,7 @@ import { wasDismissed } from "./dactyl-popup.js";
 import { headAt } from "./dactyl-drops.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
-import { pullPane, pressPane } from "./dactyl-pull.js";
+import { pullPane, pullGrip, onGrip, pressPane } from "./dactyl-pull.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -47,11 +47,27 @@ export default class DactylPaneHeader extends View {
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
 
+  // the window's grip lies over the header and takes its presses, but not from a box of no size
+  grip(pane) {
+    return div().id(`dh-g-${pane}`).absolute().left(0).top(0).right(0).h(0)
+      .on_mouse_down_out((e) => {
+        this.gripped = onGrip(pane, this.box, e.position) ? Date.now() : 0;
+        this.pulled = false;
+        if (this.gripped) pressPane(pane);
+      })
+      .on_window_mouse_move((e) => {
+        this.box = e.bounds;
+        if (e.pressed_button !== "left" || this.held) this.gripped = 0;
+        if (this.gripped) this.pulled = pullGrip(pane, this.gripped, this.pulled, e);
+      });
+  }
+
   render() {
     const pane = props()?.pane;
     const p = asBlock(panes().find((x) => x.pane === pane));
+    if (!p) return div();
     // a header of no height still paints its content, so draw none
-    if (!p || headersHidden()) return div();
+    if (headersHidden()) return div().size_full().child(this.grip(pane));
     const t = theme();
     if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
@@ -68,6 +84,7 @@ export default class DactylPaneHeader extends View {
 
     return h_flex()
       .id(`dh-${pane}`)
+      .relative()
       .size_full()
       .pl(14)
       .pr(10)
@@ -77,11 +94,14 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .on_mouse_down("left", (e, cx) => { this.held = e.position; pressPane(pane); cx.notify(); })
-      .when(Boolean(this.held), (el) => el
-        .on_window_mouse_move((e) => { if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = null; })
-        .on_window_mouse_up("left", () => { this.held = null; }))
-      .on_window_mouse_move((e) => headAt(pane, e))
+      .on_mouse_down("left", (e) => { this.held = e.position; pressPane(pane); })
+      .on_window_mouse_up("left", () => { this.held = null; })
+      // an element keeps one listener of a kind
+      .on_window_mouse_move((e) => {
+        headAt(pane, e);
+        if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = null;
+      })
+      .child(this.grip(pane))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))

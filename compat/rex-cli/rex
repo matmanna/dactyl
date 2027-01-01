@@ -2184,6 +2184,9 @@ def cmd_block_part(ctx, opts, pos, command):
     except (ValueError, KeyError, TypeError):
         was = {"id": None, "name": "", "index": None, "beside": None}
 
+    if any(opts.get(k) is not None for k in ("before", "after", "index")):
+        was["index"] = place(opts, b["session"]["windows"] + [b], b, "window") - 1
+
     def change(doc):
         rexlayout.materialize(doc, b["session"])
         tid = was["id"] if was["id"] and rexlayout.find_tab(doc, was["id"])[1] is None else new_id("tb")
@@ -4047,7 +4050,7 @@ COMMANDS = {
     ("block", "zoom"): (cmd_zoom, ZOOM, "[BLOCK]", "zoom a block in the dactyl window"),
     ("block", "swap"): (cmd_swap, spec(SW), "BLOCK OTHER", "swap two blocks of one window"),
     ("block", "move"): (cmd_move, spec("--ratio=", SW), "[BLOCK] DIRECTION ANCHOR", "move a block beside another"),
-    ("block", "part"): (cmd_block_part, spec("--label= --json!", SW), "[BLOCK]", "give a block of a split a window of its own"),
+    ("block", "part"): (cmd_block_part, spec("--before= --after= --index= --label= --json!", SW), "[BLOCK]", "give a block of a split a window of its own"),
     ("block", "call"): (cmd_block_call, spec("-b|--block= --json!", SW), "METHOD [ARGS]", "call a block's method"),
     ("block", "rename"): (cmd_block_rename, spec(SW), "[BLOCK] LABEL", "give a block a new label"),
     ("block", "close"): (cmd_block_close, spec(SW), "BLOCK...", "close blocks and end their programs"),

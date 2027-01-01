@@ -31,7 +31,7 @@ import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Drops } from "./dactyl-drops.js";
 import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
-import { pullTab } from "./dactyl-pull.js";
+import { pullTab, heldPane, holdPane, aimBar } from "./dactyl-pull.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
 import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
@@ -42,6 +42,7 @@ import { SideFold, barRoom } from "./dactyl-fit.js";
 const DECK_H = 20;
 
 const TAB_H = 34;
+const HELD_W = 144;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -98,6 +99,7 @@ export default class DactylTopbar extends View {
   init(_props, cx) {
     if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
+    if (!checking()) holdPane(null);
     this.fold = new SideFold();
     repeat(cx, 450, (cx) => {
       this.fold.resized();
@@ -170,7 +172,7 @@ export default class DactylTopbar extends View {
 
   // window pixels, as sizes and pointer positions are
   tabsAt() {
-    const list = this.slots.list.filter((e) => !gone(e));
+    const list = this.slots.list.filter((e) => !gone(e) && e.id !== "held");
     return {
       ids: list.map((e) => e.id),
       widths: list.map((e) => this.slots.sizes.get(e.id) ?? 0),
@@ -377,6 +379,9 @@ export default class DactylTopbar extends View {
       this.hops.see(tab.id, state, cx, still);
       return { id: tab.id, data: { tab, label, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
     });
+    const held = inBar && heldPane()?.space === active?.id ? heldPane() : null;
+    const open = shownTabs.map((x) => x.id);
+    if (held) shownTabs.splice(open.indexOf(held.after) + 1, 0, { id: "held", size: HELD_W, data: { held } });
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();
     const dragging = this.tabDrag.on;
@@ -393,6 +398,14 @@ export default class DactylTopbar extends View {
       cx.timer.after(300, (cx) => { if (place === this.tabPlace && !this.tabDrag.on) { this.showTab(activeTab?.id); cx.notify(); } });
     }
     for (const entry of entries) {
+      if (entry.data.held) {
+        const { name, icon } = entry.data.held;
+        tabEls.push(slot(h_flex().id("tb-slot-held").flex_none(), this.slots, entry, "w").child(soft(h_flex().id("tb-held").w(HELD_W - 4).mr(4).h(TAB_H).px(10).gap(8).items_center().flex_none())
+          .border(1).border_color(t.accent).bg(t.accent + "1F")
+          .child(svg(icon ?? "mods/dactyl-pane-header/terminal.svg").size(14).flex_none().text_color(t.muted))
+          .child(div().truncate().text_size(13).text_color(t.foreground).child(name))));
+        continue;
+      }
       const { tab, label, progs, ring, state, loading, at } = entry.data;
       const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : loading ? indicator("working", t, 6) : null;
@@ -472,6 +485,7 @@ export default class DactylTopbar extends View {
       .track_focus(this.tabKeys)
       .when(Boolean(moving), (e) => e.cursor_grabbing())
       .when(this.tabDrag.id !== null, (e) => e.on_window_mouse_move((ev, cx) => this.dragTab(ev, cx)))
+      .when(Boolean(held), (e) => e.on_window_mouse_move((ev) => aimBar(open, widths, offset, ev)))
       .on_key_down((e, cx) => {
         if (e.key !== "escape" || !this.tabDrag.on) return;
         cx.stop_propagation();

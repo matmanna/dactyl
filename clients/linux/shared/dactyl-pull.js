@@ -1,18 +1,25 @@
 // a tab pulled from its list over the panes, and a pane pulled back to the tabs
-import { spaces, panes, focused, layout, settings, openOverlay, shared, terminals } from "herdr";
+import { spaces, panes, focused, layout, settings, openOverlay, shared, setShared, terminals, theme } from "herdr";
 import { areaOf, frameOf, layersOf } from "./dactyl-layers.js";
 import { FLOATS, floatKey } from "./dactyl-float.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 import { tabLabel } from "./dactyl-icons.js";
 import { paneLabel } from "./dactyl-bar.js";
-import { SLOP } from "./dactyl-tabdrag.js";
+import { SLOP, gapAt } from "./dactyl-tabdrag.js";
+import { barHidden } from "./dactyl-reveal.js";
 import { reduced } from "./dactyl-motion.js";
+import { seeThrough } from "./dactyl-look.js";
 import { pictureOf, seenIn } from "./dactyl-picture.js";
 
-const LISTS = ["dactyl-studio-sidebar", "dactyl-topbar"];
+const BAR = "dactyl-topbar";
+const LISTS = ["dactyl-studio-sidebar", BAR];
+// half the width of the window's own grip, and how far it reaches down a pane
+const GRIP = { w: 20, h: 32 };
 const FLOAT = { w: 680, h: 440 };
 
 export const inside = (r, x, y) => Boolean(r) && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+
+const sized = (node, mod, px) => (node?.content?.mod === mod ? { ...node, size: { px } } : node?.children ? { ...node, children: node.children.map((c) => sized(c, mod, px)) } : node);
 
 // the pointer is told in window pixels, and everything here is in px before zoom, as layouts and overlays are
 export function room() {
@@ -20,9 +27,11 @@ export function room() {
   if (!size) return null;
   const zoom = Number(settings()?.zoom) || 1;
   const whole = { x: 0, y: 0, w: size.width / zoom, h: size.height / zoom };
-  const tree = layout();
+  // layout() does not have what an option changes
+  const hidden = barHidden();
+  const tree = hidden ? sized(layout(), BAR, 8) : layout();
   const area = areaOf(tree, whole);
-  return area && { zoom, whole, area, lists: LISTS.map((mod) => areaOf(tree, whole, (n) => n.content?.mod === mod)).filter(Boolean) };
+  return area && { zoom, whole, area, lists: LISTS.filter((mod) => mod !== BAR || !hidden).map((mod) => areaOf(tree, whole, (n) => n.content?.mod === mod)).filter(Boolean) };
 }
 
 // the shares `window inspect` gives each block, as boxes of the area
@@ -118,10 +127,45 @@ export function whyNotSplit(tab, beside) {
   return null;
 }
 
+// the tab a pulled pane would stand after, or null for the first place
+export function placeBack(pane) {
+  const p = panes().find((x) => x.pane === pane);
+  const tabs = homeOf(p?.tab)?.tabs ?? [];
+  const was = wasTab(p?.terminal).index;
+  return (Number.isInteger(was) ? tabs[Math.min(was, tabs.length) - 1]?.id : p?.tab) ?? null;
+}
+
+// while a pane is over the lists of tabs they show its place: { space, name, icon, after, back }. they move it with the pointer
+const HELD = "dactyl.pull";
+export const heldPane = () => shared(HELD) ?? null;
+export function holdPane(next) {
+  if (JSON.stringify(heldPane()) !== JSON.stringify(next)) setShared(HELD, next);
+}
+
+// both lists can be open, and each answers for its own part of the window
+function aimed(by, tabs, gap, e) {
+  const held = heldPane();
+  if (!held) return;
+  if (e.pressed_button !== "left") holdPane(null);
+  else if (gap !== null) holdPane({ ...held, by, after: gap ? tabs[gap - 1] : null });
+  else if (held.by === by) holdPane({ ...held, by: null, after: held.back });
+}
+
+// tabs: the ids in the list without the pane's own place. row: the height of one in window pixels
+export function aimRows(tabs, row, e) {
+  const { x, y } = e.local_position;
+  aimed("rows", tabs, x >= 0 && x < e.bounds.width && y >= 0 && y < row * (tabs.length + 1) ? Math.floor(y / row) : null, e);
+}
+
+export function aimBar(tabs, widths, offset, e) {
+  const { x, y } = e.local_position;
+  aimed("bar", tabs, x >= 0 && x < e.bounds.width && y >= 0 && y < e.bounds.height ? gapAt(widths, x + offset) : null, e);
+}
+
 // why a pane cannot have a tab of its own, or null
 export function whyNotTab(pane) {
   const p = panes().find((x) => x.pane === pane);
-  if (!p?.terminal) return "Focus a terminal pane first";
+  if (!p?.terminal) return "Only a terminal can have a tab of its own";
   if (away(homeOf(p.tab))) return "This works on this computer only";
   if (p.zoomed || zoomedIn(p.tab)) return "Unzoom the pane first";
   if (panes().filter((x) => x.tab === p.tab).length < 2) return "This pane already has its own tab";
@@ -135,13 +179,16 @@ export const nameOf = (tab) => {
   return it ? tabLabel(it, panes().find((p) => p.tab === tab)) : "";
 };
 
+// pictures of the panes slide, but not where the real ones would show through them
+export const still = () => reduced() || seeThrough(theme());
+
 // reading the terminals takes a tenth of a second, so it starts while the pointer is still on its way
 let ahead = null;
 const AGAIN = 1500;
 
 function readAhead(key, shown, tab) {
   const now = Date.now();
-  if (reduced() || (ahead?.key === key && now - ahead.used < AGAIN)) return;
+  if (still() || (ahead?.key === key && now - ahead.used < AGAIN)) return;
   const it = ahead = { key, used: now, picture: null };
   pictureOf(shown, tab).then((picture) => { it.picture = picture; }, () => {});
 }
@@ -181,6 +228,25 @@ export function pullTab({ id }, e) {
   const at = room();
   if (!at || !inside(at.area, e.position.x / at.zoom, e.position.y / at.zoom)) return false;
   open(at, e, id, { tab: id, shown, title: nameOf(id), why });
+  return true;
+}
+
+// whether a press was on the grip the window draws over the middle of a pane's upper edge. box is the header's
+export function onGrip(pane, box, { x, y }) {
+  const zoom = Number(settings()?.zoom) || 1;
+  return Boolean(box) && panes().some((p) => p.pane === pane && p.movable) && Math.abs(x - box.x - box.width / 2) <= GRIP.w * zoom && y >= box.y && y < box.y + GRIP.h * zoom;
+}
+
+const ESCAPED = "dactyl.pull.escaped";
+export const escaped = () => setShared(ESCAPED, Date.now());
+
+// a pane held by the grip since a moment. the window moves it among the panes, and over the tabs it is ours.
+// true while it is there, and pulled is what the last call gave
+export function pullGrip(pane, since, pulled, e) {
+  const at = e.pressed_button === "left" ? room() : null;
+  const p = at && panes().find((x) => x.pane === pane);
+  if (!p || !at.lists.some((r) => inside(r, e.position.x / at.zoom, e.position.y / at.zoom))) return false;
+  if (!pulled && panes().filter((x) => x.tab === p.tab).length > 1 && !(shared(ESCAPED) > since)) open(at, e, pane, { pane, grip: true, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
   return true;
 }
 
