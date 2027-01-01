@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rexlayout on documents alone, with no dactyl-core"""
-import copy, json, os, pty, select, shutil, signal, sys, tempfile, time
+import copy, json, os, pty, random, select, shutil, signal, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -191,7 +191,8 @@ check("panes that changed places since stop an undo", refused(lambda: rexlayout.
 class Store:
     """a core that holds one document"""
 
-    def __init__(self, value, fail=0, rival=None):
+    def __init__(self, value, fail=0, rival=None, error=RuntimeError):
+        self.error = error
         self.value, self.version, self.fail, self.rival, self.sets = value, 1, fail, rival, 0
 
     def __call__(self, method, params):
@@ -203,13 +204,36 @@ class Store:
             if self.rival:
                 self.rival(self.value)
                 self.version += 1
-            raise RuntimeError("version")
+            raise self.error("version")
         self.value, self.version = params["value"], self.version + 1
         return {"version": self.version}
 
 
 core = Store(desk(term("t1"), term("t2")), fail=99)
 before = copy.deepcopy(core.value)
+
+
+class Late(Exception):
+    kind = "conflict"
+
+
+def slept(fail, error):
+    """how often an edit wrote and the longest it could have waited, with a core that refuses `fail` writes"""
+    core, naps = Store(desk(term("t1"), term("t2")), fail=fail, error=error), []
+    uniform, sleep, random.uniform, time.sleep = random.uniform, time.sleep, lambda low, high: high, naps.append
+    try:
+        rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right"))
+        return core.sets, naps
+    except error:
+        return None, naps
+    finally:
+        random.uniform, time.sleep = uniform, sleep
+
+
+check("a write that came too late waits before the next, a little longer each time", slept(3, Late) == (4, [0.02, 0.04, 0.08]), slept(3, Late))
+check("nine of them are got over, in under a second", slept(9, Late)[0] == 10 and sum(slept(9, Late)[1]) < 0.7, slept(9, Late))
+check("the tenth is told", slept(10, Late)[0] is None)
+check("any other failure is tried again at once, and not as often", slept(5, RuntimeError) == (6, []) and slept(6, RuntimeError) == (None, []), slept(5, RuntimeError))
 try:
     rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right"))
     check("a write that fails is told", False)
@@ -224,6 +248,86 @@ check("a tab closed meanwhile stays closed", shape(core.value) == [("tab0", "n0"
 core = Store(desk(term("t1"), term("t2")), fail=1, rival=lambda d: d["spaces"][0]["tabs"].pop(1))
 check("the moved tab closed meanwhile", refused(lambda: rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right")))
       and shape(core.value) == [("tab0", "n0", "r(t1)")], core.value)
+
+def shop():
+    """two sessions of this computer"""
+    doc = desk(split("row", term("t1"), term("t2"), mod("notes")), term("t3"))
+    doc["spaces"].append({"id": "sp2", "name": "docs", "folder": "/docs", "color": "kept", "tabs": [{"id": "only", "name": "n", "root": {"id": "only", "type": "row", "children": [term("t7")]}}]})
+    return doc
+
+
+def homes(doc):
+    return [(s["id"], [(t["id"], rexlayout.leaves(t["root"])) for t in s["tabs"]]) for s in doc["spaces"] if s["id"] in (HOME, "sp2")]
+
+
+HOME = shop()["spaces"][0]["id"]
+doc = shop()
+before = copy.deepcopy(doc)
+undo = json.loads(json.dumps(rexlayout.send(doc, "tab0", "sp2")))
+check("a tab sent to a session is its last, as it was", homes(doc) == [(HOME, [("tab1", ["t3"])]), ("sp2", [("only", ["t7"]), ("tab0", ["t1", "t2"])])]
+      and rexlayout.find_tab(doc, "tab0")[1] == rexlayout.find_tab(before, "tab0")[1], homes(doc))
+check("taking it back closes nothing", rexlayout.restore(doc, undo) == {"closed": []})
+check("and it is in its place again", doc == before, doc)
+undo = rexlayout.send(doc, "only", HOME)
+check("a session that gave its last tab goes", "sp2" not in [s["id"] for s in doc["spaces"]] and homes(doc)[0][1][-1] == ("only", ["t7"]), homes(doc))
+rexlayout.remove(doc, "t3")
+rexlayout.restore(doc, undo)
+check("and comes back whole, whatever else closed since", rexlayout.find_space(doc, "sp2") == rexlayout.find_space(before, "sp2"), doc)
+undo = rexlayout.send(doc, "tab0", "sp2")
+check("a pane can be opened in a sent tab before it is taken back", not refused(lambda: (rexlayout.insert(doc, "t1", "t8", "below"), rexlayout.restore(doc, undo)))
+      and sorted(rexlayout.leaves(rexlayout.find_tab(doc, "tab0")[1]["root"])) == ["t1", "t2", "t8"] and rexlayout.find_tab(doc, "tab0")[0]["id"] == HOME, doc)
+doc = shop()
+undo = rexlayout.send(doc, "tab0", "sp2")
+rexlayout.send(doc, "tab1", "sp2")
+check("a session emptied by a later move waits for that one", refused(lambda: rexlayout.restore(doc, undo)) == "the session is closed")
+for name, work in {
+    "a tab to its own session": lambda d: rexlayout.send(d, "tab0", HOME),
+    "a tab to a session that closed": lambda d: rexlayout.send(d, "tab0", "gone"),
+    "a tab that closed": lambda d: rexlayout.send(d, "gone", "sp2"),
+    "a pane to a session that closed": lambda d: rexlayout.part(d, "t2", "new", "", to="gone"),
+}.items():
+    doc = shop()
+    check(name + " is refused", refused(lambda: work(doc)) and doc == shop(), doc)
+doc = shop()
+undo = json.loads(json.dumps(rexlayout.part(doc, "t2", "new", "later", to="sp2")))
+check("a pane sent to a session gets its last tab", homes(doc) == [(HOME, [("tab0", ["t1"]), ("tab1", ["t3"])]), ("sp2", [("only", ["t7"]), ("new", ["t2"])])], homes(doc))
+rexlayout.remove(doc, "t7")
+check("taking it back names the session that closes", rexlayout.restore(doc, undo) == {"closed": ["docs"]})
+check("and leaves no empty session behind", homes(doc) == [(HOME, [("tab0", ["t1", "t2"]), ("tab1", ["t3"])])], homes(doc))
+doc = shop()
+undo = rexlayout.send(doc, "tab0", "sp2")
+rexlayout.remove(doc, "t7")
+check("so does taking back a whole tab", rexlayout.restore(doc, undo) == {"closed": ["docs"]} and not rexlayout.find_space(doc, "sp2"), doc)
+doc = shop()
+undo = rexlayout.part(doc, "t2", "new", "", to="sp2")
+for gone in ("t1", "t3"):
+    rexlayout.remove(doc, gone)
+if rexlayout.find_space(doc, HOME):
+    doc["spaces"].remove(rexlayout.find_space(doc, HOME))
+check("a pane whose session closed stays where it is", refused(lambda: rexlayout.restore(doc, undo)) in ("the session is closed", "the panes have changed since") and rexlayout.find_tab(doc, "new")[1], doc)
+doc = shop()
+undo = rexlayout.part(doc, "t2", "new", "", to="sp2")
+rexlayout.send(doc, "tab1", "sp2")
+rexlayout.send(doc, "tab0", "sp2")
+check("and says so when its old tab went elsewhere", refused(lambda: rexlayout.restore(doc, undo)) == "the session is closed", doc)
+
+
+class Now:
+    """a world looked up later, in which t2 has closed"""
+    records = {"t1": {}}
+    sessions = [{"raw": "s1", "label": "work", "blocks": [block("t1")], "windows": [{"raw": "tb", "label": "one", "blocks": [block("t1")]}]}]
+
+
+doc = {"spaces": []}
+rexlayout.place(doc, Now, session, None, {"raw": "closed"})
+check("what closed since it was looked up is not listed again", [(s["id"], [rexlayout.leaves(t["root"]) for t in s["tabs"]]) for s in doc["spaces"]] == [("s1", [["t1"]])], doc)
+check("nor put anywhere", refused(lambda: rexlayout.still(Now, "t2")) == "the block is closed" and not refused(lambda: rexlayout.still(Now, "t1")))
+doc = shop()
+rexlayout.remove(doc, "t1")
+check("a terminal beside a page can leave it", not refused(lambda: rexlayout.part(doc, "t2", "new", "", to="sp2")) and rexlayout.find_tab(doc, "new")[0]["id"] == "sp2", doc)
+core = Store(shop(), fail=1, rival=lambda d: d["spaces"].pop())
+check("a session closed at the same moment gets nothing", refused(lambda: rexlayout.edit(core, lambda d: rexlayout.send(d, "tab0", "sp2"))) == "the session is closed"
+      and rexlayout.leaves(rexlayout.find_tab(core.value, "tab0")[1]["root"]) == ["t1", "t2"], core.value)
 
 for shell in ("bash", "fish"):
     argv, ok = rexlayout.shell_argv(["ls", "a b"], shell)

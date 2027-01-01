@@ -1720,6 +1720,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
     def label(self, addr, labels):
         self.core.call("terminal.label", {"terminal": addr, "labels": labels})
 
+    def place(self, doc, *sessions):
+        return rexlayout.place(doc, self.world(), *sessions)
+
     def edit(self, change):
         try:
             return rexlayout.edit(self.core.call, change)
@@ -2051,8 +2054,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         folder = "" if self.machine else os.getcwd()
 
         def change(doc):
-            if session:
-                rexlayout.materialize(doc, session)
+            self.place(doc, session)
             for addr in made:
                 rexlayout.remove(doc, addr)
             space = rexlayout.find_space(doc, raw)
@@ -2116,8 +2118,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         order.insert(at, raw)
 
         def change(doc):
-            for s in world.sessions:
-                rexlayout.materialize(doc, s)
+            self.place(doc, *world.sessions)
             doc["spaces"].sort(key=lambda s: order.index(s["id"]) if s.get("id") in order else len(order))
 
         self.edit(change)
@@ -2164,10 +2165,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         session, window = anchor["session"], anchor["window"]
         tree, made = self.create(args.get("layout"), {"herdr.space": session["raw"], "herdr.tab": window["raw"]})
         where = WHERE[direction, side]
-        fresh = next(s for s in self.world().sessions if s["raw"] == session["raw"])
 
         def change(doc):
-            rexlayout.materialize(doc, fresh)
+            self.place(doc, session)
             for addr in made:
                 rexlayout.remove(doc, addr, keep_tab=window["raw"])
             split = rexlayout.insert(doc, split_anchor or anchor["addr"], made[0], where,
@@ -2327,7 +2327,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         session, window = anchor["session"], anchor["window"]
 
         def change(doc):
-            rexlayout.materialize(doc, session)
+            rexlayout.still(self.place(doc, session), block["addr"])
             return rexlayout.insert(doc, anchor["addr"], block["addr"], where, ratio if side == "before" else 1 - ratio)
 
         _, version = self.edit(change)
@@ -2340,7 +2340,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("conflict: both blocks must be placed in one session")
 
         def change(doc):
-            rexlayout.materialize(doc, a["session"])
+            self.place(doc, a["session"])
             rexlayout.swap(doc, a["addr"], b["addr"])
 
         _, version = self.edit(change)
@@ -2356,7 +2356,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
         raw = block["session"]["raw"]
 
         def change(doc):
-            rexlayout.materialize(doc, block["session"])
+            self.place(doc, block["session"])
             rexlayout.remove(doc, addr)
 
         self.label(addr, {"herdr.space": "", "herdr.tab": "", rexlayout.L_DETACHED: raw, rexlayers.L_LAYER: ""})
@@ -2373,8 +2373,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("not_found: no window " + str(before))
 
         def change(doc):
-            rexlayout.materialize(doc, session)
+            self.place(doc, session)
             _, tab = rexlayout.find_tab(doc, window["raw"])
+            if tab is None:
+                raise rexlayout.LayoutError("the window is closed")
             space = rexlayout.find_space(doc, session["raw"])
             space["tabs"].remove(tab)
             at = next((i for i, t in enumerate(space["tabs"]) if "window:" + t["id"] == before), len(space["tabs"]))
@@ -2402,9 +2404,9 @@ class Host(rexasks.Asks, rexlayers.Layers):
         floating = [b for x in self.layers_of(world, session) if x["window"] == window["raw"] for b in x["blocks"]]
 
         def change(doc):
-            rexlayout.materialize(doc, session)
-            if there:
-                rexlayout.materialize(doc, there)
+            self.place(doc, session, there)
+            if there and rexlayout.find_space(doc, raw) is None:
+                raise rexlayout.LayoutError("the session is closed")
             elif rexlayout.find_space(doc, raw) is None:
                 doc["spaces"].append({"id": raw, "name": label, "folder": (rexlayout.find_space(doc, session["raw"]) or {}).get("folder") or "",
                                       "machine": None, "tabs": []})
@@ -2438,8 +2440,10 @@ class Host(rexasks.Asks, rexlayers.Layers):
         tab = rexlayout.new_id("tb")
 
         def change(doc):
-            rexlayout.materialize(doc, session)
+            rexlayout.still(self.place(doc, session), addr)
             space, old = rexlayout.find_tab(doc, window["raw"])
+            if old is None:
+                raise rexlayout.LayoutError("the window is closed")
             at = space["tabs"].index(old) + 1
             rexlayout.remove(doc, addr)
             space["tabs"].insert(at, {"id": tab, "name": "", "root": {"id": tab, "type": "row", "children": [rexlayout._leaf(addr)]}})
@@ -2461,7 +2465,7 @@ class Host(rexasks.Asks, rexlayers.Layers):
             raise Failure("conflict: the block is not in a window")
 
         def change(doc):
-            rexlayout.materialize(doc, a["session"])
+            self.place(doc, a["session"])
             rexlayout.set_ratio(doc, a["addr"], b["addr"], axis, ratio)
 
         _, version = self.edit(change)

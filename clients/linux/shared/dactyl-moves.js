@@ -1,7 +1,8 @@
 // tabs into splits and panes back to tabs, one after the other
 import { run, spaces, panes, focused, notify, setShared } from "herdr";
 import { dactyl, dactylWith, lastLine } from "./dactyl-command.js";
-import { whyNotSplit, whyNotTab, nameOf, paneName, wasTab } from "./dactyl-pull.js";
+import { whyNotSplit, whyNotTab, homeOf, nameOf, paneName, wasTab } from "./dactyl-pull.js";
+import { whyNotInto, wholeTab, takers, whyNowhere } from "./dactyl-into.js";
 
 export const UNDO_MOVE = "dactyl-topbar.undo_move";
 const GO = "move_go:";
@@ -18,6 +19,7 @@ const called = (p) => (p.name && !wasTab(p.terminal).name ? [`--label=${p.name}`
 const placed = ({ after }) => (after === undefined ? [] : after === null ? ["--index=1"] : [`--after=window:${after}`]);
 
 const say = (title, body, level = "info") => notify({ title, body, level, timeout: 4000 });
+const closing = (name) => `${name || "Its session"} had no other tab and closed`;
 const lead = (tab) => panes().find((p) => p.tab === tab && p.terminal);
 
 export class Moves {
@@ -49,9 +51,16 @@ export class Moves {
     move({ pane, follow: true });
   }
 
+  // the palette lists the sessions, and searches them
+  pickSession(it) {
+    if (!takers(it).length) return say("tab" in it ? "Tab not moved" : "Pane not moved", whyNowhere(it), "warning");
+    setShared("dactyl.palette.start", { into: it, at: Date.now() });
+    run("mod.open", { name: "dactyl-palette" });
+  }
+
   add(job, cx) {
     // the first look at the layout is taken when the move before it is done
-    this.line = this.line.then(() => (job.undo ? this.back(job.undo) : this.go(job, cx))).catch((e) => say(job.undo ? "Not undone" : "Not moved", String(e?.message ?? e), "error"))
+    this.line = this.line.then(() => (job.undo ? this.back(job.undo, cx) : this.go(job, cx))).catch((e) => say(job.undo ? "Not undone" : "Not moved", String(e?.message ?? e), "error"))
       .then(() => { if (job.key) setShared("dactyl.move.done", job.key); });
     return this.line;
   }
@@ -65,6 +74,7 @@ export class Moves {
 
   async go(job, cx) {
     const { tab, pane } = job;
+    if (job.into) return this.send(job, cx);
     if (job.target) {
       const both = this.swap(job);
       if (!both) return say("Panes not swapped", "That pane is closed", "warning");
@@ -92,11 +102,39 @@ export class Moves {
     this.told(tab ? `${title} moved into the split` : `${title} moved to its own tab`, { undo: done.undo });
   }
 
-  told(title, undo) {
+  // the view stays where it is, unless the session in view gives its last tab and closes
+  async send(job, cx) {
+    const why = whyNotInto(job, job.into);
+    if (why) return say(job.tab ? "Tab not moved" : "Pane not moved", why, "warning");
+    const whole = wholeTab(job);
+    const held = whole ? lead(whole) : panes().find((p) => p.pane === job.pane);
+    const home = homeOf(held.tab);
+    const title = whole ? nameOf(whole) : paneName(held);
+    const closes = Boolean(whole) && home.tabs.length === 1;
+    const shown = Boolean(whole) && home.active && home.tabs.some((t) => t.active && t.id === whole);
+    const r = await dactyl([...(whole ? ["window", "move", `window:${whole}`] : ["block", "part", `block:${held.terminal}`, ...called(held)]), `--to=session:${job.into}`, "--json"], { timeout: 15000 });
+    if (r.code !== 0) throw new Error(lastLine(r));
+    const done = JSON.parse(r.stdout);
+    const to = done.window_id.replace(/^window:/, "");
+    await this.until(cx, () => homeOf(to)?.id === job.into && panes().some((p) => p.tab === to));
+    if (shown && closes) this.show(to);
+    else if (home.active && focused()?.pane) run("pane.focus", { pane: focused().pane });
+    const name = spaces().find((s) => s.id === job.into)?.name || "the other session";
+    this.told(`${title} moved to ${name}`, { undo: done.undo, show: shown ? whole : null }, closes ? closing(home.name) : undefined);
+  }
+
+  show(tab) {
+    const home = homeOf(tab);
+    if (!home) return;
+    run("space.select", { id: home.id });
+    run("tab.select", { id: tab });
+  }
+
+  told(title, undo, body) {
     // the last one undone is remembered over a restart, so no number comes twice
     const n = this.count = Math.max(this.count + 1, Date.now());
     this.undos = [...this.undos, { n, ...undo }].slice(-KEPT);
-    notify({ title, level: "info", timeout: 6000, action: { name: `${UNDO_MOVE}:${n}`, args: {} } });
+    notify({ title, ...(body ? { body } : {}), level: "info", timeout: 6000, action: { name: `${UNDO_MOVE}:${n}`, args: {} } });
   }
 
   // the window follows the layout a moment after it is written
@@ -109,16 +147,24 @@ export class Moves {
     return null;
   }
 
-  async back(n) {
+  async back(n, cx) {
     const it = n === LAST ? this.undos.at(-1) : this.undos.find((u) => u.n === n);
     if (!it) return say("Not undone", "That move is too long ago", "warning");
-    const r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await dactylWith(JSON.stringify(it.undo), ["window", "restore"], { timeout: 15000 });
-    const changed = r.code !== 0 && /changed since/.test(r.stderr);
-    if (r.code !== 0) say("Not undone", changed ? "Its panes have changed since" : lastLine(r), "warning");
+    const r = it.swap ? { code: this.swap(it.swap) ? 0 : 1, stderr: "changed since" } : await dactylWith(JSON.stringify(it.undo), ["window", "restore", "--json"], { timeout: 15000 });
+    const gone = r.code !== 0 && /session is closed/.test(r.stderr);
+    const changed = gone || (r.code !== 0 && /changed since/.test(r.stderr));
+    if (r.code !== 0) say("Not undone", gone ? "The session it came from is closed" : changed ? "Its panes have changed since" : lastLine(r), "warning");
     // a later move can be what changed them, and it can be undone first
     if (changed && this.undos.at(-1) !== it) return;
     this.undos = this.undos.filter((u) => u !== it);
     setShared("dactyl.move.undone", it.n);
+    if (r.code !== 0) return;
+    const [left] = JSON.parse(r.stdout || "{}").closed_sessions ?? [];
+    if (left !== undefined) say("Move undone", closing(left));
+    if (!it.show) return;
+    const from = it.undo.sent.to;
+    await this.until(cx, () => homeOf(it.show) && homeOf(it.show).id !== from);
+    this.show(it.show);
   }
 
   run(command, cx) {
@@ -126,6 +172,8 @@ export class Moves {
     const way = /^tab_split_(left|right|up|down)$/.exec(name)?.[1];
     if (way) this.splitTab(way, id);
     else if (name === "pane_to_tab") this.partPane(id);
+    else if (name === "tab_to_session") this.pickSession({ tab: id || spaces().find((s) => s.active)?.tabs.find((t) => t.active)?.id });
+    else if (name === "pane_to_session") this.pickSession({ pane: id || focused()?.pane });
     else if (name === "undo_move") cx.spawn((cx) => this.add({ undo: Number(id) || LAST }, cx));
     else if (command.startsWith(GO)) cx.spawn((cx) => this.add(JSON.parse(command.slice(GO.length)), cx));
     else return false;

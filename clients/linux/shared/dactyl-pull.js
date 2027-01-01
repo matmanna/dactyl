@@ -33,7 +33,7 @@ export function room() {
   const hidden = barHidden();
   const tree = hidden ? sized(layout(), BAR, 8) : layout();
   const area = areaOf(tree, whole);
-  return area && { zoom, whole, area, lists: LISTS.filter((mod) => mod !== BAR || !hidden).map((mod) => areaOf(tree, whole, (n) => n.content?.mod === mod)).filter(Boolean) };
+  return area && { zoom, whole, area, side: areaOf(tree, whole, (n) => n.content?.mod === LISTS[0]), lists: LISTS.filter((mod) => mod !== BAR || !hidden).map((mod) => areaOf(tree, whole, (n) => n.content?.mod === mod)).filter(Boolean) };
 }
 
 // the shares `window inspect` gives each block, as boxes of the area
@@ -113,7 +113,7 @@ export function wasTab(terminal) {
   }
 }
 
-const homeOf = (tab) => spaces().find((s) => s.tabs.some((t) => t.id === tab));
+export const homeOf = (tab) => spaces().find((s) => s.tabs.some((t) => t.id === tab));
 export const away = (space) => Boolean(space?.machine || serverIdOf(space));
 const zoomedIn = (tab) => panes().some((p) => p.tab === tab && p.zoomed);
 
@@ -261,14 +261,14 @@ export function pullGrip(pane, from, pulled, e) {
   return true;
 }
 
-// a pane held by its header, from the place where it was pressed
+// a pane held by its header, from the place where it was pressed. one that is alone in its tab only has other sessions to go to
 export function pullPane(pane, from, e) {
   if (e.pressed_button !== "left") return false;
   stirred(pane, from, e);
   if (far(from, e.position) < SLOP) return false;
   const p = panes().find((x) => x.pane === pane);
-  const at = p && panes().filter((x) => x.tab === p.tab).length > 1 && room();
-  if (!at) return false;
+  const at = p?.terminal && room();
+  if (!at || (panes().filter((x) => x.tab === p.tab).length < 2 && !inside(at.side, e.position.x / at.zoom, e.position.y / at.zoom))) return false;
   open(at, e, pane, { pane, shown: p.tab, title: paneName(p), why: whyNotTab(pane) });
   return true;
 }

@@ -3,7 +3,7 @@ import { v_flex, h_flex } from "gpui-base";
 import {
   theme, themes, run, closeOverlay, props, commands, keys, spaces, machines, panes, terminals, layout, layouts,
   layoutOptions, settings, telemetry, fonts, shared, setShared, appHome, home, exec, readTextFile, writeTextFile,
-  notify, checking, agents, updates,
+  notify, checking, agents, updates, focused,
 } from "herdr";
 import { WELCOME } from "./dactyl-welcome.js";
 import { newField, field } from "./dactyl-field.js";
@@ -30,6 +30,9 @@ import { onPopover } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
 import { layersOf, asFloats } from "./dactyl-layers.js";
+import { takers } from "./dactyl-into.js";
+import { nameOf, paneName } from "./dactyl-pull.js";
+import { move } from "./dactyl-moves.js";
 import { FLOATS } from "./dactyl-float.js";
 import { UNDO } from "./dactyl-extra.js";
 import { listed, placeOf, loadList, setLayer, RUN_ACTION, RUN_KEY } from "./dactyl-rexkeys.js";
@@ -215,6 +218,8 @@ function idle() {
   if (!canReveal("headers", options)) out.push("dactyl-topbar.reveal_headers");
   if (!shared(UNDO)?.length) out.push("dactyl-topbar.undo_close");
   if (!cache.grouped[space?.id]) out.push("dactyl-topbar.group_menu");
+  if (!tab || !takers({ tab }).length) out.push("dactyl-topbar.tab_to_session");
+  if (!takers({ pane: focused()?.pane }).length) out.push("dactyl-topbar.pane_to_session");
   if (!agents().length) out.push("agent.");
   if (!listed().actions.length) out.push("mod.open:dactyl-scripts");
   return out;
@@ -557,6 +562,19 @@ function choicesOf(entry) {
   }));
 }
 
+// the sessions a tab or a pane can move to
+function sessionPick(it) {
+  const title = it.tab ? nameOf(it.tab) : paneName(panes().find((p) => p.pane === it.pane));
+  return {
+    entry: { id: "into", title: `Move ${title} to session` }, only: true,
+    options: takers(it).map((s) => {
+      const tab = s.tabs.find((t) => t.active) ?? s.tabs[0];
+      const pane = panes().find((p) => p.tab === tab?.id && !p.mod);
+      return { id: s.id, title: s.name || "session", value: folderName(s.folder), icon: true, program: pane ? paneProgram(asBlock(pane)) : null, aliases: [s.branch].filter(Boolean), go: () => move({ ...it, into: s.id }) };
+    }),
+  };
+}
+
 export default class DactylPalette extends View {
   init(_props, cx) {
     this.appear = new Appear(cx);
@@ -569,10 +587,12 @@ export default class DactylPalette extends View {
     this.sel = 0;
     this.scroll = 0;
     this.maxScroll = 0;
-    this.pick = null;
+    this.pick = start?.into && Date.now() - Number(start.at) < 3000 && takers(start.into).length ? sessionPick(start.into) : null;
+    // used up, or the next opening would show it too
+    if (this.pick) setShared("dactyl.palette.start", null);
     this.rowsFor = null;
     this.index = buildIndex();
-    this.input = newField(cx, { placeholder: "Search commands, sessions and settings", value: this.query });
+    this.input = newField(cx, { placeholder: this.pick ? "Search sessions" : "Search commands, sessions and settings", value: this.query });
     if (this.query) this.input.set_selected_range({ start: this.query.length, end: this.query.length });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.sel = 0; this.scroll = 0; cx.notify(); });
     // shift or ctrl with enter asks for the row's options
@@ -645,6 +665,10 @@ export default class DactylPalette extends View {
     if (!e) return;
     if (this.pick) {
       const entry = this.pick.entry;
+      if (e.go) {
+        this.dismiss();
+        return e.go();
+      }
       cx.spawn(async () => {
         await remember(entry.id);
         const failed = await saveSettings(e.edit);
@@ -750,7 +774,7 @@ export default class DactylPalette extends View {
         const k = e.key;
         if (k === "escape") {
           cx.stop_propagation();
-          if (!this.pick) return this.dismiss();
+          if (!this.pick || this.pick.only) return this.dismiss();
           this.pick = null;
           this.query = "";
           this.sel = 0;

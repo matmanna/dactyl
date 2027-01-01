@@ -21,6 +21,7 @@ import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { away, whyNotTab } from "./dactyl-pull.js";
+import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
 
@@ -123,6 +124,7 @@ export default class DactylMenu extends View {
         item("Split down", "pane.split", { direction: "down", pane }),
         item("Zoom pane", "pane.zoom", { pane }),
         ...(whyNotTab(pane) ? [] : [{ label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
+        ...(takers({ pane }).length ? [{ label: "Move pane to session...", key: shortcut("dactyl-topbar.pane_to_session"), go: () => run(`dactyl-topbar.pane_to_session:${pane}`) }] : []),
       ] : []),
       ...(term ? [toProgram
         ? item("Use this right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
@@ -169,6 +171,7 @@ export default class DactylMenu extends View {
           : { label: "Put tab away", go: () => run("tab.settle", { id }) },
         ...(movable ? [move("Move tab left", -1), move("Move tab right", 1)] : []),
         ...(movable && !away(space) ? [{ label: "Move tab into split...", keep: true, go: () => { this.splitting = true; this.at = 0; } }] : []),
+        ...(takers({ tab: id }).length ? [{ label: "Move tab to session...", key: shortcut("dactyl-topbar.tab_to_session"), go: () => run(`dactyl-topbar.tab_to_session:${id}`) }] : []),
         ...this.blockItems({ space: p.target.space, place: "tab" }, "New tab with"),
         { label: "Close tab", sep: true, key: shortcut("tab.close"), go: () => askClose("tab.close", { id }) },
       ];
