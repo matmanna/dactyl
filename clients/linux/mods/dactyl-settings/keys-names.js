@@ -34,6 +34,7 @@ const NAMES = {
     "dactyl-topbar.tab_split_left": "Move tab into split on the left", "dactyl-topbar.tab_split_right": "Move tab into split on the right",
     "dactyl-topbar.tab_split_up": "Move tab into split above", "dactyl-topbar.tab_split_down": "Move tab into split below",
     "dactyl-topbar.pane_to_tab": "Move pane to new tab",
+    "dactyl-topbar.tab_to_session": "Move tab to session", "dactyl-topbar.pane_to_session": "Move pane to session",
     "dactyl-topbar.pane_next": "Focus next pane", "dactyl-topbar.pane_prev": "Focus previous pane",
     "dactyl-topbar.back": "Go back", "dactyl-topbar.forward": "Go forward",
     "dactyl-topbar.go_dir": "Go to directory", "dactyl-topbar.insert_path": "Insert file path",

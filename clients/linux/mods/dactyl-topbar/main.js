@@ -32,6 +32,8 @@ import { Drops } from "./dactyl-drops.js";
 import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { pullTab, heldPane, holdPane, aimBar } from "./dactyl-pull.js";
+import { heldInto, holdInto } from "./dactyl-into.js";
+import { move } from "./dactyl-moves.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
 import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
@@ -99,7 +101,7 @@ export default class DactylTopbar extends View {
   init(_props, cx) {
     if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
-    if (!checking()) holdPane(null);
+    if (!checking()) { holdPane(null); holdInto(null); }
     this.fold = new SideFold();
     repeat(cx, 450, (cx) => {
       this.fold.resized();
@@ -190,6 +192,7 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.move(e)) {
       // escape only reaches the bar while it has the keyboard
       this.tabKeys.focus();
+      holdInto({ tab: this.tabDrag.id, home: this.tabDrag.space, over: null });
       this.scrollTabs(cx);
     }
     if (this.tabDrag.on && pullTab({ id: this.tabDrag.id }, e)) this.tabDrag.stop();
@@ -220,13 +223,16 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.id === null) return;
     const was = this.tabDrag.on;
     const space = spaces().find((s) => s.active);
+    const into = was && heldInto()?.over ? { tab: this.tabDrag.id, into: heldInto().over } : null;
     const to = this.tabDrag.drop(space?.id, space?.tabs ?? []);
     if (was) this.endTabDrag();
+    if (into) move(into);
     if (to) run("tab.move", to);
     cx.notify();
   }
 
   endTabDrag() {
+    holdInto(null);
     const pane = focused()?.pane;
     if (pane) run("pane.focus", { pane });
   }
@@ -400,7 +406,7 @@ export default class DactylTopbar extends View {
     for (const entry of entries) {
       if (entry.data.held) {
         const { name, icon } = entry.data.held;
-        tabEls.push(slot(h_flex().id("tb-slot-held").flex_none(), this.slots, entry, "w").child(soft(h_flex().id("tb-held").w(HELD_W - 4).mr(4).h(TAB_H).px(10).gap(8).items_center().flex_none())
+        tabEls.push(slot(h_flex().id("tb-slot-held").flex_none(), this.slots, entry, "w").child(soft(h_flex().id("tb-held").w(HELD_W - 4).mr(4).h(TAB_H).px(10).gap(8).items_center().flex_none()).opacity(heldInto()?.over ? 0 : 1)
           .border(1).border_color(t.accent).bg(t.accent + "1F")
           .child(svg(icon ?? "mods/dactyl-pane-header/terminal.svg").size(14).flex_none().text_color(t.muted))
           .child(div().truncate().text_size(13).text_color(t.foreground).child(name))));

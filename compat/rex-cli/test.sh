@@ -1555,6 +1555,30 @@ R window move -s other three --to lay --before one
 eq "window move --to and a position" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['three', 'one']"
 R window move -s lay three --to other --after 1
 eq "window move --to after a position" "$(R window ls -s other --json | J "[w['label'] for w in d['windows']]")" "['', 'three']"
+SB="$(R new spare --window solo --json -- sleep 600 | J "d['block_ids'][0]")"
+in_session() { R block inspect "$1" --json | J "d['session_id'][8:]"; }
+in_window() { R block inspect "$1" --json | J "d['window_id'][7:]"; }
+spaces() { doc "[(s['name'], [t['id'] for t in s['tabs']]) for s in d['value']['spaces']]"; }
+SPARE="$(in_session "$SB")" SOLO="$(in_window "$SB")" OTHER="$(R session inspect other --json | J "d['session_id'][8:]")"
+FLOAT="$(R new float --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+DC label "$FLOAT" herdr.space= herdr.tab= "rex.detached=$SPARE" "rex.layer={\"id\":\"ly1\",\"window\":\"$SOLO\",\"bounds\":[0,0,1,1]}" >/dev/null
+over() { R api call terminal.get "{\"terminal\":\"$FLOAT\"}" | J "d['labels']['rex.detached']"; }
+UNDO="$(R window move -s spare solo --to other --json)"
+eq "the last window to leave closes its session" "$(R session ls --json | J "'spare' in [s['label'] for s in d['sessions']]")" "False"
+eq "and its program runs on in the other one" "$(in_session "$SB") $(in_window "$SB")" "$OTHER $SOLO"
+eq "the floating layer goes along" "$(over)" "$OTHER"
+echo "$UNDO" | R window restore
+eq "window restore makes the session again" "$(in_session "$SB") $(R session inspect spare --json | J "d['session_id'][8:]")" "$SPARE $SPARE"
+eq "with its floating layer" "$(over)" "$SPARE"
+SC="$(R split -b "$SB" --split=below --ratio 30 --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+BOTH="$(tree "$SB")" ALL="$(spaces)"
+UNDO="$(R block part "$SC" --to other --label later --json)"
+eq "block part --to makes the last window of another session" "$(R window ls -s other --json | J "d['windows'][-1]['label']") $(in_session "$SC")" "later $OTHER"
+echo "$UNDO" | R window restore
+eq "window restore puts it back in its split" "$(tree "$SB") $(spaces)" "$BOTH $ALL"
+code "block part --to needs a session" 3 R block part "$SC" --to nowhere
+DC kill "$FLOAT" >/dev/null 2>&1
+R session kill spare
 code "window move takes one position" 2 R window move -s other three --to lay --index 1 --before one
 R window move -s lay 1 --after 1
 eq "a window is moved after itself" "$(R window ls -s lay --json | J "d['windows'][0]['label']")" "one"

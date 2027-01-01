@@ -225,6 +225,58 @@ core = Store(desk(term("t1"), term("t2")), fail=1, rival=lambda d: d["spaces"][0
 check("the moved tab closed meanwhile", refused(lambda: rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right")))
       and shape(core.value) == [("tab0", "n0", "r(t1)")], core.value)
 
+def shop():
+    """two sessions of this computer"""
+    doc = desk(split("row", term("t1"), term("t2"), mod("notes")), term("t3"))
+    doc["spaces"].append({"id": "sp2", "name": "docs", "folder": "/docs", "color": "kept", "tabs": [{"id": "only", "name": "n", "root": {"id": "only", "type": "row", "children": [term("t7")]}}]})
+    return doc
+
+
+def homes(doc):
+    return [(s["id"], [(t["id"], rexlayout.leaves(t["root"])) for t in s["tabs"]]) for s in doc["spaces"] if s["id"] in (HOME, "sp2")]
+
+
+HOME = shop()["spaces"][0]["id"]
+doc = shop()
+before = copy.deepcopy(doc)
+undo = json.loads(json.dumps(rexlayout.send(doc, "tab0", "sp2")))
+check("a tab sent to a session is its last, as it was", homes(doc) == [(HOME, [("tab1", ["t3"])]), ("sp2", [("only", ["t7"]), ("tab0", ["t1", "t2"])])]
+      and rexlayout.find_tab(doc, "tab0")[1] == rexlayout.find_tab(before, "tab0")[1], homes(doc))
+rexlayout.restore(doc, undo)
+check("and is taken back to its place", doc == before, doc)
+undo = rexlayout.send(doc, "only", HOME)
+check("a session that gave its last tab goes", "sp2" not in [s["id"] for s in doc["spaces"]] and homes(doc)[0][1][-1] == ("only", ["t7"]), homes(doc))
+rexlayout.remove(doc, "t3")
+rexlayout.restore(doc, undo)
+check("and comes back whole, whatever else closed since", rexlayout.find_space(doc, "sp2") == rexlayout.find_space(before, "sp2"), doc)
+undo = rexlayout.send(doc, "tab0", "sp2")
+check("a pane can be opened in a sent tab before it is taken back", not refused(lambda: (rexlayout.insert(doc, "t1", "t8", "below"), rexlayout.restore(doc, undo)))
+      and sorted(rexlayout.leaves(rexlayout.find_tab(doc, "tab0")[1]["root"])) == ["t1", "t2", "t8"] and rexlayout.find_tab(doc, "tab0")[0]["id"] == HOME, doc)
+doc = shop()
+undo = rexlayout.send(doc, "tab0", "sp2")
+rexlayout.send(doc, "tab1", "sp2")
+check("a session emptied by a later move waits for that one", refused(lambda: rexlayout.restore(doc, undo)) == "the panes have changed since")
+for name, work in {
+    "a tab to its own session": lambda d: rexlayout.send(d, "tab0", HOME),
+    "a tab to a session that closed": lambda d: rexlayout.send(d, "tab0", "gone"),
+    "a tab that closed": lambda d: rexlayout.send(d, "gone", "sp2"),
+    "a pane to a session that closed": lambda d: rexlayout.part(d, "t2", "new", "", to="gone"),
+}.items():
+    doc = shop()
+    check(name + " is refused", refused(lambda: work(doc)) and doc == shop(), doc)
+doc = shop()
+undo = json.loads(json.dumps(rexlayout.part(doc, "t2", "new", "later", to="sp2")))
+check("a pane sent to a session gets its last tab", homes(doc) == [(HOME, [("tab0", ["t1"]), ("tab1", ["t3"])]), ("sp2", [("only", ["t7"]), ("new", ["t2"])])], homes(doc))
+rexlayout.remove(doc, "t7")
+rexlayout.restore(doc, undo)
+check("taking it back leaves no empty session behind", homes(doc) == [(HOME, [("tab0", ["t1", "t2"]), ("tab1", ["t3"])])], homes(doc))
+doc = shop()
+rexlayout.remove(doc, "t1")
+check("a terminal beside a page can leave it", not refused(lambda: rexlayout.part(doc, "t2", "new", "", to="sp2")) and rexlayout.find_tab(doc, "new")[0]["id"] == "sp2", doc)
+core = Store(shop(), fail=1, rival=lambda d: d["spaces"].pop())
+check("a session closed at the same moment gets nothing", refused(lambda: rexlayout.edit(core, lambda d: rexlayout.send(d, "tab0", "sp2"))) == "the session is closed"
+      and rexlayout.leaves(rexlayout.find_tab(core.value, "tab0")[1]["root"]) == ["t1", "t2"], core.value)
+
 for shell in ("bash", "fish"):
     argv, ok = rexlayout.shell_argv(["ls", "a b"], shell)
     check(shell + " starts a command as a login shell", ok and argv[:2] == [shell, "-l"] and argv[-2:] == ["ls", "a b"], argv)
