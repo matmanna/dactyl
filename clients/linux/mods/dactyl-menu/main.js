@@ -20,6 +20,8 @@ import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
+import { renameRefusal, deleteRefusal } from "./dactyl-worktrees.js";
+import { openWorktrees, placeOf, worktreesOf } from "./dactyl-worktree-work.js";
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -72,9 +74,37 @@ export default class DactylMenu extends View {
       } catch {}
       cx.notify();
     });
+    if (props()?.kind === "space") this.findWorktrees(cx);
     if (props()?.tab === "pane" || ["tab", "open"].includes(props()?.kind)) cx.spawn(async (cx) => {
       if (await loadBlocks()) cx.notify();
     });
+  }
+
+  // the window knows most branches already. git says the rest after the menu is drawn
+  findWorktrees(cx) {
+    const space = spaces().find((s) => s.id === props()?.target?.id);
+    if (!space) return;
+    const { cwd, branch } = placeOf(space);
+    this.repository = branch ? { worktrees: [], mine: null } : null;
+    cx.spawn(async (cx) => {
+      const found = await worktreesOf(cwd, space.machine).catch(() => null);
+      if (!found) return;
+      const on = this.items()[this.at]?.label;
+      this.repository = found;
+      if (on) this.at = this.items().findIndex((it) => it.label === on);
+      cx.notify();
+    });
+  }
+
+  worktreeItems(id) {
+    const { worktrees, mine } = this.repository;
+    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => openWorktrees(verb, id) });
+    return [
+      item("Open worktree", "worktrees", ""),
+      item("New worktree", "worktree_new", "new"),
+      ...(mine && !renameRefusal(mine, worktrees) ? [item("Rename worktree", "worktree_rename", "rename")] : []),
+      ...(mine && !deleteRefusal(mine) ? [item("Delete worktree", "worktree_delete", "delete")] : []),
+    ];
   }
 
   close() {
@@ -219,6 +249,7 @@ export default class DactylMenu extends View {
         { label: "Delete group", sep: true, keep: true, go: (cx) => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); this.stops = new Stops(cx, this.handle); } },
       ];
     }
+    if (this.inWorktrees) return this.worktreeItems(id);
     const space = spaces().find((s) => s.id === id);
     const local = space && !space.machine;
     const current = this.of[id];
@@ -237,6 +268,7 @@ export default class DactylMenu extends View {
       }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
+    if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: () => { this.inWorktrees = true; this.at = 0; this.spot.turn(); } });
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
   }

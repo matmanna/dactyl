@@ -5,8 +5,8 @@ import { placeAt } from "./dactyl-status.js";
 import { readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
-import { START, JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
-import { removeWorktree, renameWorktree } from "./dactyl-worktree-work.js";
+import { JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
+import { removeWorktree, renameWorktree, openWorktrees } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
 import { layerOf, asFloats } from "./dactyl-layers.js";
 import { setLayer } from "./dactyl-rexkeys.js";
@@ -221,11 +221,6 @@ export class ExtraCommands {
     for (const t of plan.restore) layer(t) ? setLayer(layer(t), "normal", cx) : this.openFloat(t);
   }
 
-  worktrees(verb) {
-    setShared(START, verb ? { verb, at: Date.now() } : null);
-    run("mod.open", { name: "dactyl-worktrees" });
-  }
-
   async worktreeGo(cx) {
     const job = shared(JOB);
     setShared(JOB, null);
@@ -258,10 +253,10 @@ export class ExtraCommands {
     else if (command === "refresh") guard(this.refresh());
     else if (command === "reveal_bar") reveal("bar");
     else if (command === "reveal_headers") reveal("headers");
-    else if (command === "worktrees") this.worktrees();
-    else if (command === "worktree_new") this.worktrees("new");
-    else if (command === "worktree_rename") this.worktrees("rename");
-    else if (command === "worktree_delete") this.worktrees("delete");
+    else if (command === "worktrees") openWorktrees();
+    else if (command === "worktree_new") openWorktrees("new");
+    else if (command === "worktree_rename") openWorktrees("rename");
+    else if (command === "worktree_delete") openWorktrees("delete");
     else if (command === "worktree_go") cx.spawn((cx) => this.worktreeGo(cx));
     else if (command === "float") this.float();
     else if (command === "float_min") this.minimize(onePlan, cx);

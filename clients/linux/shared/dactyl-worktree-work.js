@@ -1,12 +1,37 @@
 // renaming and deleting a worktree, with the sessions in it
-import { run, exec, spaces, panes, terminals } from "herdr";
-import { parseWorktrees, sessionsIn, gitError } from "./dactyl-worktrees.js";
+import { run, exec, spaces, panes, terminals, focused, setShared } from "herdr";
+import { START, parseWorktrees, worktreeAt, sessionsIn, gitError } from "./dactyl-worktrees.js";
 import { git } from "./dactyl-git.js";
 import { onWindows, kindOf } from "./dactyl-host.js";
 import { folderName } from "./dactyl-bar.js";
 import { within, samePath, joinPath } from "./dactyl-paths.js";
 
 const listed = async (at) => parseWorktrees((await git(["worktree", "list", "--porcelain"], at)).stdout, onWindows(at.on));
+
+// space: the session to act on, when it is not the shown one
+export function openWorktrees(verb = "", space = null) {
+  setShared(START, verb || space ? { verb, space, at: Date.now() } : null);
+  run("mod.open", { name: "dactyl-worktrees" });
+}
+
+// where a session is now: its focused pane, or the first one of the tab it shows
+export function placeOf(space, f = focused()) {
+  const all = panes();
+  const tab = space?.tabs?.find((t) => t.active)?.id;
+  const mine = f && (!space || f.space === space.id);
+  const pane = all.find((p) => (mine ? p.pane === f.pane : p.tab === tab && p.cwd));
+  const cwd = (mine && f.cwd) || pane?.cwd;
+  return cwd ? { cwd, branch: pane?.branch ?? null } : { cwd: space?.folder ?? "", branch: space?.branch ?? null };
+}
+
+// the repository's worktrees and the one that holds the folder, or null outside a repository
+export async function worktreesOf(cwd, on) {
+  if (!cwd) return null;
+  const r = await git(["worktree", "list", "--porcelain"], { cwd, on, timeout: 8000 });
+  if (r.code !== 0) return null;
+  const worktrees = parseWorktrees(r.stdout, onWindows(on));
+  return { worktrees, mine: worktreeAt(worktrees, cwd) };
+}
 
 // commits that no other branch, tag or remote has, or null when git cannot tell
 export async function onlyHere({ commit, branch }, at) {

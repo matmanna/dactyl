@@ -119,6 +119,21 @@ export function sessionsIn(worktrees, path, spaces, machine, panes = []) {
   return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && place(s)?.path === path);
 }
 
+export function renameRefusal(w, worktrees) {
+  if (w.main) return "The main worktree keeps its name";
+  if (!w.branch) return "It has no branch to rename";
+  if (w.missing) return "Its folder is gone";
+  if (w.locked) return "This worktree is locked";
+  return worktrees.filter((x) => x.branch === w.branch).length > 1 ? `${w.branch} is checked out in another worktree too` : "";
+}
+
+export function deleteRefusal(w, here = false, changed = 0) {
+  if (w.main) return "The main worktree cannot be deleted";
+  if (here) return "This session is in that worktree. Switch to another one first.";
+  if (w.locked) return "This worktree is locked";
+  return changed ? `Commit or discard its ${changed === 1 ? "change" : `${changed} changes`} first` : "";
+}
+
 export const titleOf = (w) => w.branch ?? (w.head ? `detached at ${w.head}` : folderName(w.path));
 
 export const changes = (status) => lines(status).length;

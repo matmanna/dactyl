@@ -53,6 +53,7 @@ InputState.new = ({ value = "" } = {}) => {
   return { on: (e, f) => { on[e] = f; }, value: () => value, focus() {}, set_selected_range() {}, type(v) { value = v; on.change(null, cx); }, enter() { on.submit(null, cx); } };
 };
 const List = (await load("main.js")).default;
+const work = await load("dactyl-worktree-work.js");
 commands = Object.create((await load("dactyl-extra.js")).ExtraCommands.prototype);
 
 let jobs = [];
@@ -65,9 +66,11 @@ const text = (el) => (typeof el === "string" ? el : (el?.kids ?? []).flat().map(
 const find = (el, id) => (el?.calls?.some(([n, v]) => n === "id" && v === id) ? el : (el?.kids ?? []).flat().map((k) => find(k, id)).find(Boolean));
 
 class Driver {
+  // start: a palette command, or [verb, session] from that session's menu
   static async open(cwd, start) {
     state.focus = { cwd, space: null, pane: null };
     state.closed = false;
+    if (Array.isArray(start)) { work.openWorktrees(...start); start = null; }
     if (start) commands.run(start, cx);
     const d = new Driver();
     d.view = new List();
@@ -341,5 +344,43 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   state.shared["dactyl.worktree.job"] = { verb: "delete", path: folder(at, "feat/cart"), main: at, machine: null, branch: "feat/cart", title: "feat/cart", at: Date.now() };
   await commands.worktreeGo(cx);
   check("a failure after the list is closed is a notice", state.told.at(-1)?.body === "It has changes that are not committed", state.told);
+}
+// from another session's menu
+{
+  const at = repository("feat/cart", "fix/totals", "dirty", "docs");
+  for (const [id, b] of [["s1", "feat/cart"], ["s2", "fix/totals"], ["s3", "dirty"], ["s4", "docs"]]) session(id, b, folder(at, b));
+  for (const s of state.spaces) s.tabs[0].active = true;
+  writeFileSync(join(folder(at, "dirty"), "new.txt"), "");
+  commit(folder(at, "feat/cart"));
+  const elsewhere = join(out, "elsewhere");
+  mkdirSync(elsewhere);
+  let d = await Driver.open(elsewhere, ["", "s1"]);
+  check("the list opens on the session's worktree, in its repository", d.view.rows()[d.view.sel]?.title === "feat/cart" && !d.view.rows().some((r) => r.here), d.view.state);
+  check("and switches to no session", !state.ran.some(([c]) => c === "space.select"));
+  d = await Driver.open(elsewhere, ["new", "s1"]);
+  check("a new one starts where that session is", d.view.naming && d.view.fresh() === "New branch from feat/cart");
+  await d.type("from-cart");
+  await d.key("enter");
+  check("with its commits", G(folder(at, "from-cart"), "rev-parse", "HEAD") === G(at, "rev-parse", "feat/cart"));
+  d = await Driver.open(at, ["rename", "s2"]);
+  check("rename edits that session's branch", d.view.act?.input.value() === "fix/totals");
+  await d.type("fix/sums");
+  await d.key("enter");
+  check("and renames it", existsSync(folder(at, "fix/sums")) && state.spaces.find((s) => s.id === "s2").name === "fix/sums", d.view.problem);
+
+  d = await Driver.open(at, ["delete", "s3"]);
+  await d.key("ctrl-d");
+  check("delete refuses uncommitted changes", d.view.problem === "Commit or discard its change first" && !d.view.act && existsSync(folder(at, "dirty")), d.view.problem);
+  d = await Driver.open(folder(at, "docs"), ["delete", "s4"]);
+  await d.key("ctrl-d");
+  check("and the worktree of the shown session", d.view.problem.startsWith("This session is in that worktree.") && existsSync(folder(at, "docs")), d.view.problem);
+  d = await Driver.open(at, ["delete", "s2"]);
+  check("else it asks, and deletes nothing yet", d.row().includes("Delete fix/sums?") && existsSync(folder(at, "fix/sums")), d.view.problem);
+  await d.key("enter");
+  check("an enter held from the menu is no answer", d.view.act && existsSync(folder(at, "fix/sums")));
+  await d.key("ctrl-d");
+  check("the key does it, closes that session, and the list goes on", !existsSync(folder(at, "fix/sums")) && !state.spaces.some((s) => s.id === "s2") && !d.view.problem && d.view.rows()[0].title === "main", d.view.problem);
+  d = await Driver.open(at, ["rename", "closed"]);
+  check("a session that is gone does not fall back to the shown one", d.view.state === "No folder is open" && !d.view.rows().length, d.view.state);
 }
 finish();

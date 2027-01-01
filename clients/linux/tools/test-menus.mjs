@@ -102,6 +102,43 @@ view.finish(cx);
 await settle();
 eq("a new group is saved", json(GROUPS)?.list.map((g) => g.name), ["client work"]);
 
+const WT = (path, branch, more = "") => `worktree ${path}\nHEAD 1234567890\n${branch ? `branch refs/heads/${branch}` : "detached"}\n${more}\n`;
+const TREES = WT("/w/shop", "main") + WT("/w/cart", "cart") + WT("/w/held", "held", "locked\n") + WT("/w/loose", null);
+const sessionMenu = (cwd, { branch = null, git = { code: 0, stdout: TREES, stderr: "" } } = {}) => {
+  const asked = [];
+  const v = menu(space, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", cwd, branch }], exec: (command, args) => { asked.push([command, ...args]); return git; } });
+  v.findWorktrees(cx);
+  return Object.assign(v, { asked });
+};
+const labelsOf = (v) => v.items().map((i) => i.label);
+const inside = async (cwd) => {
+  const v = sessionMenu(cwd);
+  await settle();
+  await pick(v, "Worktrees...");
+  return labelsOf(v);
+};
+view = sessionMenu("/tmp", { git: { code: 128, stdout: "", stderr: "fatal: not a git repository" } });
+await settle();
+eq("a session outside a repository has no worktree row", labelsOf(view).includes("Worktrees..."), false);
+view = sessionMenu("/w/cart", { branch: "cart" });
+eq("a known branch shows the row at once", labelsOf(view).slice(-2), ["Worktrees...", "Close session"]);
+await settle();
+view = sessionMenu("/w/loose");
+view.at = view.items().length - 1;
+eq("without one it waits for git", labelsOf(view).includes("Worktrees..."), false);
+await settle();
+eq("and then comes in without moving the choice", [labelsOf(view).at(-2), labelsOf(view)[view.at]], ["Worktrees...", "Close session"]);
+eq("git is asked once, with the repository's own monitor off", [view.asked.length, view.asked[0].includes("core.fsmonitor=false")], [1, true]);
+eq("the worktree rows of a linked one", await inside("/w/cart/src"), ["Open worktree", "New worktree", "Rename worktree", "Delete worktree"]);
+eq("the main and a locked one are not renamed or deleted", [await inside("/w/shop"), await inside("/w/held")], [["Open worktree", "New worktree"], ["Open worktree", "New worktree"]]);
+eq("one without a branch is not renamed", await inside("/w/loose"), ["Open worktree", "New worktree", "Delete worktree"]);
+view = sessionMenu("/w/cart");
+await settle();
+await pick(view, "Worktrees...");
+eq("the group stays open", app.closed, false);
+await pick(view, "Delete worktree");
+eq("delete only opens the list, for that session", [app.closed, app.ran, app.shared["dactyl.worktrees.start"]?.verb, app.shared["dactyl.worktrees.start"]?.space], [true, [["mod.open", { name: "dactyl-worktrees" }]], "delete", "s1"]);
+
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
 view.ask = function (_mode, _value, done) { this.done = done; this.text = "office"; };
 await pick(view, "Rename group");
