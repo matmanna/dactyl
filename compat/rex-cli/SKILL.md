@@ -50,14 +50,18 @@ when they have to choose, review or compare, write a `NAME.block.json` and run `
   "foot": [ { "part": "button", "label": "Send rejected", "key": "s", "send": { "text": "Draw these again:\n{icons:rejected}" } } ] }
 ```
 
-- parts: `text`, `picture`, `button`, `check`, `field`, `list`, `grid`, `bars`, `numbers`, `row`, `column`, `line`
-- `list`: `id`, `ticks`, `add` (the hint of a field for new items), `items` with `text`, `note`, `ticked`, `done`, `plus`, `minus`
-- `bars`: `label`, `unit`, `limit` (`value`, `label`), `items` with `label`, `value`, `tone`
+- parts: `text` (`size`: `title` or `small`), `picture` (`file` or `of`, `height`), `button`, `check`, `field`, `list`, `grid`, `bars`, `numbers`, `row`, `column`, `line`
+- `list`: `id`, `label`, `ticks`, `add` (the placeholder of a field for new items), `empty`, `items` with `id`, `text`, `note`, `ticked`, `done`, `plus`, `minus`
+- `grid`: `id`, `label`, `size` of a picture in pixels, `filter`, `empty`, `states`, `items` with `id`, `name`, `file`, `note`, `state`
+- `bars`: `label`, `unit`, `height`, `limit` (`value`, `label`), `items` with `label`, `value`, `tone`
 - `numbers`: `unit`, `better` (`lower` or `higher`), `items` with `label`, `value`, `points`, `change` in percent
-- `field` and `check`: `id`, `label`. tones: `good`, `bad`, `warn`, `accent`, `dim`
+- `field`: `id`, `label`, `text`, `hint` (its placeholder). `check`: `id`, `label`, `on`. tones: `good`, `bad`, `warn`, `accent`, `dim`
 - a `send` button puts its text in your input, and the person presses enter. `to` names one agent, such as `"claude"`. `{ID}` is what was ticked or typed in that part
+- an `id` is letters, digits, `-` and `_`. an item without one has its text or name as its id, and `block answers` prints the ids. give items ids of their own when you read the answers
+- answers are kept by the path of the file, for the words they were given to. when the label of a part, the text of an item or a picture changes, that one is unanswered again. write a tool for another question to a new path
 - put the list or grid last in `parts`: it takes the room that is left
-- `dactyl block check FILE` names what is wrong, with the fields a part has. `dactyl block answers FILE` prints what the person ticked, typed and marked
+- `dactyl block check FILE` names what is wrong, with the fields a part has. `dactyl block answers FILE` prints what the person ticked, typed and marked, and the values of the file for the rest
+- the focus stays with you. `--focus` gives it to the block. `dactyl block close NAME` closes it
 
 ## clean up
 

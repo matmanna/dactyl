@@ -35,11 +35,15 @@ when it does not just open
 a small tool for one job, such as a list of ideas to tick or pictures to approve. an agent can write one while you wait: the [agent skill](/agents) tells it how.
 
 - a file holds a title and a list of parts. Dactyl draws them in the window's own look, in light and dark
-- a file holds no code. a button can mark a picture, or put text in the input of an agent in the same session. you press enter there
-- `dactyl block new ./icons.block.json` shows it beside the pane you are in. the same file again brings that pane back
-- saving the file changes the pane, about half a second later
-- a mistake in the file shows in its pane, above what the file said before. `dactyl block check FILE` prints them all
-- what you tick, type and mark is kept apart from the file, and is there again after a restart. `dactyl block answers FILE` prints it
+- a file holds no code. a button can mark a picture, or put text in the input of an agent in the same session. the keyboard goes to the agent when the key is up, and you press enter there
+- `dactyl block new ./icons.block.json` shows it beside the pane you are in. a file that is open already gets no second pane. the focus stays where it is, unless you add `--focus`
+  - `dactyl block ls` lists its pane, and `dactyl block close icons` closes it
+- saving the file changes the pane, about a second later
+- a mistake in the file shows in its pane, above what the file said before. `dactyl block check FILE` prints the first 50
+  - a picture that cannot be shown says why in its place, and `check` names it
+  - a file with more than the window can draw at once counts as a mistake. a list with more than 60 items scrolls in a box of its own
+- what you tick, type and mark is kept apart from the file, by its path, and is there again after a restart. `dactyl block answers FILE` prints it, with the file's own values for the rest
+  - an answer belongs to the words you saw. a new label, a new item text or a new version of a picture starts unanswered
 - a file in `~/.config/dactyl/blocks` is in the palette, the `Blocks` menus and settings, as `dactyl.file.NAME`
 
 ```json
