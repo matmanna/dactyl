@@ -2,7 +2,7 @@
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions } from "herdr";
+import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, notify } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
@@ -16,6 +16,7 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
+import { editGroups, regroup } from "./dactyl-groups.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, SideSlide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
 import { windowButtons } from "./dactyl-winbuttons.js";
@@ -43,6 +44,11 @@ function panesByTab(allPanes) {
   if (!grouped.has(allPanes)) grouped.set(allPanes, Map.groupBy(allPanes, (p) => p.tab));
   return grouped.get(allPanes);
 }
+
+const groupOf = (section) => (section.startsWith("group-") ? section.slice(6) : null);
+
+// groups are only for this computer's sessions, which have no machine before the slash
+const takes = (from, kind, group) => from.kind === kind && (from.group === group || (kind === "space" && from.group.startsWith("/") && group.startsWith("/")));
 
 export default class DactylStudioSidebar extends View {
   init(_props, cx) {
@@ -154,7 +160,10 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(mark), (el) => el.child(mark))
       .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${space.machine ?? ""}/${section}`, space.index, t,
       (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
-      (from) => run("space.move", { id: from, index: space.index }),
+      (from, cx) => {
+        run("space.move", { id: from.id, index: space.index });
+        if (!space.machine && from.group !== `/${section}`) this.toGroup(from.id, groupOf(section), cx);
+      },
       () => this.menu("space", { id: space.id }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });
   }
@@ -187,6 +196,19 @@ export default class DactylStudioSidebar extends View {
     });
   }
 
+  toGroup(id, group, cx) {
+    regroup(this.groups, id, group);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await editGroups((g) => regroup(g, id, group));
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+        this.loadGroups(cx);
+      }
+    });
+  }
+
   blockHeight(space) {
     const all = space.tabs ?? [];
     if (!this.listsTabs(space) || this.isFolded(space)) return ROW_H;
@@ -203,12 +225,12 @@ export default class DactylStudioSidebar extends View {
     openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind, target } });
   }
 
-  // press, move over another row of the same kind and group, release: reorder. release in place: select
+  // press, move over another row that takes it, release: reorder. release in place: select
   // held: what a drag from another program opens here
   reorder(el, kind, id, group, index, t, select, move, menu, held) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
-    const target = p && p.kind === kind && p.group === group && p.id !== id && this.over === id;
+    const target = p && takes(p, kind, group) && p.id !== id && this.over === id;
     return el.relative()
       .when(Boolean(p) && p.id === id && this.over !== id, (e) => e.opacity(0.5))
       .when(Boolean(target), (e) => e.child(
@@ -226,7 +248,7 @@ export default class DactylStudioSidebar extends View {
         if (!ev.pressed_button) this.pressed = null;
         const cur = this.pressed;
         if (!cur) return;
-        const over = cur.kind === kind && cur.group === group ? id : null;
+        const over = takes(cur, kind, group) ? id : null;
         if (this.over !== over) { this.over = over; cx.notify(); }
       })
       .on_mouse_up("left", (e, cx) => {
@@ -234,7 +256,29 @@ export default class DactylStudioSidebar extends View {
         this.pressed = null;
         this.over = null;
         if (from && from.id === id) select(e);
-        else if (from && over === id && from.kind === kind && from.group === group) move(from.id);
+        else if (from && over === id && takes(from, kind, group)) move(from, cx);
+        cx.notify();
+      });
+  }
+
+  // a session let go on a group's name goes into that group
+  intoGroup(el, section, t) {
+    const key = `into-${section}`;
+    const from = this.pressed;
+    return el
+      .when(Boolean(from) && this.over === key, (e) => e.rounded(8).bg(t.selected).text_color(t.foreground))
+      .on_mouse_move((ev, cx) => {
+        if (!ev.pressed_button) this.pressed = null;
+        const cur = this.pressed;
+        if (!cur) return;
+        const over = takes(cur, "space", `/${section}`) && cur.group !== `/${section}` ? key : null;
+        if (this.over !== over) { this.over = over; cx.notify(); }
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const cur = this.pressed, over = this.over;
+        if (!cur) return;
+        this.pressed = this.over = null;
+        if (over === key) this.toGroup(cur.id, groupOf(section), cx);
         cx.notify();
       });
   }
@@ -305,7 +349,7 @@ export default class DactylStudioSidebar extends View {
           if (!space.active) run("space.select", { id: space.id });
           run("tab.select", { id: tab.id });
         },
-        (from) => run("tab.move", { id: from, index: tab.index }),
+        (from) => run("tab.move", { id: from.id, index: tab.index }),
         () => this.menu("tab", { id: tab.id, space: space.id }),
         away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active });
       };
@@ -423,7 +467,7 @@ export default class DactylStudioSidebar extends View {
           const roll = folded ? mostUrgent(sp.map((s) => summaries.get(s.id)).filter(Boolean)) : null;
           const mark = roll ? rowMark(roll.state, t) : null;
           rows.push(
-            h_flex().id(`${mkey}-${k}`).w_full().h(34).px(8).pt(8).pb(4).gap(6).items_center().flex_none()
+            this.intoGroup(h_flex().id(`${mkey}-${k}`), k, t).w_full().h(34).px(8).pt(8).pb(4).gap(6).items_center().flex_none()
               .text_color(t.dim).hover((s) => s.text_color(t.foreground))
               .on_mouse_down("right", () => this.menu("group", { id: gid }))
               .on_click((_e, cx) => this.foldGroup(gid, cx))

@@ -31,6 +31,7 @@ mods() {
   node clients/linux/tools/test-colors.mjs
   node clients/linux/tools/test-field.mjs
   node clients/linux/tools/test-hold.mjs
+  node clients/linux/tools/test-regroup.mjs
   node clients/linux/tools/test-files.mjs
   node clients/linux/tools/test-icons.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
