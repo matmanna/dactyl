@@ -43,6 +43,7 @@
     "A session's right-click menu can open, create, rename and delete git worktrees.",
     "Deleting a worktree takes a new press: a held key or a double click no longer answers for you. One with another worktree inside it is refused.",
     "Dragging tabs and panes also works within another machine and within a Rex server.",
-    "The worktree list opens in a repository with very many worktrees, where it showed no rows, and it scrolls with the wheel and a scrollbar."
+    "The worktree list opens in a repository with very many worktrees, where it showed no rows, and it scrolls with the wheel and a scrollbar.",
+    "A browser pane only one or two rows high no longer squashes the page or draws it over the address."
   ]
 }
