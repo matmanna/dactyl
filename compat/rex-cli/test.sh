@@ -1656,14 +1656,14 @@ sys.exit(rex.main(sys.argv[1:]))
 EOF
 late() { "${NOAPP[@]}" LATE_REX="$HERE/rex" LATE_CLOSES="$1" python3 -B "$D/late.py" "${@:2}" >/dev/null 2>&1; }
 listed() { R api call doc.get '{"name":"herdr-app"}' | grep -c "\"${1#block:}\""; }
-fresh() { LATE="$(R new "$1" --window w1 --json -- sleep 600 | J "d['block_ids'][0]")"; W2="$(R window new -s "$1" w2 --json -- sleep 600 | J "d['block_ids'][0]")"; W3="$(R window new -s "$1" w3 --json -- sleep 600 | J "d['block_ids'][0]")"; }
+fresh() { LATE="$(R new "$1" --window w1 --json -- sleep 600 | J "d['block_ids'][0]")"; W2="$(R window new -s "$1" w2 --json -- sleep 600 | J "d['block_ids'][0]")"; W3="$(R window new -s "$1" w3 --json -- sleep 600 | J "d['block_ids'][0]")"; LATE_IN="session:$(in_session "$W3")"; }
 n=0
 while IFS= read -r words; do
   n=$((n + 1))
   fresh "late$n"
   eval "late \"\$LATE\" $words"
   eq "a block that closed meanwhile does not come back: $words" "$(listed "$LATE")" "0"
-  R session kill "late$n"
+  R session kill "$LATE_IN"
 done <<'EOF'
 window move -s late$n w2 --to spare
 window move -s late$n w2 --index 1

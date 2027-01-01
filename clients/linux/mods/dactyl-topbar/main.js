@@ -32,7 +32,7 @@ import { Drops } from "./dactyl-drops.js";
 import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
 import { pullTab, heldPane, holdPane, aimBar } from "./dactyl-pull.js";
-import { heldInto, holdInto, dropInto } from "./dactyl-into.js";
+import { heldInto, holdInto, startInto, dropInto, clearInto } from "./dactyl-into.js";
 import { move } from "./dactyl-moves.js";
 import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
@@ -101,7 +101,7 @@ export default class DactylTopbar extends View {
   init(_props, cx) {
     if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
-    if (!checking()) { holdPane(null); holdInto(null); }
+    if (!checking()) { holdPane(null); clearInto(); }
     this.fold = new SideFold();
     repeat(cx, 450, (cx) => {
       this.fold.resized();
@@ -192,7 +192,8 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.move(e)) {
       // escape only reaches the bar while it has the keyboard
       this.tabKeys.focus();
-      holdInto({ tab: this.tabDrag.id, home: this.tabDrag.space, over: null });
+      const waited = startInto({ tab: this.tabDrag.id }, this.tabDrag.space);
+      if (waited) move(waited);
       this.scrollTabs(cx);
     }
     if (this.tabDrag.on && pullTab({ id: this.tabDrag.id }, e)) this.tabDrag.stop();

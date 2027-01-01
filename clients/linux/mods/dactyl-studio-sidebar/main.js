@@ -16,7 +16,7 @@ import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
-import { markedInto, heldInto, holdInto, dropInto, seenInto, aimInto, whyNotInto } from "./dactyl-into.js";
+import { markedInto, heldInto, holdInto, startInto, dropInto, seenInto, staleInto, clearInto, aimInto, whyNotInto } from "./dactyl-into.js";
 import { move } from "./dactyl-moves.js";
 import { SLOP } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
@@ -230,7 +230,8 @@ export default class DactylStudioSidebar extends View {
     const p = this.pressed;
     if (this.carrying || p?.kind !== "tab" || Math.hypot(e.position.x - p.at.x, e.position.y - p.at.y) < SLOP) return;
     this.carrying = true;
-    holdInto({ tab: p.id, home: p.group, over: null });
+    const waited = startInto({ tab: p.id }, p.group);
+    if (waited) move(waited);
     cx.notify();
   }
 
@@ -427,6 +428,7 @@ export default class DactylStudioSidebar extends View {
     }
     this.tellBar();
     this.into = markedInto();
+    if (staleInto()) cx.timer.after(0, () => { if (staleInto()) clearInto(); });
     const over = this.into?.over;
     if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();

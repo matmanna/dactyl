@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rexlayout on documents alone, with no dactyl-core"""
-import copy, json, os, pty, select, shutil, signal, sys, tempfile, time
+import copy, json, os, pty, random, select, shutil, signal, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -191,7 +191,8 @@ check("panes that changed places since stop an undo", refused(lambda: rexlayout.
 class Store:
     """a core that holds one document"""
 
-    def __init__(self, value, fail=0, rival=None):
+    def __init__(self, value, fail=0, rival=None, error=RuntimeError):
+        self.error = error
         self.value, self.version, self.fail, self.rival, self.sets = value, 1, fail, rival, 0
 
     def __call__(self, method, params):
@@ -203,13 +204,36 @@ class Store:
             if self.rival:
                 self.rival(self.value)
                 self.version += 1
-            raise RuntimeError("version")
+            raise self.error("version")
         self.value, self.version = params["value"], self.version + 1
         return {"version": self.version}
 
 
 core = Store(desk(term("t1"), term("t2")), fail=99)
 before = copy.deepcopy(core.value)
+
+
+class Late(Exception):
+    kind = "conflict"
+
+
+def slept(fail, error):
+    """how often an edit wrote and the longest it could have waited, with a core that refuses `fail` writes"""
+    core, naps = Store(desk(term("t1"), term("t2")), fail=fail, error=error), []
+    uniform, sleep, random.uniform, time.sleep = random.uniform, time.sleep, lambda low, high: high, naps.append
+    try:
+        rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right"))
+        return core.sets, naps
+    except error:
+        return None, naps
+    finally:
+        random.uniform, time.sleep = uniform, sleep
+
+
+check("a write that came too late waits before the next, a little longer each time", slept(3, Late) == (4, [0.02, 0.04, 0.08]), slept(3, Late))
+check("nine of them are got over, in under a second", slept(9, Late)[0] == 10 and sum(slept(9, Late)[1]) < 0.7, slept(9, Late))
+check("the tenth is told", slept(10, Late)[0] is None)
+check("any other failure is tried again at once, and not as often", slept(5, RuntimeError) == (6, []) and slept(6, RuntimeError) == (None, []), slept(5, RuntimeError))
 try:
     rexlayout.edit(core, lambda d: rexlayout.join(d, "tab1", "t1", "right"))
     check("a write that fails is told", False)

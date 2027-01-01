@@ -6,7 +6,7 @@ import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdP
 import { pictureOf, treeOf, seenIn } from "./dactyl-picture.js";
 import { move } from "./dactyl-moves.js";
 import { nameOn } from "./dactyl-movejob.js";
-import { heldInto, holdInto, dropInto, whyNotInto } from "./dactyl-into.js";
+import { heldInto, holdInto, startInto, dropInto, whyNotInto } from "./dactyl-into.js";
 import { onPopover } from "./dactyl-look.js";
 import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
@@ -129,7 +129,10 @@ export default class DactylPull extends View {
 
   // the lists show where the pane would go
   tell(list) {
-    if (this.phase === "drag" && !heldInto()) holdInto({ ...this.held(), home: homeOf(this.tab ?? this.own().tab)?.id, over: null });
+    if (this.phase === "drag" && !heldInto()) {
+      const waited = startInto(this.held(), homeOf(this.tab ?? this.own().tab)?.id);
+      if (waited) move(waited);
+    }
     if (!this.pane || this.phase !== "drag") return;
     if (!list || this.why) return holdPane(null);
     if (heldPane()) return;

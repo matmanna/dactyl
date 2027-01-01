@@ -5,22 +5,36 @@ import { serverIdOf } from "./dactyl-rexhost.js";
 
 const HELD = "dactyl.into";
 const FAR = 24;
+const WAITS = 1000;
 export const SAME = "It is in that session already";
 
 // { tab or pane, home, over, seen, dropped }. the holder sets what and its home, the sidebar what it is over and has drawn as the target
-export const markedInto = () => shared(HELD) ?? null;
+// a drop that was not drawn soon, as in a window that was hidden, would surprise later
+export const staleInto = () => Boolean(shared(HELD)?.dropped) && !(Math.abs(Date.now() - shared(HELD).dropped) < WAITS);
+export const markedInto = () => (staleInto() ? null : shared(HELD) ?? null);
 export const heldInto = () => (markedInto()?.dropped ? null : markedInto());
 export function holdInto(next) {
   if (JSON.stringify(heldInto()) !== JSON.stringify(next)) setShared(HELD, next);
 }
 
+export function clearInto() {
+  if (shared(HELD)) setShared(HELD, null);
+}
+
 const jobOf = ({ tab, pane, over }) => (tab ? { tab, into: over } : { pane, into: over });
+
+// begins a hold. returns the move of the drop before it, if that still waits to be drawn
+export function startInto(it, home) {
+  const before = markedInto();
+  setShared(HELD, { ...it, home, over: null });
+  return before?.dropped ? jobOf(before) : null;
+}
 
 // what a release does: the move, or null. a session not drawn as the target yet gets it once it is, unless the pointer hardly moved
 export function dropInto(moved = FAR) {
   const held = heldInto();
   const ready = Boolean(held?.over) && held.seen === held.over;
-  if (held?.over && !ready && moved >= FAR) setShared(HELD, { ...held, dropped: true });
+  if (held?.over && !ready && moved >= FAR) setShared(HELD, { ...held, dropped: Date.now() });
   else holdInto(null);
   return ready ? jobOf(held) : null;
 }

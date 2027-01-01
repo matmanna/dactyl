@@ -220,10 +220,14 @@ def _label(blocks, key):
     return next((b["rec"]["labels"][key] for b in blocks if (b["rec"].get("labels") or {}).get(key)), None)
 
 
+# the longest wait before each further try, 0.62 s in all: a lua host does nothing else meanwhile
+WAITS = (0.02, 0.04) + (0.08,) * 7
+
+
 def edit(call, change, name=DOC):
     """apply change(document) and write it back, again if someone else wrote first"""
-    import copy
-    for attempt in range(6):
+    import copy, random, time
+    for attempt in range(len(WAITS) + 1):
         got = call("doc.get", {"name": name}) or {}
         value = got.get("value") if isinstance(got.get("value"), dict) else {}
         before = json.dumps(value, sort_keys=True)
@@ -236,9 +240,13 @@ def edit(call, change, name=DOC):
         try:
             done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
         except Exception as e:
+            late = getattr(e, "kind", None) == "conflict"
             # final: it is known not to be another writer
-            if attempt == 5 or getattr(e, "final", False):
+            if attempt == (len(WAITS) if late else 5) or getattr(e, "final", False):
                 raise
+            # writers that start together would meet again
+            if late:
+                time.sleep(random.uniform(0, WAITS[attempt]))
             continue
         return result, (done or {}).get("version") or (got.get("version") or 0) + 1
 

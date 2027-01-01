@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """a machine's layout changed over a connection that drops, stalls or is shared with another writer"""
+import hashlib
 import json
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -69,8 +72,7 @@ def change(core):
     except Main.Fail as e:
         return f"exit {e.code}"
     finally:
-        if there.turn:
-            there.turn.close()
+        there.end_turn()
     return core.value["n"]
 
 
@@ -120,9 +122,21 @@ class Slow(Core):
 with tempfile.TemporaryDirectory() as run:
     os.environ["XDG_RUNTIME_DIR"] = run
     core, got = Slow(), []
-    each = [threading.Thread(target=lambda: got.append(change(core))) for _ in range(12)]
+    each = [threading.Thread(target=lambda: got.append(change(core))) for _ in range(16)]
     [t.start() for t in each]
     [t.join() for t in each]
-    check("twelve at once over a slow line all land", core.value["n"] == 12 and not [g for g in got if isinstance(g, str)], (core.value, got))
+    check("sixteen at once over a slow line all land", core.value["n"] == 16 and not [g for g in got if isinstance(g, str)], (core.value, got))
+    name = os.path.join(run, "dactyl-layout-" + hashlib.sha256(b"box").hexdigest()[:16])
+    holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys, time; f = open(sys.argv[1], 'a'); fcntl.flock(f, 2); print(flush=True); time.sleep(60)", name], stdout=subprocess.PIPE)
+    holder.stdout.readline()
+    holder.send_signal(signal.SIGSTOP)
+    machinelayout.TURN, began = 0.3, time.monotonic()
+    got = change(Core(rival=10))
+    check("a stopped command that has the turn holds nobody up for long", got == 11 and 0.3 <= time.monotonic() - began < 2, got)
+    holder.kill()
+    holder.wait()
+    machinelayout.TURN, began = 30, time.monotonic()
+    got = change(Core(rival=10))
+    check("one that is killed gives it back", got == 11 and time.monotonic() - began < 2, got)
 print(f"passed: {passed}, failed: {failed}")
 sys.exit(1 if failed else 0)

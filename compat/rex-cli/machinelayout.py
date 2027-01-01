@@ -7,7 +7,6 @@ import copy
 import fcntl
 import hashlib
 import os
-import random
 import re
 import time
 
@@ -15,6 +14,8 @@ import rexhosts
 
 # seconds to find out what became of a change whose answer was lost
 FOLLOW = 12
+# seconds to wait for the other commands of this computer, and then go on without a turn
+TURN = 6
 LOST = "unavailable", "unreachable", "timeout", ""
 
 
@@ -57,12 +58,13 @@ class There:
         end = None
         while True:
             try:
-                return self.core.call("doc.set", params)
+                done = self.core.call("doc.set", params)
+                self.end_turn()
+                return done
             except self.main.Fail as e:
                 kind = getattr(e, "kind", "")
                 if kind == "conflict" and end is None:
                     self.take_turn()
-                    time.sleep(random.random() * 0.2)
                     raise
                 # a repeated write meets its own first one as a conflict
                 if kind != "conflict" and kind not in LOST:
@@ -75,25 +77,36 @@ class There:
             if now.get("version") != params["version"] + 1:
                 raise self.unsure()
             if same(now.get("value"), params["value"]):
+                self.end_turn()
                 return {"version": now["version"]}
             # another writer had that version, so this one was not taken
-            raise self.main.Fail(self.main.FAILED, "rex: the layout changed meanwhile")
+            late = self.main.Fail(self.main.FAILED, "rex: the layout changed meanwhile")
+            late.kind = "conflict"
+            raise late
 
     def take_turn(self):
-        """after a conflict, one command of this computer at a time. a slow line makes them meet each other every time"""
+        """after a conflict, one command of this computer at a time. on a slow line more than ten would run out of tries"""
         folder = os.environ.get("XDG_RUNTIME_DIR")
-        if self.turn or not folder:
+        if self.turn is not None or not folder:
             return
         try:
             self.turn = open(os.path.join(folder, "dactyl-layout-" + hashlib.sha256(self.name.encode()).hexdigest()[:16]), "a")
         except OSError:
             return
-        end = time.monotonic() + FOLLOW
+        end = time.monotonic() + TURN
         while time.monotonic() < end:
             try:
                 return fcntl.flock(self.turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 time.sleep(0.05)
+        # a stopped holder keeps its turn
+        self.turn.close()
+        self.turn = False
+
+    def end_turn(self):
+        if self.turn:
+            self.turn.close()
+            self.turn = None
 
     def look(self, name, end):
         while time.monotonic() < end:
@@ -109,8 +122,7 @@ class There:
         return e
 
     def close(self):
-        if self.turn:
-            self.turn.close()
+        self.end_turn()
         self.core.close()
 
 
