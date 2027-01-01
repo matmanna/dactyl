@@ -307,7 +307,10 @@ export default class DactylMenu extends View {
     if (this.inWorktrees) return this.inWorktrees;
     const space = spaces().find((s) => s.id === id);
     const local = space && !space.machine && !serverIdOf(space);
-    const current = this.of[id];
+    const target = props()?.target ?? {};
+    // a worktree can show in a group it has only by following its repository
+    const raw = target.group !== undefined ? target.group : this.of[id];
+    const current = this.groups.some((g) => g.id === raw) ? raw : null;
     const out = [
       { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
       { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: id }) },
@@ -321,14 +324,18 @@ export default class DactylMenu extends View {
         g.list.push({ id: gid, name, color: null, folded: false });
         g.of[id] = gid;
       }, cx) });
-      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, null)) });
+      if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => regroup(d, id, target.unfollow ?? null)) });
     }
     // the sidebar says whether this worktree sits in its project or was taken out
-    const project = props()?.target?.project;
-    if (local && project) {
-      out.push(project === "in"
-        ? { label: "Move out of project", work: () => editProjects((p) => mark(p.apart, id, true)) }
-        : { label: "Move back to project", work: async () => { await editProjects((p) => mark(p.apart, id, false)); await editGroups((g) => regroup(g, id, null)); } });
+    const { project, out: leave } = target;
+    if (local && project === "in") {
+      out.push({ label: "Move out of project", work: async () => {
+        await editProjects((p) => mark(p.apart, id, true));
+        await editGroups((g) => regroup(g, id, leave?.group ?? null));
+        for (const m of leave?.moves ?? []) run("space.move", m);
+      } });
+    } else if (local && project === "out") {
+      out.push({ label: "Move back to project", work: async () => { await editProjects((p) => mark(p.apart, id, false)); await editGroups((g) => regroup(g, id, null)); } });
     }
     if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: (cx) => this.showWorktrees(cx) });
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });

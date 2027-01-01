@@ -22,7 +22,7 @@ import { move } from "./dactyl-moves.js";
 import { SLOP } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { editGroups, regroup } from "./dactyl-groups.js";
-import { Repos, editProjects, groupsOf, mark as setMark, nest, projectsFile, readProjects } from "./dactyl-projects.js";
+import { Repos, dropPlan, editProjects, groupsOf, mark as setMark, nest, outMoves, projectsFile, readProjects, remembered } from "./dactyl-projects.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
 import { whole } from "./dactyl-retry.js";
@@ -86,7 +86,11 @@ export default class DactylStudioSidebar extends View {
     this.repos = new Repos();
     this.folderOf = new Map();
     this.about = new Map();
-    this.projects = { apart: {}, shut: {} };
+    this.projects = { apart: {}, shut: {}, home: {} };
+    this.loaded = {};
+    this.ids = [];
+    this.visible = [];
+    this.drop = null;
     this.projectsRev = null;
     this.loadProjects(cx);
     this.recency = new Recency();
@@ -106,8 +110,8 @@ export default class DactylStudioSidebar extends View {
     this.filter = newField(cx, { placeholder: "Filter sessions" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("submit", (_e, cx) => {
-      const first = eachOnce(spaces()).find((s) => matchesFilter(s, this.needle(), this.repoOf(s)));
-      if (first) run("space.select", { id: first.id });
+      const [first] = this.visible;
+      if (first) run("space.select", { id: first });
       this.endFilter(cx);
     });
     this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
@@ -144,7 +148,10 @@ export default class DactylStudioSidebar extends View {
 
   loadProjects(cx) {
     cx.spawn(async (cx) => {
-      try { this.projects = readProjects(await readTextFile(projectsFile())); } catch {}
+      try {
+        this.projects = readProjects(await readTextFile(projectsFile()));
+        this.loaded.projects = true;
+      } catch {}
       cx.notify();
     });
   }
@@ -168,26 +175,49 @@ export default class DactylStudioSidebar extends View {
     this.saveProjects((p) => setMark(p.shut, key, shut), cx);
   }
 
+  // what letting the session go on that row would do. a row of another machine just takes its place
+  plan(from, to) {
+    if (this.about.get(from)?.unit) return dropPlan(from, to, this.ids, this.about);
+    const all = eachOnce(spaces());
+    const [a, b] = [from, to].map((id) => all.find((s) => s.id === id));
+    return a && b && a !== b ? { moves: [{ id: from, index: b.index }], line: { id: to, edge: a.index < b.index ? "bottom" : "top" } } : null;
+  }
+
   // a session let go on another row. a worktree let go outside its project stays out of it
   onto(from, space, section, cx) {
+    const plan = this.plan(from.id, space.id);
+    if (!plan) return;
+    const move = () => { for (const m of plan.moves) run("space.move", m); };
     const dragged = this.about.get(from.id);
     const target = this.about.get(space.id);
-    const apart = this.projects.apart;
-    const joins = Boolean(dragged?.linked) && target?.repo === dragged.repo && !(target.linked && apart[space.id]);
-    const inside = joins || (!apart[from.id] && Boolean(dragged?.repo) && target?.repo === dragged.repo);
-    // outsiders land before or after the whole project
-    const index = (!inside && target?.anchor) || space.index;
-    const move = () => run("space.move", { id: from.id, index });
-    const same = from.group === `${machineOf(space)}/${section}`;
-    if (dragged?.linked && Boolean(apart[from.id]) === joins) {
-      this.saveProjects((p) => setMark(p.apart, from.id, !joins), cx);
-      // back under its repository's session it follows that one's group again
-      const group = joins && !target.headed ? null : groupOf(section);
-      if ((this.groups.of[from.id] ?? null) !== group) return this.toGroup(from.id, group, cx, move);
-      return move();
-    }
-    if (same) move();
-    else this.toGroup(from.id, groupOf(section), cx, move);
+    if (!dragged) return move();
+    if (plan.leave || plan.join) this.saveProjects((p) => setMark(p.apart, from.id, Boolean(plan.leave)), cx);
+    const desired = target.section;
+    let group;
+    // back in its project it follows its repository's group again, where that is where it was let go
+    if (plan.join) group = desired === target.follows ? null : desired ?? "none";
+    else if (plan.leave || dragged.section !== desired) group = desired;
+    if (group === undefined || (this.groups.of[from.id] ?? null) === group) return move();
+    this.toGroup(from.id, group, cx, move);
+  }
+
+  // what the session menu needs to know of a row
+  menuFacts(id, project) {
+    const about = this.about.get(id);
+    if (!about) return {};
+    const out = project === "in" ? { moves: outMoves(id, this.ids, this.about), group: about.section } : null;
+    return { group: about.section, unfollow: about.follows ? "none" : null, ...(project ? { project } : {}), ...(out ? { out } : {}) };
+  }
+
+  // the group of each repository's session, for when it is closed
+  remember(local, cx) {
+    if (!this.loaded.groups || !this.loaded.projects || checking()) return;
+    const home = remembered(local, (s) => this.repoOf(s), this.groups, this.projects.home);
+    if (!home) return;
+    this.projects.home = home;
+    cx.spawn(async () => {
+      try { await editProjects((p) => { p.home = home; }); } catch {}
+    });
   }
 
   rowStack(space, allPanes, t, tucked) {
@@ -204,7 +234,7 @@ export default class DactylStudioSidebar extends View {
     // the row of a lone tab stands for that tab
     const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
-    const active = space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space));
+    const active = Boolean(at.holds) || (space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)));
     const name = space.name ?? pathLabel(space) ?? "session";
     const p = pathLabel(space);
     const state = status?.state ?? null;
@@ -244,7 +274,7 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${machineOf(space)}/${section}`, space.index, t,
       (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
       (from, cx) => this.onto(from, space, section, cx),
-      () => this.menu("space", { id: space.id, ...(at.project ? { project: at.project } : {}) }),
+      () => this.menu("space", { id: space.id, ...this.menuFacts(space.id, at.project) }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });
   }
 
@@ -263,10 +293,13 @@ export default class DactylStudioSidebar extends View {
   }
 
   // worktrees of a repository with no session of its own here
-  headRow(block, shut, roll, t, leaving) {
+  headRow(block, shut, roll, holds, t, leaving) {
     const mark = shut ? rowMark(roll, t) : null;
     return h_flex().id(`repo-${block.head}`).w_full().h(HEAD_H).px(8).gap(6).items_center().flex_none().text_color(t.dim)
+      .when(holds, (e) => e.rounded(14).bg(t.raised).text_color(t.foreground))
       .hover((s) => s.text_color(t.foreground))
+      // nothing is let go on a heading, so no line is left pointing elsewhere
+      .on_mouse_move((_e, cx) => { if (this.pressed && this.over !== null) { this.over = null; cx.notify(); } })
       .on_click((_e, cx) => { if (!leaving) this.shutProject(block.key, cx); })
       .child(div().min_w(0).truncate().text_size(12).child(block.name))
       .child(svg(`mods/dactyl-studio-sidebar/${shut ? "chevron-right" : "chevron-down"}.svg`).size(10).flex_none())
@@ -275,33 +308,46 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(mark), (e) => e.child(mark));
   }
 
-  // one section as the list draws it, top to bottom
-  entries(sp, summaries, needle) {
+  // one section as the list draws it, top to bottom, and what a drag needs to know of each row
+  entries(sp, summaries, needle, section) {
     const out = [];
     const { apart, shut } = this.projects;
-    const here = (s) => !machineOf(s);
-    for (const block of nest(sp, (s) => (here(s) ? this.repoOf(s) : null), apart)) {
+    const repoOf = (s) => (machineOf(s) ? null : this.repoOf(s));
+    for (const block of nest(sp, repoOf, apart)) {
       // a filter looks inside hidden projects too
       const hidden = Boolean(block.kids.length && shut[block.key] && !needle);
       const roll = block.kids.length ? mostUrgent(block.kids.map((s) => summaries.get(s.id)).filter(Boolean))?.state : null;
-      const anchor = (block.space ?? block.kids[0]).index;
-      const note = (s, extra) => {
-        const r = here(s) ? this.repoOf(s) : null;
-        this.about.set(s.id, { ...this.about.get(s.id), repo: r?.key ?? null, linked: Boolean(r?.linked), ...extra });
+      const holds = hidden && block.kids.some((s) => s.active);
+      const heading = block.head ? `repo-${block.head}@${section}` : null;
+      const first = heading ?? block.space.id;
+      const last = hidden || !block.kids.length ? first : block.kids.at(-1).id;
+      const unit = { head: block.space?.id ?? null, kids: block.kids.map((s) => s.id), key: block.key, first, last };
+      const note = (s) => {
+        if (machineOf(s)) return;
+        const r = repoOf(s);
+        this.about.set(s.id, { ...this.about.get(s.id), repo: r?.key ?? null, linked: Boolean(r?.linked), apart: Boolean(apart[s.id]), section, unit, hidden: false });
       };
-      if (block.head) out.push({ head: block, shut: hidden, roll });
+      if (heading) out.push({ head: block, id: heading, shut: hidden, roll, holds });
       else {
-        const r = here(block.space) ? this.repoOf(block.space) : null;
-        const project = r?.linked && apart[block.space.id] ? "out" : null;
-        note(block.space, { anchor, hidden: false });
-        out.push({ space: block.space, at: { key: block.key, kids: block.kids, shut: hidden, roll, project } });
+        const project = repoOf(block.space)?.linked && apart[block.space.id] ? "out" : null;
+        note(block.space);
+        out.push({ space: block.space, at: { key: block.key, kids: block.kids, shut: hidden, roll, holds, project } });
       }
       for (const s of block.kids) {
-        note(s, { anchor, hidden, headed: Boolean(block.head) });
-        if (!hidden) out.push({ space: s, at: { nested: true, project: "in" } });
+        note(s);
+        if (hidden) this.about.get(s.id).hidden = true;
+        else out.push({ space: s, at: { nested: true, project: "in" } });
       }
     }
     return out;
+  }
+
+  // the line that says where a dragged session lands
+  dropLine(el, id, t) {
+    const line = this.pressed?.kind === "space" && this.over && this.over !== this.pressed.id ? this.drop?.line : null;
+    if (line?.id !== id) return el;
+    const bar = div().id("drop-line").absolute().left(8).right(8).h(2).rounded(1).bg(t.select ?? t.accent);
+    return el.child(line.edge === "bottom" ? bar.bottom(0) : bar.top(0));
   }
 
   loadGroups(cx) {
@@ -309,6 +355,7 @@ export default class DactylStudioSidebar extends View {
       try {
         const g = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "null");
         this.groups = g && Array.isArray(g.list) ? { list: g.list, of: g.of ?? {} } : { list: [], of: {} };
+        this.loaded.groups = true;
       } catch {}
       cx.notify();
     });
@@ -340,7 +387,7 @@ export default class DactylStudioSidebar extends View {
     cx.spawn(async (cx) => {
       try {
         await editGroups((g) => {
-          if (group && !g.list.some((x) => x.id === group)) throw new Error("The group is no longer there");
+          if (group && group !== "none" && !g.list.some((x) => x.id === group)) throw new Error("The group is no longer there");
           regroup(g, id, group);
         });
         then?.();
@@ -434,7 +481,8 @@ export default class DactylStudioSidebar extends View {
   reorder(el, kind, id, group, index, t, select, move, menu, held) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
-    const target = p && takes(p, kind, group) && p.id !== id && this.over === id;
+    // a session's line is drawn around the project it lands beside
+    const target = kind !== "space" && p && takes(p, kind, group) && p.id !== id && this.over === id;
     return el.relative()
       .when(Boolean(p) && p.id === id && this.over !== id, (e) => e.opacity(0.5))
       .when(Boolean(target), (e) => e.child(
@@ -452,7 +500,11 @@ export default class DactylStudioSidebar extends View {
         if (!ev.pressed_button) this.pressed = null;
         const cur = this.pressed;
         if (!cur) return;
-        const over = takes(cur, kind, group) ? id : null;
+        let over = takes(cur, kind, group) ? id : null;
+        if (over && kind === "space" && cur.id !== id) {
+          this.drop = this.plan(cur.id, id);
+          if (!this.drop) over = null;
+        }
         if (this.over !== over) { this.over = over; cx.notify(); }
       })
       .on_mouse_up("left", (e, cx) => {
@@ -622,8 +674,11 @@ export default class DactylStudioSidebar extends View {
     const allPanes = drawnPanes();
     this.lookUp(everywhere, cx);
     const local = everywhere.filter((s) => !machineOf(s));
-    const shownIn = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart);
-    this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id) }]));
+    this.ids = local.map((s) => s.id);
+    this.remember(local, cx);
+    const { shown: shownIn, follows } = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart, this.projects.home);
+    this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id), follows: follows.get(s.id) ?? null }]));
+    this.visible = [];
     const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s)));
     const agentList = agents();
     const agentsBySpace = new Map();
@@ -710,18 +765,26 @@ export default class DactylStudioSidebar extends View {
         }
         const clipped = this.folds.clips(body, folded, cx);
         const unseen = activity || this.folds.shut(body);
-        const items = this.entries(sp, summaries, needle).map((entry) => {
-          if (entry.head) return { id: `repo-${entry.head.head}`, size: HEAD_H, data: (leaving) => this.headRow(entry.head, entry.shut, entry.roll, t, leaving) };
+        const drawn = this.entries(sp, summaries, needle, gid);
+        if (!folded) this.visible.push(...drawn.filter((entry) => entry.space).map((entry) => entry.space.id));
+        const items = drawn.map((entry) => {
+          if (entry.head) {
+            return { id: `repo-${entry.head.head}`, size: HEAD_H, data: (leaving) => this.dropLine(div().relative().w_full(), entry.id, t)
+              .child(this.headRow(entry.head, entry.shut, entry.roll, entry.holds, t, leaving)) };
+          }
           const { space, at } = entry;
           return {
             id: space.id,
             size: this.blockHeight(space),
-            data: (leaving) => div().id(`session-${space.id}`).w_full()
-              .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(space.id, ev, this.listAt)))
-              .children([
-                this.renderRow(space, summaries.get(space.id), allPanes, t, k, leaving, folded, at),
-                ...this.tabRows(space, allPanes, t, cx, leaving, folded, unseen, at.nested ? INDENT : 0),
-              ]),
+            data: (leaving) => {
+              const el = div().id(`session-${space.id}`).relative().w_full()
+                .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(space.id, ev, this.listAt)))
+                .children([
+                  this.renderRow(space, summaries.get(space.id), allPanes, t, k, leaving, folded, at),
+                  ...this.tabRows(space, allPanes, t, cx, leaving, folded, unseen, at.nested ? INDENT : 0),
+                ]);
+              return leaving ? el : this.dropLine(el, space.id, t);
+            },
           };
         });
         const inner = this.slotted(body, needle, items, cx, folded || activity);
