@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-worktrees.mjs
 // the worktree list driven by its keys: create, rename and delete in scratch repositories, and each refusal
-import { writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, symlinkSync, mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,12 @@ const G = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
+// a person takes a while between two presses
+const { now } = Date;
+let ahead = 0;
+Date.now = () => now() + ahead;
+const wait = (ms) => { ahead += ms; };
+
 let state;
 const reset = () => { state = { shared: {}, spaces: [], panes: [], terminals: [], ran: [], told: [], focus: null }; };
 const session = (id, name, folder, { cwd = folder, foreground = null, named = true } = {}) => {
@@ -28,7 +34,7 @@ const session = (id, name, folder, { cwd = folder, foreground = null, named = tr
 };
 let commands;
 globalThis.H = {
-  checking: () => false, layoutOptions: () => ({}), settings: () => ({}), window: () => ({}), props: () => ({ overlay: "o" }), theme: () => ({ foreground: "#ffffff" }), home: () => out, appHome: () => out, readTextFile: async () => null,
+  checking: () => false, layoutOptions: () => ({}), settings: () => ({}), window: () => ({}), props: () => ({ overlay: "o" }), theme: () => ({ foreground: "#ffffff" }), home: () => out, appHome: () => out, readTextFile: async (p) => (existsSync(p) ? readFileSync(p, "utf8") : null),
   spaces: () => state.spaces, panes: () => state.panes, terminals: () => state.terminals, focused: () => state.focus,
   shared: (k) => state.shared[k] ?? null, setShared: (k, v) => { state.shared[k] = v; },
   notify: (n) => state.told.push(n), closeOverlay: () => { state.closed = true; },
@@ -81,6 +87,17 @@ class Driver {
   }
   draw() { this.view.appear.on = (el) => el; return this.view.render(); }
   async key(name, more = {}) {
+    wait(1000);
+    await this.down(name, more);
+    this.up(name);
+  }
+  up(name) { this.draw().calls.find(([n]) => n === "on_key_up")?.[1]({ key: name.replace("ctrl-", "") }, cx); }
+  async click(id) {
+    const e = { click_count: 1, modifiers: {} };
+    find(this.draw(), id)?.calls.find(([n]) => n === "on_click")[1](e, cx);
+    await settle();
+  }
+  async down(name, more = {}) {
     const [k, control] = name.startsWith("ctrl-") ? [name.slice(5), true] : [name, false];
     const root = this.draw();
     if (k === "enter") (this.view.act?.input ?? this.view.input).enter();
@@ -376,11 +393,174 @@ const commit = (at) => G(at, "commit", "-q", "--allow-empty", "-m", `more ${++sa
   check("and the worktree of the shown session", d.view.problem.startsWith("This session is in that worktree.") && existsSync(folder(at, "docs")), d.view.problem);
   d = await Driver.open(at, ["delete", "s2"]);
   check("else it asks, and deletes nothing yet", d.row().includes("Delete fix/sums?") && existsSync(folder(at, "fix/sums")), d.view.problem);
-  await d.key("enter");
-  check("an enter held from the menu is no answer", d.view.act && existsSync(folder(at, "fix/sums")));
   await d.key("ctrl-d");
   check("the key does it, closes that session, and the list goes on", !existsSync(folder(at, "fix/sums")) && !state.spaces.some((s) => s.id === "s2") && !d.view.problem && d.view.rows()[0].title === "main", d.view.problem);
   d = await Driver.open(at, ["rename", "closed"]);
   check("a session that is gone does not fall back to the shown one", d.view.state === "No folder is open" && !d.view.rows().length, d.view.state);
+}
+// answers that were not meant as one
+const three = () => {
+  const at = repository("cart", "docs", "totals");
+  for (const b of ["cart", "docs", "totals"]) { session(b, b, folder(at, b)); state.spaces.at(-1).tabs[0].active = true; }
+  return at;
+};
+const there = (at) => ["cart", "docs", "totals"].filter((b) => existsSync(folder(at, b))).join();
+{
+  const at = three();
+  const pointer = { x: 300, y: 200 };
+  globalThis.window = { mouse_position: () => ({ ...pointer }), viewport_size: () => ({ width: 1200, height: 700 }) };
+  let d = await Driver.open(at, ["delete", "cart"]);
+  await d.click("dw-both");
+  wait(3000);
+  await d.click("dw-both");
+  check("a click where the menu was clicked deletes nothing", there(at) === "cart,docs,totals" && branches(at).includes("cart"));
+  await d.click("dw-row-0");
+  check("nor does it go to another session", !state.closed && Boolean(d.view.act));
+  pointer.x += 50;
+  await d.click("dw-both");
+  check("once the pointer moved it answers", there(at) === "docs,totals" && !branches(at).includes("cart"), d.view.problem);
+  await d.click("dw-row-0");
+  check("and one more click on that answer goes nowhere", !state.closed);
+  d = await Driver.open(at);
+  await d.pick("docs");
+  wait(1000);
+  await d.click("dw-remove");
+  for (let i = 0; i < 4; i++) { wait(300); await d.click("dw-delete"); }
+  check("clicks in a row are one answer, to the list's own question too", there(at) === "docs,totals");
+  await d.down("ctrl-b");
+  check("a key so soon is none either", there(at) === "docs,totals");
+  wait(600);
+  await d.click("dw-delete");
+  check("a later click is", there(at) === "totals", d.view.problem);
+  delete globalThis.window;
+}
+for (const [system, repeat] of [["x11", (d, k) => d.up(k)], ["wayland", () => {}]]) {
+  const at = three();
+  let d = await Driver.open(at);
+  const hold = async (k, more) => { wait(660); for (let i = 0; i < 60; i++) { repeat(d, k); await d.down(k, more); wait(40); } };
+  const held = system === "x11" ? {} : { is_held: true };
+  await d.pick("cart");
+  await d.down("ctrl-d");
+  await hold("ctrl-d", held);
+  check(`${system}: a held ctrl-d asks once and deletes nothing`, there(at) === "cart,docs,totals" && Boolean(d.view.act), there(at));
+  d.up("ctrl-d");
+  wait(200);
+  await d.down("ctrl-d");
+  await hold("ctrl-d", held);
+  check(`${system}: pressed again and held it deletes that one, and asks about no other`, there(at) === "docs,totals" && !d.view.act, there(at));
+  d.up("ctrl-d");
+  wait(1000);
+
+  d = await Driver.open(at, ["delete", "docs", "enter"]);
+  await hold("enter");
+  check(`${system}: an enter held from the menu answers nothing`, there(at) === "docs,totals" && Boolean(d.view.act));
+  d = await Driver.open(at, ["rename", "docs", "enter"]);
+  await hold("enter");
+  check(`${system}: and ends no rename`, Boolean(d.view.act?.input) && !state.closed);
+  d = await Driver.open(at, ["", "docs", "enter"]);
+  await hold("enter");
+  check(`${system}: and goes nowhere`, !state.closed);
+  d = await Driver.open(at, ["delete", "docs", "enter"]);
+  d.up("enter");
+  await d.key("enter");
+  check(`${system}: let go and pressed, it deletes`, there(at) === "totals", d.view.problem);
+}
+{
+  const at = three();
+  state.panes.find((p) => p.tab === "docs-tab").cwd = folder(at, "cart");
+  let d = await Driver.open(at, ["delete", "cart"]);
+  check("other sessions that close are named", d.view.act.note.includes("and closes the sessions cart and docs."), d.view.act?.note);
+  state.shared["dactyl.worktrees.start"] = { verb: "delete", space: "cart", at: Date.now() - 5000 };
+  state.focus = { cwd: at, space: "home", pane: null };
+  const late = new Driver();
+  late.view = new List();
+  late.view.appear = {};
+  late.view.init(null, cx);
+  await settle();
+  check("a late start still opens for its session, and asks nothing", late.view.cwd === folder(at, "cart") && !late.view.act);
+
+  state.focus = { cwd: at };
+  work.openWorktrees("delete", "totals");
+  d = new Driver();
+  d.view = new List();
+  d.view.appear = {};
+  d.view.init(null, cx);
+  const { exec } = globalThis.H;
+  globalThis.H.exec = (command, args, options) => { if (args.includes("rev-list")) d.view.input.type("docs"); return exec(command, args, options); };
+  await settle();
+  globalThis.H.exec = exec;
+  check("typing while it looks takes the question back", !d.view.act && !d.view.busy);
+  await d.key("enter");
+  check("and enter goes to what was typed", state.closed);
+}
+{
+  const at = three();
+  const job = (b, more = {}) => work.removeWorktree({ path: folder(at, b), main: at, machine: null, branch: b, ...more }, cx).then(() => "", (e) => e.message);
+  G(folder(at, "cart"), "switch", "-qc", "other");
+  check("a worktree that changed its branch since is kept", await job("cart", { withBranch: true }) === "Another branch is checked out there now" && there(at) === "cart,docs,totals");
+  G(at, "worktree", "add", "-q", "--detach", folder(at, "loose"));
+  commit(folder(at, "loose"));
+  check("so is one with new commits on no branch", (await job("loose", { branch: null })).startsWith("It has commits on no branch") && existsSync(folder(at, "loose")));
+
+  G(at, "config", "branch.docs.description", "words");
+  const { exec } = globalThis.H;
+  globalThis.H.exec = async (command, args, options) => {
+    const r = await exec(command, args, options);
+    if (args.includes("rev-list")) G(at, "update-ref", "refs/heads/docs", G(at, "commit-tree", "-p", "main", "-m", "late", "main^{tree}"));
+    return r;
+  };
+  const said = await job("docs", { withBranch: true });
+  globalThis.H.exec = exec;
+  check("a commit made in the last moment keeps its branch", said.startsWith("The worktree is deleted. Its branch docs stays:") && branches(at).includes("docs"), said);
+
+  G(at, "config", "branch.totals.description", "words");
+  check("a deleted branch leaves no settings or log", await job("totals", { withBranch: true }) === "" && !branches(at).includes("totals")
+    && sh("git", ["config", "--get-regexp", "^branch\\.totals"], at).status === 1 && !existsSync(join(at, ".git/logs/refs/heads/totals")));
+}
+{
+  const at = repository("cart", "base");
+  commit(at);
+  writeFileSync(join(folder(at, "base"), "a.txt"), "theirs\n");
+  G(folder(at, "base"), "commit", "-qam", "theirs");
+  writeFileSync(join(folder(at, "cart"), "a.txt"), "ours\n");
+  G(folder(at, "cart"), "commit", "-qam", "ours");
+  G(at, "tag", "kept", "cart");
+  const second = folder(at, "second");
+  G(at, "worktree", "add", "-q", "-f", second, "cart");
+  sh("git", ["rebase", "base"], second);
+  const said = await work.removeWorktree({ path: folder(at, "cart"), main: at, machine: null, branch: "cart", withBranch: true }, cx).catch((e) => e.message);
+  check("a branch being rebased elsewhere is kept", G(second, "branch", "--show-current") === "" && /in use in another worktree/.test(said) && branches(at).includes("cart"), said);
+}
+{
+  const at = repository("outer");
+  writeFileSync(join(at, ".git/info/exclude"), ".trees\n");
+  const inner = join(folder(at, "outer"), ".trees/inner");
+  G(at, "worktree", "add", "-q", "-b", "inner", inner);
+  writeFileSync(join(inner, "new.txt"), "");
+  const d = await Driver.open(at);
+  await d.pick("outer");
+  await d.key("ctrl-d");
+  check("a worktree with another inside is refused", d.view.problem === "Another worktree is inside its folder" && !d.view.act, d.view.problem);
+  const said = await work.removeWorktree({ path: folder(at, "outer"), main: at, machine: null, branch: "outer" }, cx).catch((e) => e.message);
+  check("also when it came after the question", said === "Another worktree is inside its folder" && existsSync(join(inner, "new.txt")), said);
+}
+{
+  const at = three();
+  const link = join(at, "../link");
+  symlinkSync(folder(at, "cart"), link);
+  session("linked", "linked", link);
+  let d = await Driver.open(link, "worktree_delete");
+  check("a folder reached through a link is the worktree you are in", d.view.rows().find((r) => r.here)?.title === "cart");
+  state.panes.push({ pane: "block", tab: "docs-tab", terminal: null, cwd: null });
+  const docs = { ...state.spaces.find((s) => s.id === "docs"), folder: at };
+  check("with a block focused the session is where its terminal is", work.placeOf(docs, { space: "docs", tab: "docs-tab", pane: "block", cwd: null }).cwd === folder(at, "docs"));
+  d = await Driver.open(at);
+  await d.pick("docs");
+  await d.key("ctrl-d");
+  const { load } = d.view;
+  let drawn;
+  d.view.load = async function (cx) { const done = load.call(this, cx); await done; drawn = text(d.draw()); };
+  await d.key("ctrl-d");
+  check("a deleted row's words do not move to the next", there(at) === "cart,totals" && !drawn.includes("Deleting"), drawn);
 }
 finish();

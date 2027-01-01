@@ -185,9 +185,10 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - refused: the main worktree, a locked one, one without a branch or with submodules, a branch checked out in two worktrees, and a name or folder that is taken
 - <Keys>ctrl-d</Keys> says what deleting the selected worktree takes with it, and a second <Keys>ctrl-d</Keys> does it: the folder goes, its session closes and the branch stays
   - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote
-  - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, and one with commits on no branch
+  - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, one with another worktree inside its folder, and one with commits on no branch
+  - the answer has to be a new press: a key still held, a double click or a click right after the question does nothing
 - a session's right-click menu starts from the worktree that session is in
-  - the menu has no `Worktrees...` outside a git repository, and no rename or delete for the main worktree or a locked one
+  - the menu has no `Worktrees...` outside a git repository, and no rename or delete for the main worktree, a locked one, or a session with terminals in more than one worktree. delete is also left out for the worktree you are in
   - delete opens the list with the question already asked; <Keys>ctrl-d</Keys> answers it
 - new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
 - on a remote machine it uses that machine's git. on windows it needs git 2.45 or newer

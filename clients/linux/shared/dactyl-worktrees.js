@@ -127,10 +127,15 @@ export function renameRefusal(w, worktrees) {
   return worktrees.filter((x) => x.branch === w.branch).length > 1 ? `${w.branch} is checked out in another worktree too` : "";
 }
 
-export function deleteRefusal(w, here = false, changed = 0) {
+// git deletes a worktree with whatever lies in the folders it ignores
+export const nestedIn = (w, worktrees) => worktrees.some((x) => x.path !== w.path && !x.missing && within(w.path, x.path));
+export const NESTED = "Another worktree is inside its folder";
+
+export function deleteRefusal(w, worktrees, here = false, changed = 0) {
   if (w.main) return "The main worktree cannot be deleted";
   if (here) return "This session is in that worktree. Switch to another one first.";
   if (w.locked) return "This worktree is locked";
+  if (nestedIn(w, worktrees)) return NESTED;
   return changed ? `Commit or discard its ${changed === 1 ? "change" : `${changed} changes`} first` : "";
 }
 

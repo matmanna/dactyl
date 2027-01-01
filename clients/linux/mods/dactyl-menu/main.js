@@ -20,8 +20,12 @@ import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { aboveBar } from "./dactyl-status.js";
-import { renameRefusal, deleteRefusal } from "./dactyl-worktrees.js";
-import { openWorktrees, placeOf, worktreesOf } from "./dactyl-worktree-work.js";
+import { renameRefusal, deleteRefusal, worktreeAt, titleOf } from "./dactyl-worktrees.js";
+import { openWorktrees, placeOf, worktreesOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
+import { Held } from "./dactyl-held.js";
+
+// how long the worktree rows wait for git before they open without it
+const PATIENCE = 400;
 
 const FILE = () => `${appHome()}/dactyl/groups.json`;
 
@@ -56,6 +60,7 @@ export default class DactylMenu extends View {
     this.mode = "menu";
     this.groups = [];
     this.of = {};
+    this.keys = new Held();
     this.handle = cx.focus_handle();
     // the app draws its own box around a terminal's menu, which cannot open upwards
     if (boxed()) {
@@ -86,24 +91,52 @@ export default class DactylMenu extends View {
     if (!space) return;
     const { cwd, branch } = placeOf(space);
     this.repository = branch ? { worktrees: [], mine: null } : null;
+    this.reading = true;
     cx.spawn(async (cx) => {
-      const found = await worktreesOf(cwd, space.machine).catch(() => null);
-      if (!found) return;
+      const found = await this.readWorktrees(space, cwd).catch(() => null);
+      this.reading = false;
+      if (this.inWorktrees) return;
       const on = this.items()[this.at]?.label;
-      this.repository = found;
+      if (found) this.repository = found;
+      if (this.waiting) return this.showWorktrees(cx);
       if (on) this.at = this.items().findIndex((it) => it.label === on);
       cx.notify();
     });
   }
 
+  async readWorktrees(space, cwd) {
+    const found = await worktreesOf(cwd, space.machine);
+    if (!found?.mine) return found;
+    const shown = shownPlace();
+    const here = shown.machine === (space.machine ?? null) && worktreeAt(found.worktrees, await realFolder(shown.cwd, shown.machine))?.path === found.mine.path;
+    const tabs = new Set(space.tabs.map((t) => t.id));
+    const used = new Set(panes().filter((p) => tabs.has(p.tab)).map((p) => worktreeAt(found.worktrees, p.cwd)?.path).filter(Boolean));
+    return { ...found, here, several: used.size > 1 };
+  }
+
+  // the rows stay as they open
+  showWorktrees(cx) {
+    if (this.reading && !this.waiting) {
+      this.waiting = true;
+      cx.timer.after(PATIENCE, (cx) => this.showWorktrees(cx));
+      return;
+    }
+    if (this.inWorktrees) return;
+    this.inWorktrees = this.worktreeItems(props()?.target?.id);
+    this.at = 0;
+    this.spot.turn();
+    cx.notify();
+  }
+
   worktreeItems(id) {
-    const { worktrees, mine } = this.repository;
-    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => openWorktrees(verb, id) });
+    const { worktrees, mine, here, several } = this.repository;
+    const item = (label, command, verb) => ({ label, key: shortcut(`dactyl-topbar.${command}`), go: () => openWorktrees(verb, id, this.chosenBy) });
+    const one = mine && !several;
     return [
       item("Open worktree", "worktrees", ""),
       item("New worktree", "worktree_new", "new"),
-      ...(mine && !renameRefusal(mine, worktrees) ? [item("Rename worktree", "worktree_rename", "rename")] : []),
-      ...(mine && !deleteRefusal(mine) ? [item("Delete worktree", "worktree_delete", "delete")] : []),
+      ...(one && !renameRefusal(mine, worktrees) ? [item(`Rename worktree ${titleOf(mine)}`, "worktree_rename", "rename")] : []),
+      ...(one && !deleteRefusal(mine, worktrees, here) ? [item(`Delete worktree ${titleOf(mine)}`, "worktree_delete", "delete")] : []),
     ];
   }
 
@@ -249,7 +282,7 @@ export default class DactylMenu extends View {
         { label: "Delete group", sep: true, keep: true, go: (cx) => { this.mode = "delete"; this.spot.turn(); this.handle.focus(); this.stops = new Stops(cx, this.handle); } },
       ];
     }
-    if (this.inWorktrees) return this.worktreeItems(id);
+    if (this.inWorktrees) return this.inWorktrees;
     const space = spaces().find((s) => s.id === id);
     const local = space && !space.machine;
     const current = this.of[id];
@@ -268,12 +301,13 @@ export default class DactylMenu extends View {
       }, cx) });
       if (current) out.push({ label: "Remove from group", work: () => editGroups((d) => { delete d.of[id]; }) });
     }
-    if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: () => { this.inWorktrees = true; this.at = 0; this.spot.turn(); } });
+    if (this.repository) out.push({ label: "Worktrees...", sep: true, keep: true, go: (cx) => this.showWorktrees(cx) });
     out.push({ label: "Close session", sep: true, key: shortcut("space.close"), go: () => askClose("space.close", { id }) });
     return out;
   }
 
-  choose(i, cx) {
+  choose(i, cx, key = null) {
+    this.chosenBy = key;
     const it = this.items()[i];
     if (!it || this.saving) return;
     if (it.work) return this.save(cx, it.work);
@@ -324,10 +358,11 @@ export default class DactylMenu extends View {
     const on = t.accent_foreground ?? "#FFFFFF";
     const labels = list.map((it) => it.label);
     const menu = onTab(box, (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; })
+      .on_key_up((e) => this.keys.up(e))
       .on_key_down((e, cx) => {
         const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;
-        else if (e.key === "enter") this.choose(this.at, cx);
+        else if (e.key === "enter") { if (!this.keys.repeats("enter", e.is_held)) this.choose(this.at, cx, "enter"); }
         else if (e.key === "right" && list[this.at]?.options) this.options(list[this.at]);
         else if (e.key === "escape") this.close();
         else return;
