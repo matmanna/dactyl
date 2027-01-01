@@ -380,5 +380,8 @@ eq("the palette lists the sessions that can take it", [list.pick.entry.title, li
 app.ran = [];
 list.pick.options[0].go();
 eq("choosing one moves it", jobs(), [{ tab: "b", into: "o" }]);
+app.shared["dactyl.palette.start"] = null;
+open({ query: ">", at: Date.now(), where: { place: "session" } });
+eq("a place to open blocks in is for one palette", [app.shared["dactyl.palette.start"], open(app.shared["dactyl.palette.start"]).where], [null, undefined]);
 eq("the next palette is the usual one", [app.shared["dactyl.palette.start"], open(app.shared["dactyl.palette.start"]).pick], [null, null]);
 finish();
