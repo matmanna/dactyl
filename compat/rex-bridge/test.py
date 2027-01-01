@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """runs dactyl-rex against a fake rex server that reports api revision 31 or 57"""
-import base64, fcntl, importlib.machinery, importlib.util, json, os, pty, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
+import base64, contextlib, fcntl, importlib.machinery, importlib.util, io, json, os, pty, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRIDGE = os.path.join(HERE, "dactyl-rex")
@@ -896,6 +896,499 @@ def moved_shells(root):
         os.environ.update(before)
 
 
+class Model:
+    """a rex server's sessions, windows and blocks, for the calls that move them"""
+
+    def __init__(self, rx, sessions):
+        self.rx, self.n, self.asked, self.lacks, self.cut = rx, 0, [], set(), None
+        self.rival, self.probed = None, 0
+        self.ws = type("Ws", (), {"closed": False})()
+        self.sessions = {sid: [[w, self.node(t)] for w, t in windows.items()] for sid, windows in sessions.items()}
+        self.names = {b: b for s in self.sessions.values() for _, t in s for b in self.ids(t)}
+        self.labels = {}
+
+    def node(self, t):
+        return {"block_id": t} if isinstance(t, str) else {"split": {"direction": t[0], "ratio": t[1], "before": self.node(t[2]), "after": self.node(t[3])}}
+
+    def ids(self, t):
+        return [t["block_id"]] if "block_id" in t else self.ids(t["split"]["before"]) + self.ids(t["split"]["after"])
+
+    def shown(self):
+        def plain(t):
+            return t["block_id"] if "block_id" in t else (t["split"]["direction"][0], round(t["split"]["ratio"], 2), plain(t["split"]["before"]), plain(t["split"]["after"]))
+        return {sid: [(self.labels.get(w, w), plain(t)) for w, t in windows] for sid, windows in self.sessions.items()}
+
+    def fail(self, code):
+        raise self.rx.Fail("%s (%s)" % (code, code), code)
+
+    def drop(self, sid, block):
+        from rexmove import without
+        for window in self.sessions[sid]:
+            if block in self.ids(window[1]):
+                window[1] = without(window[1], block)
+                self.sessions[sid] = [w for w in self.sessions[sid] if w[1]]
+                return
+        self.fail("not_found")
+
+    def call(self, method, p=None):
+        p = p or {}
+        if method in self.lacks:
+            self.fail("method_not_found")
+        if method == "session.list":
+            return {"sessions": [{"session_id": s} for s in self.sessions]}
+        if method == "session.view":
+            return {"session_id": p["session_id"], "windows": [{"window_id": w, "label": self.labels.get(w, w), "layers": [{"kind": "tiled", "layout": t, "blocks": [
+                {"block_id": b, "label": self.names[b]} for b in self.ids(t)]}]} for w, t in self.sessions[p["session_id"]]]}
+        if not p:
+            self.probed += 1
+            self.fail("bad_request")
+        self.asked.append(method)
+        if p["session_id"] not in self.sessions or p.get("to_session_id", p["session_id"]) not in self.sessions:
+            self.fail("session_not_found")
+        windows = self.sessions[p["session_id"]]
+        if method == "session.transfer_window":
+            hit = next((w for w in windows if w[0] == p["window_id"]), None) or self.fail("not_found")
+            windows.remove(hit)
+            self.put(self.sessions[p["to_session_id"]], hit, p)
+        elif method == "session.move_window":
+            hit = next((w for w in windows if w[0] == p["window_id"]), None) or self.fail("not_found")
+            windows.remove(hit)
+            self.put(windows, hit, p)
+        elif method == "session.new_window":
+            self.n += 1
+            window, block = "new%d" % self.n, "made%d" % self.n
+            self.names[block], self.labels[window] = p["layout"]["block"]["label"], p.get("window_label", window)
+            windows.append([window, {"block_id": block}])
+            return {"window_id": window, "block_ids": [block]}
+        elif method == "block.close":
+            self.drop(p["session_id"], p["block_id"])
+        elif method == "session.move_block":
+            if not any(p["anchor_block_id"] in self.ids(t) for _, t in windows):
+                self.fail("not_found")
+            self.drop(p["session_id"], p["block_id"])
+            one, two = {"block_id": p["block_id"]}, {"block_id": p["anchor_block_id"]}
+            pair = {"split": {"direction": p["direction"], "ratio": p["ratio"], "before": one if p["side"] == "before" else two, "after": two if p["side"] == "before" else one}}
+
+            def swap(t):
+                if "block_id" in t:
+                    return pair if t["block_id"] == p["anchor_block_id"] else t
+                return {"split": dict(t["split"], before=swap(t["split"]["before"]), after=swap(t["split"]["after"]))}
+            for w in self.sessions[p["session_id"]]:
+                w[1] = swap(w[1])
+        return {}
+
+    def put(self, windows, window, p):
+        at = next((i for i, w in enumerate(windows) if w[0] == p.get("before_window_id")), len(windows))
+        windows.insert(at, window)
+
+    def call_all(self, method, payloads):
+        return [self.call(method, p) for p in payloads]
+
+    def lose(self):
+        self.ws.closed = True
+        raise self.rx.Fail("lost the connection")
+
+    def together(self, calls):
+        cut, self.cut = self.cut, None
+        if cut == "before":
+            self.lose()
+        if self.rival:
+            rival, self.rival = self.rival, None
+            rival()
+        out = []
+        for method, p in calls:
+            try:
+                out.append(self.call(method, p))
+            except self.rx.Fail as e:
+                out.append(e)
+        if cut == "after":
+            self.lose()
+        return out
+
+
+def moved_on_the_server():
+    """windows and blocks moved by calls that keep their programs, taken back, and cut off in between"""
+    import rexmove
+    rx = load_bridge()
+    tree = ("horizontal", 0.3, "a", ("vertical", 0.6, "b", "c"))
+    start = {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e"), "three": "f"}, "s2": {"four": "g"}}
+
+    def server(cut=None, lacks=()):
+        model = Model(rx, start)
+        model.cut, model.lacks = cut, set(lacks)
+
+        def dial():
+            model.ws.closed = False
+            return model
+        return model, rexmove.Mover(rx, model, dial)
+
+    jobs = {
+        "a window to another session": lambda m: m.transfer("two", "s2"),
+        "a window to a place there": lambda m: m.transfer("two", "s2", "four"),
+        "the last window of a session": lambda m: m.transfer("four", "s1"),
+        "a window into a split": lambda m: m.join("three", "above", "c"),
+        "a split window into a split": lambda m: m.join("two", "left", "a", 0.4),
+        "the first of a window to the right": lambda m: m.join("one", "right", "f"),
+        "a block to its own window": lambda m: m.part("b"),
+        "a block in front of another window": lambda m: m.part("a", None, "one", "named"),
+        "a block to another session": lambda m: m.part("c", "s2"),
+    }
+    gone = {}
+    for name, job in jobs.items():
+        results = []
+        for cut in (None, "before", "after"):
+            model, mover = server(cut)
+            was = model.shown()
+            got = job(mover)
+            now = model.shown()
+            results.append(now)
+            model.cut = cut
+            mover.undo(json.loads(json.dumps(got["undo"])))
+            check("%s, and back (cut %s)" % (name, cut), now != was and model.shown() == was, (now, model.shown()))
+            check("%s ends no block (cut %s)" % (name, cut), model.asked.count("block.close") == model.asked.count("session.new_window"), model.asked)
+        check("%s: a cut changes nothing of it" % name, results[0] == results[1] == results[2], results)
+        gone[name] = results[0]
+    check("a split goes in whole, with its sizes", gone["a split window into a split"]["s1"][0][1] == (
+        "h", 0.3, ("h", 0.4, ("h", 0.7, "d", "e"), "a"), ("v", 0.6, "b", "c")), gone["a split window into a split"])
+    check("a block in front stands first and has its name", gone["a block in front of another window"]["s1"][0] == ("named", "a"), gone)
+    check("the last of a session goes last", [w for w, _ in gone["the last window of a session"]["s1"]] == ["one", "two", "three", "four"] and gone["the last window of a session"]["s2"] == [])
+
+    def why(job, **more):
+        model, mover = server(**more)
+        was = model.shown()
+        try:
+            job(mover)
+        except rexmove.Refused as e:
+            return str(e) if model.shown() == was else "changed"
+    old = {"lacks": ["session.transfer_window", "session.move_block"]}
+    check("an older server is refused before anything changes", [why(jobs[n], **old) for n in ("a window to another session", "a window into a split", "a block to another session")] == [
+        "this Rex server cannot move tabs between sessions", "this Rex server cannot move panes", "this Rex server cannot move panes"])
+    check("so is what makes no sense", all(why(j) for j in (lambda m: m.join("one", "left", "a"), lambda m: m.part("f"), lambda m: m.transfer("one", "s1"), lambda m: m.join("four", "left", "a"))))
+
+    model, mover = server()
+    undo = mover.join("three", "above", "c")["undo"]
+    model.call("session.move_block", beside_args("s1", "a", "f"))
+    mover.look()
+    try:
+        mover.undo(undo)
+        said = None
+    except rexmove.Refused as e:
+        said = str(e)
+    check("an undo after another change is refused", said == rexmove.CHANGED, said)
+    model, mover = server()
+    model.cut, mover.dial = "after", None
+    try:
+        mover.transfer("two", "s2")
+        said = None
+    except rexmove.Unsure as e:
+        said = str(e)
+    check("a server that stays away is not guessed about", "not known" in str(said), said)
+
+
+def moved_while_others_change():
+    """a pane that closes, a session that closes or a window that goes at the very moment of a move"""
+    import rexmove
+    rx = load_bridge()
+    tree = ("horizontal", 0.3, "a", ("vertical", 0.6, "b", "c"))
+
+    def server(job, rival, first=None):
+        model = Model(rx, {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e")}, "s2": {"four": "g"}})
+        mover = rexmove.Mover(rx, model, lambda: model)
+        given = first and first(mover)
+        model.rival = lambda: rival(model)
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                got = job(mover, given)
+            except rexmove.Refused as e:
+                got = str(e)
+        return got, model.shown(), model, mover
+
+    def closes(block, sid="s1"):
+        return lambda m: m.call("block.close", {"session_id": sid, "block_id": block})
+
+    join = lambda m, _=None: m.join("one", "left", "d")
+    got, now, model, mover = server(join, closes("b"))
+    check("a tab whose pane closes goes whole without it", isinstance(got, dict) and now["s1"] == [("two", ("h", 0.7, ("h", 0.5, ("h", 0.3, "a", "c"), "d"), "e"))], (got, now))
+    mover.undo(got["undo"])
+    check("and comes back", sorted(t for _, t in model.shown()["s1"]) == [("h", 0.3, "a", "c"), ("h", 0.7, "d", "e")], model.shown())
+    got, now, _, _ = server(join, closes("a"))
+    check("also without its first", now["s1"] == [("two", ("h", 0.7, ("h", 0.5, ("v", 0.6, "b", "c"), "d"), "e"))], (got, now))
+    got, now, _, _ = server(join, closes("d"))
+    check("the pane it goes beside is gone, and so it stays", got == "that pane is closed" and now["s1"] == [("one", ("h", 0.3, "a", ("v", 0.6, "b", "c"))), ("two", "e")], (got, now))
+    got, now, _, _ = server(lambda m, given: m.undo(given["undo"]), closes("b"), join)
+    check("so for taking it back", isinstance(got, dict) and sorted(t for _, t in now["s1"]) == [("h", 0.3, "a", "c"), ("h", 0.7, "d", "e")], (got, now))
+
+    def stuck(model):
+        """c cannot move to the other tab"""
+        call = model.call
+
+        def refuse(method, p=None):
+            away = "a" in model.ids(next(t for w, t in model.sessions["s1"] if w == "two"))
+            return model.fail("conflict") if method == "session.move_block" and p and p["block_id"] == "c" and away else call(method, p)
+        model.call = refuse
+    got, now, _, _ = server(join, stuck)
+    check("a tab that cannot go whole stays whole", got == "the Rex server is busy with it, or the session is full" and sorted(t for _, t in now["s1"]) == [("h", 0.3, "a", ("v", 0.6, "b", "c")), ("h", 0.7, "d", "e")], (got, now))
+
+    got, now, _, _ = server(lambda m, _: m.part("a", "s2"), lambda m: m.sessions.pop("s2"))
+    check("a pane whose new session closes goes back", got == "that session is closed" and now == {"s1": [("one", ("h", 0.3, "a", ("v", 0.6, "b", "c"))), ("two", ("h", 0.7, "d", "e"))]}, (got, now))
+    got, now, _, _ = server(lambda m, given: m.undo(given["undo"]), closes("b"), lambda m: m.part("a", "s2"))
+    check("taken back beside what is left", got is None and now["s1"][0][1] == ("h", 0.3, "a", "c") and len(now["s2"]) == 1, (got, now))
+    got, now, _, _ = server(lambda m, _: m.transfer("two", "s2"), lambda m: [closes(b)(m) for b in "de"])
+    check("a tab that closes is told in plain words", got in ("that tab is closed", "it was closed meanwhile"), got)
+
+    def taken(model):
+        model.call("session.move_block", beside_args("s1", "a", "e"))
+    model = Model(rx, {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e")}})
+    mover = rexmove.Mover(rx, model, lambda: setattr(model.ws, "closed", False) or model)
+    model.cut = None
+    model.rival = lambda: (taken(model), model.lose())
+    got = mover.part("a")
+    check("a window of someone else is not taken for the new one", got["window"] != "two" and ("h", 0.7, "d", "e") in [t for _, t in model.shown()["s1"]], (got, model.shown()))
+
+    model = Model(rx, {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e")}})
+    mover = rexmove.Mover(rx, model, None)
+    look, looks = mover.look, []
+
+    def later():
+        looks.append(1)
+        if len(looks) == 2:
+            for block in "de":
+                closes(block)(model)
+            for block in "abc":
+                closes(block)(model)
+        look()
+    mover.make = lambda calls, done: (model.together(calls()), later(), later())
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            got = mover.join("one", "left", "d")
+        except rexmove.Refused as e:
+            got = str(e)
+    check("one that closes right after it took the tab", got == "that tab is closed", got)
+
+    mover = server(join, lambda m: None)[3]
+    before = mover.ctl.probed
+    mover.can("split"), mover.can("session")
+    check("what a server can do is asked once for a connection", mover.ctl.probed == before, (before, mover.ctl.probed))
+
+
+def others_at_the_same_moment():
+    """what is said of a move that someone else got in the way of, or that the connection broke"""
+    import rexmove
+    rx = load_bridge()
+    tree = ("horizontal", 0.3, "a", ("vertical", 0.6, "b", "c"))
+
+    def server():
+        model = Model(rx, {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e")}, "s2": {"four": "g"}, "s3": {"five": "h"}})
+        return model, rexmove.Mover(rx, model, lambda: setattr(model.ws, "closed", False) or model)
+
+    def said(job):
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return job()
+            except (rexmove.Refused, rexmove.Unsure) as e:
+                return str(e)
+
+    def windows(model, sid="s1"):
+        return {w: sorted(model.ids(t)) for w, t in model.sessions[sid]}
+
+    model, mover = server()
+
+    def split():
+        window, stand = next((w, t["block_id"]) for w, t in model.sessions["s1"] if t.get("block_id", "").startswith("made"))
+        model.names["z"] = "z"
+        for entry in model.sessions["s1"]:
+            if entry[0] == window:
+                entry[1] = {"split": {"direction": "horizontal", "ratio": 0.5, "before": {"block_id": stand}, "after": {"block_id": "z"}}}
+    model.rival = split
+    got = said(lambda: mover.part("a"))
+    check("a pane whose new tab someone splits has moved", isinstance(got, dict) and windows(model)[got["window"]] == ["a", "z"], (got, windows(model)))
+
+    def transfer(window, to="s3"):
+        return lambda model: model.call("session.transfer_window", {"session_id": "s1", "window_id": window, "to_session_id": to})
+
+    for name, rival, job, want in (
+            ("the pane a tab goes beside is in another session", transfer("two"), lambda m: m.join("one", "left", "d"), "that pane was moved meanwhile"),
+            ("the tab that goes is in another session", transfer("one"), lambda m: m.join("one", "left", "d"), "that tab was moved meanwhile"),
+            ("a tab that someone else moves first", transfer("two"), lambda m: m.transfer("two", "s2"), "it was moved meanwhile"),
+            ("a pane that someone else moves first", transfer("one"), lambda m: m.part("a"), "that pane was moved meanwhile")):
+        model, mover = server()
+        model.rival = lambda: rival(model)
+        got = said(lambda: job(mover))
+        check(name, got == want, got)
+
+    busy = "the Rex server is busy with it, or the session is full"
+
+    def stuck(model):
+        """c cannot move to the other tab"""
+        call = model.call
+
+        def refuse(method, p=None):
+            away = "a" in model.ids(next(t for w, t in model.sessions["s1"] if w == "two"))
+            return model.fail("conflict") if method == "session.move_block" and p and p["block_id"] == "c" and away else call(method, p)
+        model.call = refuse
+    whole = lambda model: ["a", "b", "c"] in windows(model).values()
+
+    def writes(spoil):
+        """spoil(number) gives True for a write that the server never gets"""
+        model, mover = server()
+        stuck(model)
+        together, n = model.together, []
+
+        def send(calls):
+            n.append(1)
+            return [] if spoil(model, len(n)) else together(calls)
+        model.together = send
+        return model, mover
+
+    model, mover = writes(lambda model, n: n in (2, 3))
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("a tab that the last write made whole is not said to be torn", got == busy and whole(model), (got, windows(model)))
+
+    model, mover = writes(lambda model, n: n == 2 and model.lose())
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("the connection is made again before a tab is made whole", got == busy and whole(model), (got, windows(model)))
+
+    def cut_after_the_answer(mover, model):
+        look = mover.look
+
+        def looked():
+            if model.ws.closed:
+                raise rx.Fail("lost the connection")
+            look()
+        mover.look = looked
+
+        def make(calls, done):
+            model.together(calls())
+            model.ws.closed = True
+            raise rx.Fail("conflict (conflict)", "conflict")
+        mover.make = make
+
+    model, mover = writes(lambda model, n: False)
+    cut_after_the_answer(mover, model)
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("a cut right after a refusal still leaves the tab whole", got == busy and whole(model), (got, windows(model)))
+    model, mover = writes(lambda model, n: False)
+    cut_after_the_answer(mover, model)
+    mover.dial = None
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("and with no server to reach it is not known", "not known" in str(got), got)
+
+
+def pane_on_its_way():
+    """a terminal that is in no session for a moment, one that ended, and one whose server went"""
+    import rexpane
+    rx = load_bridge()
+
+    def moved(closed, finds):
+        pane = rexpane.Pane.__new__(rexpane.Pane)
+        asked = []
+
+        def locate(ctl, want):
+            asked.append(want)
+            got = finds[min(len(asked), len(finds)) - 1]
+            if isinstance(got, Exception):
+                ctl.ws.closed = got.args[0] == "cut"
+                raise got
+            return got
+        pane.rx = type("Rx", (), {"locate": staticmethod(locate), "Fail": rx.Fail})
+        pane.ctl, pane.data, pane.want = type("Ctl", (), {"ws": type("Ws", (), {"closed": False})()})(), None, "block:a"
+        pane.wake_r, wake_w = os.pipe()
+        pane.drop, pane.quit, pane.code = lambda: None, False, None
+        began = time.monotonic()
+        try:
+            out = pane.moved(closed)
+        except rexpane.Lost:
+            out = "lost"
+        os.close(pane.wake_r), os.close(wake_w)
+        return out, len(asked), time.monotonic() - began
+
+    out, asked, _ = moved(rexpane.Closed(), [None, None, rx.Fail("gone", "not_found"), ("view", "block")])
+    check("a terminal on its way is asked for again", out is True and asked == 4, (out, asked))
+    out, asked, took = moved(rexpane.Closed(True), [None])
+    check("one whose program ended is not", out is False and not asked and took < 0.1, (out, asked, took))
+    out, _, took = moved(rexpane.Closed(), [None])
+    check("one that stays away is closed after a second", out is False and 0.9 < took < 1.5, (out, took))
+    check("and is asked for less and less often", moved(rexpane.Closed(), [None])[1] <= 6, moved(rexpane.Closed(), [None])[1])
+    check("a lost connection is no end", moved(rexpane.Closed(), [None, rx.Fail("cut")])[0] == "lost")
+
+
+def sessions_read_again():
+    """a block with a pane that is in no session, or in two, is on its way"""
+    import rexlink
+    at = lambda *blocks: {"label": "x", "windows": [{"id": "w" + b, "tree": {"b": b, "w": 1}} for b in blocks]}
+    link = rexlink.Link.__new__(rexlink.Link)
+    link.ident, link.known = "s9", {"remote": {"s1": at("a", "b"), "s2": at()}}
+    live = {n: {"state": "live", "labels": {"rex.server": "s9", "rex.block": n}} for n in "ab"}
+    link.records = lambda: live
+    for name, reads, count in (("in none for a moment", [{"s1": at("b"), "s2": at()}, {"s1": at("b"), "s2": at("a")}], 2),
+                               ("in two for a moment", [{"s1": at("a", "b"), "s2": at("a")}, {"s1": at("b"), "s2": at("a")}], 2),
+                               ("all there", [{"s1": at("a", "b"), "s2": at()}], 1), ("one that really closed", [{"s1": at("b"), "s2": at()}] * 9, 4)):
+        seen = []
+        link.remote = lambda: seen.append(1) or reads[len(seen) - 1]
+        got = link.settled()
+        check(name, len(seen) == count and got is reads[count - 1], (name, len(seen)))
+    del live["a"]
+    seen = []
+    link.remote = lambda: seen.append(1) or {"s1": at("b"), "s2": at()}
+    link.settled()
+    check("one without a pane is not waited for", len(seen) == 1, seen)
+
+
+def beside_args(sid, block, anchor):
+    return {"session_id": sid, "block_id": block, "anchor_block_id": anchor, "direction": "horizontal", "side": "after", "ratio": 0.5}
+
+
+def moved_windows(root):
+    """a window that went to another session takes its tab along, and a session it left empty keeps its place"""
+    import rexlink
+    sh = lambda *t: {"id": "x", "type": "row", "children": [{"id": "p" + a, "type": "block", "content": {"terminal": a}} for a in t]}
+    docs = {"value": {"spaces": [
+        {"id": "rxs9-a", "name": "a", "color": "red", "tabs": [{"id": "rxts9-1", "name": "one", "root": sh("t1")}]},
+        {"id": "rxs9-b", "name": "b", "tabs": [{"id": "rxts9-2", "name": "two", "root": sh("t2", "own")}]}, {"id": "mine", "name": "mine", "tabs": []}]}, "version": 1}
+    terms = {a: {"address": a, "state": "live", "labels": {"rex.server": "s9", "rex.block": "block:" + a, "rex.session": "session:" + s, "rex.window": "window:" + w}}
+             for a, s, w in (("t1", "a", "1"), ("t2", "b", "2"))}
+    terms["own"] = {"address": "own", "state": "live", "labels": {}}
+    ended = []
+
+    class Core:
+        def call(self, method, p=None):
+            if method == "doc.get":
+                return json.loads(json.dumps(docs))
+            if method == "doc.set":
+                docs.update(value=p["value"], version=docs["version"] + 1)
+            if method == "terminal.list":
+                return {"terminals": list(terms.values())}
+            if method == "terminal.label":
+                terms[p["terminal"]]["labels"].update(p["labels"])
+            if method in ("terminal.kill", "terminal.run"):
+                ended.append((method, p))
+            return {}
+
+    link = rexlink.Link(None, root, "s9")
+    link.core, link.entry = Core(), {"target": "x"}
+    window = lambda n: {"id": "window:" + n, "label": {"1": "one", "2": "two"}[n], "layout": None, "tree": {"b": "block:t" + n, "w": 1}}
+    remote = lambda a, b: {"session:a": {"label": "a", "windows": [window(n) for n in a]}, "session:b": {"label": "b", "windows": [window(n) for n in b]}}
+    tabs = lambda: [(s["id"], [(t["id"], rexlink.rexlayout.leaves(t["root"])) for t in s["tabs"]]) for s in docs["value"]["spaces"]]
+    link.known["remote"] = remote("1", "2")
+    link.apply(remote("12", ""))
+    check("the tab is in its new session only, with what else was in it", tabs() == [("rxs9-a", [("rxts9-1", ["t1"]), ("rxts9-2", ["t2", "own"])]), ("mine", [])], tabs())
+    check("its terminal says where it is, and goes on", terms["t2"]["labels"]["rex.session"] == "session:a" and terms["t2"]["labels"]["herdr.space"] == "rxs9-a" and not ended, (terms["t2"], ended))
+    link.apply(remote("2", "1"))
+    check("two at once", tabs() == [("rxs9-a", [("rxts9-2", ["t2", "own"])]), ("rxs9-b", [("rxts9-1", ["t1"])]), ("mine", [])], tabs())
+    link.apply(remote("", "12"))
+    check("the first session is left empty", [s for s, _ in tabs()] == ["rxs9-b", "mine"], tabs())
+    link.apply(remote("1", "2"))
+    check("and comes back to its place as it was", tabs()[0] == ("rxs9-a", [("rxts9-1", ["t1"])]) and docs["value"]["spaces"][0]["color"] == "red" and not ended, docs)
+
+    class Ctl:
+        kind = staticmethod(lambda b: "shell")
+    link.ctl = Ctl()
+    views = {"session:a": {"label": "a", "windows": [{"window_id": "window:1", "label": "one", "layers": [{"layout": {"block_id": "block:x"}, "blocks": [
+        {"block_id": "block:x", "label": rexlink.STANDIN + "-12ab"}]}]}]}}
+    link.rx = type("Rx", (), {"views_of": staticmethod(lambda ctl: views), "clean": staticmethod(str)})
+    check("a stand-in never becomes a tab", link.remote()["session:a"]["windows"] == [], link.remote())
+
+
 def main():
     root = tempfile.mkdtemp(prefix="dr")
     env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root,
@@ -961,6 +1454,12 @@ def main():
     core_lines()
     changes_settle()
     moved_tabs(root)
+    moved_on_the_server()
+    moved_while_others_change()
+    others_at_the_same_moment()
+    pane_on_its_way()
+    sessions_read_again()
+    moved_windows(root)
     moved_shells(root)
     shutil.rmtree(root, ignore_errors=True)
     print("passed: %d, failed: %d" % (passed, failed))

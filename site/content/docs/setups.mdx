@@ -117,6 +117,7 @@ dactyl-core machine ls
 what works
 
 - sessions, tabs and splits there, which keep running when you disconnect. `machine ls` warns when they would stop at logout
+- [dragging](/keys) tabs and panes into splits, to their own tab and between that computer's sessions. a window open there shows the change too
 - [worktrees](/agents#worktrees) with that computer's git, and [ports](#ports) forwarded both ways
 - [files and folders](#files) sent there and fetched from there
 
@@ -235,9 +236,15 @@ what works
 
 careful: closing a pane here ends that terminal on the Rex server.
 
+[dragging](/keys) tabs and panes moves them on the Rex server, between its own sessions, with their programs running.
+
+- a session that gives its last tab stays on the Rex server without tabs, and is not in the sidebar. undo brings the tab and the session back
+- a floating pane, or a tab with one, cannot go into a split
+- an older server without the commands for it refuses, and nothing changes
+
 what does not
 
-- zoom, moving a pane to another tab, and reopening a closed pane
+- zoom, and reopening a closed pane
 - Rex's pairing and tailscale connections
 
 more: [the bridge's readme](https://github.com/matmanna/dactyl/blob/main/compat/rex-bridge/README.md)

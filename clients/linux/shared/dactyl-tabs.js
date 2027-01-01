@@ -4,7 +4,7 @@ import { theme, checking, props, shared, setShared, keys } from "herdr";
 
 const CONTEXT = "DactylTabs";
 const BACK = "dactyl-step-back";
-const BACK_CONTEXT = "DactylStepBack";
+export const BACK_CONTEXT = "DactylStepBack";
 const KEYS = [["tab", "dactyl-tab-next", 1], ["shift-tab", "dactyl-tab-back", -1]];
 
 const OWN = [...KEYS.map(([keystroke, action]) => [keystroke, action, CONTEXT]), ["escape", BACK, BACK_CONTEXT]]
@@ -52,7 +52,7 @@ export const uncovered = (cx, go) => cx.timer.after(20, (cx) => {
   else setShared(COVERED, null);
 });
 
-// turn(by, cx): 1 for tab, -1 for shift and tab. context: the element's own, if it has one
+// turn(by, cx): 1 for tab, -1 for shift and tab. context: the element's own, if it has one. an element keeps the last context it is given
 export const onTab = (el, turn, context = "") => KEYS.reduce(
   (out, [, action, by]) => out.on_action(action, (_e, cx) => { cx.stop_propagation(); turn(by, cx); cx.notify(); }),
   covers(el).key_context(`${context} ${CONTEXT}`.trim()));

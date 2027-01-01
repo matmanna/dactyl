@@ -241,7 +241,8 @@ def edit(call, change, name=DOC):
             done = call("doc.set", {"name": name, "value": value, "version": got.get("version") or 0})
         except Exception as e:
             late = getattr(e, "kind", None) == "conflict"
-            if attempt == (len(WAITS) if late else 5):
+            # final: it is known not to be another writer
+            if attempt == (len(WAITS) if late else 5) or getattr(e, "final", False):
                 raise
             # writers that start together would meet again
             if late:

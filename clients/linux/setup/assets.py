@@ -26,7 +26,7 @@ LUA = ("dactyl-lua", "dactyl-block", "luahost.py", "luablock.py", "rex.lua", "ex
        "termstate.py", "termlists.py", "scriptclient.py", "viewstate.py", "plugincheck.py", "API.md", "rexkeys.py",
        "rexasks.py", "rexhosts.py", "rexlayers.py", "resumerules.py",
        "sharedhost.py", "sharedpane.py", "shared.lua", "hostos.py", "macproc.py")
-REX = ("dactyl-rex", "rexhost.py", "rexlink.py", "rexpane.py")
+REX = ("dactyl-rex", "rexhost.py", "rexlink.py", "rexmove.py", "rexpane.py")
 RUNNABLE = {"dactyl-lua", "dactyl-block", "dactyl-rex", "hc"}
 ICONS = "dactyl/icons"
 STAMP = "dactyl/installed-files"

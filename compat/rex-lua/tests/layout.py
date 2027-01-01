@@ -329,6 +329,29 @@ core = Store(shop(), fail=1, rival=lambda d: d["spaces"].pop())
 check("a session closed at the same moment gets nothing", refused(lambda: rexlayout.edit(core, lambda d: rexlayout.send(d, "tab0", "sp2"))) == "the session is closed"
       and rexlayout.leaves(rexlayout.find_tab(core.value, "tab0")[1]["root"]) == ["t1", "t2"], core.value)
 
+
+
+class Gone(Exception):
+    final = True
+
+
+asked = []
+
+
+def gone(method, params):
+    asked.append(method)
+    if method == "doc.set":
+        raise Gone("not known")
+    return {"value": {"spaces": []}, "version": 1}
+
+
+try:
+    rexlayout.edit(gone, lambda d: d.update(n=1))
+    said = ""
+except Gone as e:
+    said = str(e)
+check("a write whose end is not known is not tried again", said == "not known" and asked == ["doc.get", "doc.set"], asked)
+
 for shell in ("bash", "fish"):
     argv, ok = rexlayout.shell_argv(["ls", "a b"], shell)
     check(shell + " starts a command as a login shell", ok and argv[:2] == [shell, "-l"] and argv[-2:] == ["ls", "a b"], argv)
