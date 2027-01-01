@@ -1112,16 +1112,23 @@ def back(now, before, after, name, kept):
 def restore(places):
     copy = Copy(places)
     record = maybe(copy.path)
-    files, restored, kept = record.get("files") or {}, 0, set()
+    files, restored, kept, backup = record.get("files") or {}, 0, set(), Backup(places)
     for name, steps in list(files.items()):
         path, left = places.own(name), set()
-        now = maybe(path) if os.path.isfile(path) else None
+        try:
+            now = read(path)
+        except (ValueError, OSError):
+            # a file that can not be read would be replaced by the little that is known of it
+            kept.add(os.path.basename(name))
+            continue
         theme = theme_file(name)
         was = (now or {}).get("theme") if theme else now
         value = was
         for step in reversed(steps):
             before, after = ((v or {}).get("theme") if theme else v for v in (step["before"], step["after"]))
             value = back(value, before, after, os.path.basename(name), left)
+        if value != was:
+            backup.file(path)
         if theme and value != was:
             # the window keeps the theme it has until it is told
             old, new = (v if isinstance(v, dict) else {"dark": v, "light": v} for v in (was, value))
@@ -1141,11 +1148,11 @@ def restore(places):
             restored += 1
         if left:
             kept |= {"theme"} if theme else {"shortcuts"} if name.endswith("keys.json") else {k.replace("_", " ") for k in left}
-        if not left:
-            del files[name]
+        # what was kept is theirs now, and another restore must not take it
+        del files[name]
     if record:
         copy.save({**record, "files": files})
-    return {"restored": restored, "kept": sorted(kept)}
+    return {"restored": restored, "kept": sorted(kept), **backup.said()}
 
 
 def parents():
@@ -1198,7 +1205,7 @@ def pairs_of(tabs):
                   if (leaf.get("content") or {}).get("terminal"))
 
 
-def standing(session, doc, shown, groups, order, hung, busy, shells, typed):
+def standing(session, doc, shown, groups, order, hung, busy, migrate):
     """why a copied session stays, or None for one that is as it was left"""
     ident = session["space"]
     made = session.get("doc")
@@ -1212,9 +1219,18 @@ def standing(session, doc, shown, groups, order, hung, busy, shells, typed):
         rec = core_json("get", terminal, "--json") or {}
         front = rec.get("foreground") or {}
         if (rec.get("state") != "live" or rec.get("pid") != was["pid"] or front.get("pid") != was["pid"]
-                or front.get("name") not in shells or was["pid"] in busy or typed(was["pid"]) != was["read"]):
+                or front.get("name") not in migrate.SHELLS or was["pid"] in busy
+                or migrate.typed(was["pid"]) != was["read"] or migrate.born(was["pid"]) != was.get("born")):
             return "used"
     return None
+
+
+def panes_shown(places):
+    listed = app(places, "ls")
+    try:
+        return {s["id"]: sorted((t["pane"], t["terminal"]) for tab in s["tabs"] for t in tab["terminals"]) for s in json.loads(listed.stdout)["spaces"]}
+    except (ValueError, KeyError, TypeError):
+        raise Failed("failed", "The window did not list its sessions", last(listed))
 
 
 def remove(places, dry=False):
@@ -1222,15 +1238,8 @@ def remove(places, dry=False):
     copy = Copy(places)
     record = maybe(copy.path)
     made = [m for m in items_in(record.get("sessions")) if isinstance(m.get("terminals"), dict)]
-    listed = app(places, "ls")
-    try:
-        shown = {s["id"]: sorted((t["pane"], t["terminal"]) for tab in s["tabs"] for t in tab["terminals"]) for s in json.loads(listed.stdout)["spaces"]}
-    except (ValueError, KeyError, TypeError):
-        raise Failed("failed", "The window did not list its sessions", last(listed))
-    docs = {s.get("id"): s for s in open_spaces(places)}
-    groups = maybe(places.own("dactyl", "groups.json")).get("of") or {}
     migrate = script("migrate-to-dactyl-core")
-    hung, busy = tied(made), parents()
+    hung, shown = tied(made), panes_shown(places)
     out = {"removed": 0, "used": 0, "changed": 0, "unknown": 0}
     closed, gone = set(), set()
     for m in made:
@@ -1238,7 +1247,12 @@ def remove(places, dry=False):
         if ident not in shown:
             gone.add(ident)
             continue
-        why = standing(m, docs.get(ident), shown[ident], groups, list(docs), hung, busy, migrate.SHELLS, migrate.typed)
+        if not dry:
+            # closing many takes seconds, in which the person goes on working
+            shown = panes_shown(places)
+        docs = {s.get("id"): s for s in open_spaces(places)}
+        groups = maybe(places.own("dactyl", "groups.json")).get("of") or {}
+        why = standing(m, docs.get(ident), shown.get(ident), groups, list(docs), hung, parents(), migrate)
         if not why and not dry:
             if app(places, "do", "space.close", json.dumps({"id": ident, "confirmed": True})).returncode:
                 why = "changed"

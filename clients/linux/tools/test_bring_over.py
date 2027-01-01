@@ -865,6 +865,16 @@ class BringOver(unittest.TestCase):
         self.assertEqual(self.removed(), {"removed": 1, "used": 0, "changed": 2, "unknown": 0})
         self.assertEqual([s["id"] for s in self.window()["spaces"]], [made[2], made[0]])
 
+    def test_another_process_under_the_same_number_stays(self):
+        self.many(2)
+        boot = self.home / "proc/sys/kernel/random/boot_id"
+        boot.parent.mkdir(parents=True)
+        boot.write_text("one\n")
+        self.tool("apply", "herdr-terminal.sessions", "--run", "1")
+        pid = 1000000 + int(self.window()["spaces"][0]["tabs"][0]["terminals"][0]["terminal"][1:])
+        (self.home / "proc" / str(pid) / "stat").write_text(f"{pid} (a b) c) " + " ".join(str(n) for n in range(30)) + "\n")
+        self.assertEqual(self.removed(), {"removed": 1, "used": 1, "changed": 0, "unknown": 0})
+
     def test_what_cannot_be_told_stays(self):
         self.many(2)
         self.tool("apply", "herdr-terminal.sessions", "--run", "1", DACTYL_PROC=str(self.home / "none"))
@@ -990,8 +1000,36 @@ class BringOver(unittest.TestCase):
         self.assertEqual(back["kept"], ["font size"])
         self.assertEqual(json.loads((self.app / "settings.json").read_text()), {**before, "font_size": 22, "sounds": False})
         self.assertEqual(json.loads((self.app / "keys.json").read_text()), keys)
-        self.assertEqual(list(self.copied()["files"]), ["settings.json"])
+        self.assertEqual(self.copied()["files"], {})
+        self.assertTrue((Path(back["backup"]) / "settings.json").is_file())
         self.assertIn(["app.theme", {"name": "dactyl"}], self.window()["did"][did:])
+
+    def test_a_second_restore_takes_nothing_picked_since(self):
+        self.dactyl()
+        self.herdr()
+        self.tool("apply", "herdr.settings", "--run", "1")
+        path = self.app / "settings.json"
+        copied = json.loads(path.read_text())
+        write(path, {**copied, "font_size": 22})
+        self.tool("restore")
+        mine = {**json.loads(path.read_text()), "font": copied["font"]}
+        write(path, mine)
+        self.tool("restore")
+        self.assertEqual(json.loads(path.read_text()), mine)
+
+    def test_a_file_that_cannot_be_read_is_not_written_over(self):
+        self.dactyl()
+        self.herdr()
+        self.tool("apply", "herdr.settings", "herdr.keys", "--run", "1")
+        broken = {}
+        for name in ("settings.json", "keys.json"):
+            path = self.app / name
+            broken[name] = path.read_text().rstrip()[:-1] + ",}"
+            path.write_text(broken[name])
+        back = json.loads(self.tool("restore").stdout)
+        self.assertEqual((back["restored"], back["kept"]), (0, ["keys.json", "settings.json"]))
+        self.assertEqual({name: (self.app / name).read_text() for name in broken}, broken)
+        self.assertEqual(sorted(self.copied()["files"]), ["keys.json", "settings.json"])
 
     def test_a_theme_picked_since_stays(self):
         self.dactyl()

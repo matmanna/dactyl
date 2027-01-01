@@ -417,6 +417,16 @@ def typed(pid):
         return None
 
 
+def born(pid):
+    """when a process started, and in which run of the computer: a number is given out again"""
+    proc = os.environ.get("DACTYL_PROC") or "/proc"
+    try:
+        with open(os.path.join(proc, str(pid), "stat")) as f, open(os.path.join(proc, "sys/kernel/random/boot_id")) as boot:
+            return f"{boot.read().strip()} {f.read().rpartition(')')[2].split()[19]}"
+    except (OSError, IndexError):
+        return None
+
+
 def asked(core, *args):
     try:
         out = subprocess.run([core, *args], capture_output=True, text=True, timeout=10)
@@ -433,11 +443,13 @@ def shells_at_rest(core, terminals, longest=5):
     while time.monotonic() < end and not all(out.values()):
         for t in [t for t in terminals if not out[t]]:
             try:
-                pid = json.loads(asked(core, "get", t, "--json"))["pid"]
+                rec = json.loads(asked(core, "get", t, "--json"))
+                pid, front = rec["pid"], rec["foreground"]["pid"]
             except (ValueError, KeyError, TypeError):
                 continue
-            now = {"pid": pid, "read": typed(pid)}
-            if now["read"] is not None and now == last.get(t) and asked(core, "read", t).strip():
+            now = {"pid": pid, "read": typed(pid), "born": born(pid)}
+            # its rc files may still run something
+            if front == pid and now["read"] is not None and now == last.get(t) and asked(core, "read", t).strip():
                 out[t] = now
             last[t] = now
         time.sleep(0.2)
