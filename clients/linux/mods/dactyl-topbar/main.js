@@ -19,6 +19,7 @@ import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
+import { holdSizes, letSizes } from "./dactyl-command.js";
 import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
@@ -46,14 +47,23 @@ const TAB_H = 34;
 
 let barWidth = 0;
 
+// the core here does not set the size of a terminal on another machine
+function allHere() {
+  const tab = spaces().find((s) => s.active)?.tabs?.find((t) => t.active)?.id;
+  return !panes().some((p) => p.tab === tab && String(p.terminal ?? "").includes("/"));
+}
+
 function toggleSidebar(cx) {
   const side = sideNow();
   if (!side) return;
-  if (!side.hidden && side.px < 160) run("layout.resize", { id: "sidebar", px: 272 });
-  else {
+  if (!side.hidden && side.px < 160) return run("layout.resize", { id: "sidebar", px: 272 });
+  cx.spawn(async (cx) => {
+    const held = !reduced() && allHere() && await holdSizes();
+    const side = sideNow();
+    if (!side) return held && letSizes(held);
     const zoom = Number(settings()?.zoom) || 1;
-    toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom);
-  }
+    toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom, held);
+  });
 }
 
 // from a key, activity takes the keyboard: the first press goes there, the next one leaves

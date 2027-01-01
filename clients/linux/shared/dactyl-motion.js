@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { layoutOptions, shared, setShared, exec, checking, layout, run } from "herdr";
 import { onWindows } from "./dactyl-host.js";
+import { letSizes } from "./dactyl-command.js";
 import { hidden, behind, repeat } from "./dactyl-repeat.js";
 
 export { hidden };
@@ -292,7 +293,7 @@ function setLoose(weight) {
 }
 
 // asked: it was shown when the slide began, so if it is hidden now someone else did that, and it stays
-function endSide({ out, px, total }, asked = false) {
+function endSide({ out, px, total, held }, asked = false) {
   const whole = () => run("layout.resize", { id: "sidebar", px });
   if (!out) whole();
   if (!asked) run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
@@ -301,6 +302,7 @@ function endSide({ out, px, total }, asked = false) {
   if (out) whole();
   ended = { out, px, total, layout: shared("layout"), at: Date.now() };
   setShared(SIDE, null);
+  if (held) letSizes(held);
 }
 
 // for a mod that starts while a slide runs: true when there was one to end
@@ -360,7 +362,8 @@ function across(sum, zoom) {
 }
 
 // bar is the width of the top bar, which is as wide as what is beside the sidebar. open is the width to open at
-export function toggleSide(cx, bar, open, zoom = 1) {
+// held: programs keep their size for now, so the terminal can follow the sidebar's edge
+export function toggleSide(cx, bar, open, zoom = 1, held = 0) {
   const now = sideNow();
   if (!now) return;
   const was = sliding();
@@ -373,20 +376,23 @@ export function toggleSide(cx, bar, open, zoom = 1) {
   const total = (was ?? justEnded(side))?.total ?? across(bar + (now.hidden ? 0 : now.px + divider), zoom);
   const sheet = total - beside;
   if (reduced() || hidden() || beside === null || !(sheet > 0)) {
-    if (was) return endSide({ ...was, out, px });
+    if (was) return endSide({ ...was, out, px, held: held || was.held });
     if (!out && px !== now.px) run("layout.resize", { id: "sidebar", px });
     run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
+    if (held) letSizes(held);
     return;
   }
-  const at = Date.now();
+  // two presses that waited for the same answer come in one ms
+  const at = Math.max(Date.now(), (was?.at ?? 0) + 1);
   const from = was ? widthOf(side) : out ? px : 0;
   const to = out ? -divider : px;
-  const next = { out, at, px, total, layout: shared("layout") };
+  const next = { out, at, px, total, layout: shared("layout"), held: was && !was.held ? 0 : held || was?.held };
+  if (held && !next.held) letSizes(held);
   ended = null;
   setShared(SIDE, next);
-  if (weightBefore() === undefined) setLoose(find(tree, "sheet").size?.weight ?? 1);
+  if (!next.held && weightBefore() === undefined) setLoose(find(tree, "sheet").size?.weight ?? 1);
   if (!was && !out) run("layout.resize", { id: "sidebar", px: 0 });
-  run("layout.resize", { id: "sheet", px: sheet });
+  if (!next.held) run("layout.resize", { id: "sheet", px: sheet });
   if (!out) run("layout.show", { id: "sidebar" });
   cx.spawn(async (cx) => {
     await cx.sleep(SIDE_FRAME);

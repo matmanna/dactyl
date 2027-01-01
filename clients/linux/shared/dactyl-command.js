@@ -56,6 +56,63 @@ export async function corePath() {
   return (await exec("sh", ["-c", CORE, "sh"], { timeout: 5000 })).stdout.trim().split("\n").pop() || "hc";
 }
 
+// a slide is over in less. this is for a window that is gone before it can end the hold
+const HOLD_MS = 600;
+// the window asks for its last size a frame or two after the last step, on a busy computer about as late as the core answers
+const LAST_MS = [30, 200];
+const ANSWER_MS = 200;
+// how long a core that did not answer is left alone, so that no press waits for it
+const REST_MS = 5000;
+const findCore = () => corePath().catch(() => null);
+let core = null;
+let took = 0;
+let restUntil = 0;
+// the latest hold that waits or stands
+let newest = 0;
+// a hold may stand that nobody will end
+let owed = false;
+let asked = Promise.resolve();
+// one at a time, as a later hold replaces the time that is left
+const inTurn = (work) => asked = asked.then(work);
+
+async function hold(ms) {
+  const from = Date.now();
+  let code = null;
+  try {
+    code = (await exec(await (core ??= findCore()), ["hold-size", "--ms", String(ms)], { timeout: ANSWER_MS })).code;
+  } catch {}
+  const time = Date.now() - from;
+  if (code === 0) {
+    if (ms === HOLD_MS) took = time;
+    owed = false;
+    return true;
+  }
+  core = findCore();
+  if (time >= ANSWER_MS) restUntil = Date.now() + REST_MS;
+  // it may have been heard all the same
+  if (code === null) owed = ms === HOLD_MS;
+  return false;
+}
+
+const end = () => hold(Math.min(Math.max(took, LAST_MS[0]), LAST_MS[1]));
+
+// programs keep their size until letSizes(), then get the last one. the hold's number, or 0 with a core that cannot do this
+export async function holdSizes() {
+  if (Date.now() < restUntil) return 0;
+  const mine = newest = Math.max(newest + 1, Date.now());
+  return inTurn(async () => {
+    if (Date.now() >= restUntil && await hold(HOLD_MS)) return mine;
+    if (newest === mine) {
+      newest = 0;
+      if (owed) inTurn(end);
+    }
+    return 0;
+  });
+}
+
+// a newer hold is ended by its own slide
+export const letSizes = (held) => inTurn(() => (newest > held ? void (owed = true) : end()));
+
 // for the command to ask that core instead of its own
 export const withCore = (core) => (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]];
 

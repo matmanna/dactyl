@@ -45,6 +45,15 @@ fn resize_drags_serialize_nothing_without_observers_and_only_latest_when_stalled
         core.viewer_resize(&leader, channel, cols, 24);
     }
     assert_eq!(PAINTS.get(), 0, "desktop-only drags must not serialize paints");
+    let now = tokio::time::Instant::now();
+    core.lock().size_holds.insert(id, now);
+    core.viewer_resize(&leader, channel, 60, 24);
+    assert_eq!(core.lock().reg.terminals[&id].cols, 60, "a hold that is over holds nothing");
+    core.lock().size_holds.insert(id, now + std::time::Duration::from_secs(60));
+    core.viewer_resize(&leader, channel, 99, 24);
+    assert_eq!(core.lock().reg.terminals[&id].cols, 60);
+    core.end_holds();
+    assert_eq!(core.lock().reg.terminals[&id].cols, 99);
     let observer = Arc::new(Conn::default());
     let observed = core.attach(&observer, id, request(true, true)).unwrap();
     observer.with(|out| {

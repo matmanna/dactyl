@@ -98,6 +98,19 @@ pub struct ThemeParams {
     pub cursor: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema, clap::Args)]
+pub struct HoldSizeParams {
+    /// 1 to 1000. A later hold replaces the time that is left.
+    #[arg(long, value_name = "MS")]
+    pub ms: u32,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct HoldSizeResult {
+    /// How many terminals keep their grid.
+    pub held: usize,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct ScreenResult {
     pub cols: u16,
@@ -331,6 +344,14 @@ pub(super) async fn resume_records(core: Ctx<'_>, p: super::TerminalParams) -> R
     let id = resolve(core, &p.terminal)?;
     let t = record(core, id)?;
     Ok(ResumeRecordsResult { records: t.resume.as_ref().map(|r| r.reported()).unwrap_or_default() })
+}
+
+pub(super) async fn hold_size(core: Ctx<'_>, p: HoldSizeParams) -> Result<HoldSizeResult, RpcError> {
+    local(core)?;
+    if !(1..=1000).contains(&p.ms) {
+        return Err(RpcError::invalid_params("ms is 1 to 1000"));
+    }
+    Ok(HoldSizeResult { held: core.hold_sizes(p.ms) })
 }
 
 pub(super) async fn viewer_list(core: Ctx<'_>, _: super::Empty) -> Result<ViewerListResult, RpcError> {
