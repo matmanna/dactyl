@@ -1,5 +1,6 @@
 // Single-line rows: 22px icon tile, title, right-aligned status or dim path.
 // One header per machine (glyph, name, new session), then its groups from dactyl/groups.json, then ungrouped sessions.
+// A session in a git worktree sits under the session of its repository.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, settings, focused, notify } from "herdr";
@@ -21,6 +22,7 @@ import { move } from "./dactyl-moves.js";
 import { SLOP } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { editGroups, regroup } from "./dactyl-groups.js";
+import { Repos, dropPlan, editProjects, groupsOf, mark as setMark, nest, outMoves, projectsFile, readProjects, remembered } from "./dactyl-projects.js";
 import { Slots, Hops, Folds, slot, gone, reduced, hidden, onSide } from "./dactyl-motion.js";
 import { wake } from "./dactyl-repeat.js";
 import { whole } from "./dactyl-retry.js";
@@ -33,6 +35,9 @@ const ROW_H = 36;
 const TAB_TILE = 18;
 const TAB_H = 30;
 
+const INDENT = 18;
+const HEAD_H = 30;
+
 const MOTION = 160;
 
 const pathLabel = (space) => tilde(space.folder, userHome());
@@ -40,9 +45,9 @@ const pathLabel = (space) => tilde(space.folder, userHome());
 import { keyIsHere } from "./dactyl-blocks.js";
 import { nextCommand } from "herdr";
 
-function matchesFilter(space, needle) {
+function matchesFilter(space, needle, repo) {
   if (!needle) return true;
-  return [space.name, space.folder, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
+  return [space.name, space.folder, repo?.name, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
 }
 
 // keyed by the list itself, as a closing row still draws from the list it was made with
@@ -78,6 +83,16 @@ export default class DactylStudioSidebar extends View {
     this.groups = { list: [], of: {} };
     this.groupsRev = null;
     this.loadGroups(cx);
+    this.repos = new Repos();
+    this.folderOf = new Map();
+    this.about = new Map();
+    this.projects = { apart: {}, shut: {}, home: {} };
+    this.loaded = {};
+    this.ids = [];
+    this.visible = [];
+    this.drop = null;
+    this.projectsRev = null;
+    this.loadProjects(cx);
     this.recency = new Recency();
     this.hover = null;
     this.folded = new Map();
@@ -95,8 +110,8 @@ export default class DactylStudioSidebar extends View {
     this.filter = newField(cx, { placeholder: "Filter sessions" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("submit", (_e, cx) => {
-      const first = eachOnce(spaces()).find((s) => matchesFilter(s, this.needle()));
-      if (first) run("space.select", { id: first.id });
+      const [first] = this.visible;
+      if (first) run("space.select", { id: first });
       this.endFilter(cx);
     });
     this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
@@ -121,6 +136,90 @@ export default class DactylStudioSidebar extends View {
       .sort((a, b) => (a.tab === activeTab ? 0 : 1) - (b.tab === activeTab ? 0 : 1));
   }
 
+  repoOf(space) {
+    return this.repos.of(this.folderOf.get(space.id));
+  }
+
+  // the session's own folder: a terminal that goes elsewhere does not move the row. only this computer's are read
+  lookUp(list, cx) {
+    this.folderOf = new Map(list.filter((s) => !machineOf(s)).map((s) => [s.id, s.folder]));
+    if (!checking()) this.repos.look(new Set(this.folderOf.values()), cx);
+  }
+
+  loadProjects(cx) {
+    cx.spawn(async (cx) => {
+      try {
+        this.projects = readProjects(await readTextFile(projectsFile()));
+        this.loaded.projects = true;
+      } catch {}
+      cx.notify();
+    });
+  }
+
+  // shown at once, and read again if it could not be saved
+  saveProjects(change, cx) {
+    change(this.projects);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await editProjects(change);
+      } catch (e) {
+        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
+        this.loadProjects(cx);
+      }
+    });
+  }
+
+  shutProject(key, cx) {
+    const shut = !this.projects.shut[key];
+    this.saveProjects((p) => setMark(p.shut, key, shut), cx);
+  }
+
+  // what letting the session go on that row would do. a row of another machine just takes its place
+  plan(from, to) {
+    if (this.about.get(from)?.unit) return dropPlan(from, to, this.ids, this.about);
+    const all = eachOnce(spaces());
+    const [a, b] = [from, to].map((id) => all.find((s) => s.id === id));
+    return a && b && a !== b ? { moves: [{ id: from, index: b.index }], line: { id: to, edge: a.index < b.index ? "bottom" : "top" } } : null;
+  }
+
+  // a session let go on another row. a worktree let go outside its project stays out of it
+  onto(from, space, section, cx) {
+    const plan = this.plan(from.id, space.id);
+    if (!plan) return;
+    const move = () => { for (const m of plan.moves) run("space.move", m); };
+    const dragged = this.about.get(from.id);
+    const target = this.about.get(space.id);
+    if (!dragged) return move();
+    if (plan.leave || plan.join) this.saveProjects((p) => setMark(p.apart, from.id, Boolean(plan.leave)), cx);
+    const desired = target.section;
+    let group;
+    // back in its project it follows its repository's group again, where that is where it was let go
+    if (plan.join) group = desired === target.follows ? null : desired ?? "none";
+    else if (plan.leave || dragged.section !== desired) group = desired;
+    if (group === undefined || (this.groups.of[from.id] ?? null) === group) return move();
+    this.toGroup(from.id, group, cx, move);
+  }
+
+  // what the session menu needs to know of a row
+  menuFacts(id, project) {
+    const about = this.about.get(id);
+    if (!about) return {};
+    const out = project === "in" ? { moves: outMoves(id, this.ids, this.about), group: about.section } : null;
+    return { group: about.section, unfollow: about.follows ? "none" : null, ...(project ? { project } : {}), ...(out ? { out } : {}) };
+  }
+
+  // the group of each repository's session, for when it is closed
+  remember(local, cx) {
+    if (!this.loaded.groups || !this.loaded.projects || checking()) return;
+    const home = remembered(local, (s) => this.repoOf(s), this.groups, this.projects.home);
+    if (!home) return;
+    this.projects.home = home;
+    cx.spawn(async () => {
+      try { await editProjects((p) => { p.home = home; }); } catch {}
+    });
+  }
+
   rowStack(space, allPanes, t, tucked) {
     const { programs } = this.recency.order(space.id, this.sessionPanes(space, allPanes));
     const ring = this.hover === space.id ? t.hover : space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)) ? t.raised : t.chrome;
@@ -131,11 +230,11 @@ export default class DactylStudioSidebar extends View {
       .child(this.hops.place(div().absolute().left(0), space.id, Math.round(ROW_H / 2 - size.frontCenter), tucked || reduced()).child(el));
   }
 
-  renderRow(space, status, allPanes, t, section = "", leaving = false, tucked = false) {
+  renderRow(space, status, allPanes, t, section = "", leaving = false, tucked = false, at = {}) {
     // the row of a lone tab stands for that tab
     const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
-    const active = space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space));
+    const active = Boolean(at.holds) || (space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)));
     const name = space.name ?? pathLabel(space) ?? "session";
     const p = pathLabel(space);
     const state = status?.state ?? null;
@@ -148,6 +247,7 @@ export default class DactylStudioSidebar extends View {
       .w_full()
       .h(ROW_H)
       .px(8)
+      .when(Boolean(at.nested), (el) => el.pl(8 + INDENT))
       .gap(10)
       .items_center()
       .rounded(14)
@@ -168,17 +268,86 @@ export default class DactylStudioSidebar extends View {
       .child(div().flex_shrink(1).min_w(40).text_size(13).when(space.active, (e) => e.font_medium()).text_color(t.foreground).truncate().child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(12)
         .text_color(state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : t.dim)
-        .child(urgent || line ? line : p))
+        .child(urgent || line ? line : at.nested && space.branch ? (name.includes(space.branch.replace(/\//g, "-")) ? "" : space.branch) : p))
+      .when(Boolean(at.kids?.length), (el) => el.child(this.hideButton(space, at, t, leaving)))
       .when(Boolean(mark), (el) => el.child(mark))
       .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${machineOf(space)}/${section}`, space.index, t,
       (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
-      (from, cx) => {
-        const move = () => run("space.move", { id: from.id, index: space.index });
-        if (from.group === `${machineOf(space)}/${section}`) move();
-        else this.toGroup(from.id, groupOf(section), cx, move);
-      },
-      () => this.menu("space", { id: space.id }),
+      (from, cx) => this.onto(from, space, section, cx),
+      () => this.menu("space", { id: space.id, ...this.menuFacts(space.id, at.project) }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });
+  }
+
+  // on the row of a repository's session: hides its worktrees, and says what they are doing while hidden
+  hideButton(space, at, t, leaving) {
+    const roll = at.shut ? rowMark(at.roll, t) : null;
+    return h_flex().id(`worktrees-${space.id}`).h(18).px(3).gap(4).flex_none().items_center().rounded(6).text_size(11).text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(at.shut ? "Show worktrees" : "Hide worktrees")
+      .when(!at.shut && this.hover !== space.id, (e) => e.invisible())
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (!leaving) this.shutProject(at.key, cx); })
+      .when(Boolean(roll), (e) => e.child(roll))
+      .when(at.shut, (e) => e.child(String(at.kids.length)))
+      .child(svg(`mods/dactyl-studio-sidebar/${at.shut ? "chevron-right" : "chevron-down"}.svg`).size(10));
+  }
+
+  // worktrees of a repository with no session of its own here
+  headRow(block, shut, roll, holds, t, leaving) {
+    const mark = shut ? rowMark(roll, t) : null;
+    return h_flex().id(`repo-${block.head}`).w_full().h(HEAD_H).px(8).gap(6).items_center().flex_none().text_color(t.dim)
+      .when(holds, (e) => e.rounded(14).bg(t.raised).text_color(t.foreground))
+      .hover((s) => s.text_color(t.foreground))
+      // nothing is let go on a heading, so no line is left pointing elsewhere
+      .on_mouse_move((_e, cx) => { if (this.pressed && this.over !== null) { this.over = null; cx.notify(); } })
+      .on_click((_e, cx) => { if (!leaving) this.shutProject(block.key, cx); })
+      .child(div().min_w(0).truncate().text_size(12).child(block.name))
+      .child(svg(`mods/dactyl-studio-sidebar/${shut ? "chevron-right" : "chevron-down"}.svg`).size(10).flex_none())
+      .child(div().flex_1())
+      .when(shut, (e) => e.child(div().text_size(11).flex_none().child(String(block.kids.length))))
+      .when(Boolean(mark), (e) => e.child(mark));
+  }
+
+  // one section as the list draws it, top to bottom, and what a drag needs to know of each row
+  entries(sp, summaries, needle, section) {
+    const out = [];
+    const { apart, shut } = this.projects;
+    const repoOf = (s) => (machineOf(s) ? null : this.repoOf(s));
+    for (const block of nest(sp, repoOf, apart)) {
+      // a filter looks inside hidden projects too
+      const hidden = Boolean(block.kids.length && shut[block.key] && !needle);
+      const roll = block.kids.length ? mostUrgent(block.kids.map((s) => summaries.get(s.id)).filter(Boolean))?.state : null;
+      const holds = hidden && block.kids.some((s) => s.active);
+      const heading = block.head ? `repo-${block.head}@${section}` : null;
+      const first = heading ?? block.space.id;
+      const last = hidden || !block.kids.length ? first : block.kids.at(-1).id;
+      const unit = { head: block.space?.id ?? null, kids: block.kids.map((s) => s.id), key: block.key, first, last };
+      const note = (s) => {
+        if (machineOf(s)) return;
+        const r = repoOf(s);
+        this.about.set(s.id, { ...this.about.get(s.id), repo: r?.key ?? null, linked: Boolean(r?.linked), apart: Boolean(apart[s.id]), section, unit, hidden: false });
+      };
+      if (heading) out.push({ head: block, id: heading, shut: hidden, roll, holds });
+      else {
+        const project = repoOf(block.space)?.linked && apart[block.space.id] ? "out" : null;
+        note(block.space);
+        out.push({ space: block.space, at: { key: block.key, kids: block.kids, shut: hidden, roll, holds, project } });
+      }
+      for (const s of block.kids) {
+        note(s);
+        if (hidden) this.about.get(s.id).hidden = true;
+        else out.push({ space: s, at: { nested: true, project: "in" } });
+      }
+    }
+    return out;
+  }
+
+  // the line that says where a dragged session lands
+  dropLine(el, id, t) {
+    const line = this.pressed?.kind === "space" && this.over && this.over !== this.pressed.id ? this.drop?.line : null;
+    if (line?.id !== id) return el;
+    const bar = div().id("drop-line").absolute().left(8).right(8).h(2).rounded(1).bg(t.select ?? t.accent);
+    return el.child(line.edge === "bottom" ? bar.bottom(0) : bar.top(0));
   }
 
   loadGroups(cx) {
@@ -186,6 +355,7 @@ export default class DactylStudioSidebar extends View {
       try {
         const g = JSON.parse((await readTextFile(`${appHome()}/dactyl/groups.json`)) ?? "null");
         this.groups = g && Array.isArray(g.list) ? { list: g.list, of: g.of ?? {} } : { list: [], of: {} };
+        this.loaded.groups = true;
       } catch {}
       cx.notify();
     });
@@ -217,7 +387,7 @@ export default class DactylStudioSidebar extends View {
     cx.spawn(async (cx) => {
       try {
         await editGroups((g) => {
-          if (group && !g.list.some((x) => x.id === group)) throw new Error("The group is no longer there");
+          if (group && group !== "none" && !g.list.some((x) => x.id === group)) throw new Error("The group is no longer there");
           regroup(g, id, group);
         });
         then?.();
@@ -247,8 +417,8 @@ export default class DactylStudioSidebar extends View {
     return held?.space === space.id ? held : null;
   }
 
-  heldRow(held, t) {
-    return h_flex().id("tab-held").opacity(this.into?.over ? 0 : 1).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F")
+  heldRow(held, t, indent = 0) {
+    return h_flex().id("tab-held").opacity(this.into?.over ? 0 : 1).w_full().h(TAB_H).pl(26 + indent).pr(8).gap(8).items_center().flex_none().rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F")
       .child(div().w(stackSize(TAB_TILE).w).flex_none().flex().justify_center().child(svg(held.icon ?? "mods/dactyl-pane-header/terminal.svg").size(13).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(held.name));
   }
@@ -311,7 +481,8 @@ export default class DactylStudioSidebar extends View {
   reorder(el, kind, id, group, index, t, select, move, menu, held) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
-    const target = p && takes(p, kind, group) && p.id !== id && this.over === id;
+    // a session's line is drawn around the project it lands beside
+    const target = kind !== "space" && p && takes(p, kind, group) && p.id !== id && this.over === id;
     return el.relative()
       .when(Boolean(p) && p.id === id && this.over !== id, (e) => e.opacity(0.5))
       .when(Boolean(target), (e) => e.child(
@@ -329,7 +500,11 @@ export default class DactylStudioSidebar extends View {
         if (!ev.pressed_button) this.pressed = null;
         const cur = this.pressed;
         if (!cur) return;
-        const over = takes(cur, kind, group) ? id : null;
+        let over = takes(cur, kind, group) ? id : null;
+        if (over && kind === "space" && cur.id !== id) {
+          this.drop = this.plan(cur.id, id);
+          if (!this.drop) over = null;
+        }
         if (this.over !== over) { this.over = over; cx.notify(); }
       })
       .on_mouse_up("left", (e, cx) => {
@@ -370,7 +545,7 @@ export default class DactylStudioSidebar extends View {
   }
 
   // a session's tabs, nested under its row, as rex's vertical tabs do
-  tabRows(space, allPanes, t, cx, closing = false, tucked = false, unseen = false) {
+  tabRows(space, allPanes, t, cx, closing = false, tucked = false, unseen = false, indent = 0) {
     const tabs = space.tabs ?? [];
     const mine = this.byTab ?? new Map();
     const shownTabs = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
@@ -399,7 +574,7 @@ export default class DactylStudioSidebar extends View {
         const mark = tucked || folded ? null : indicator(state, t, 6);
         const icon = div().relative().w(size.w).h(TAB_H).flex_none().child(div().absolute().left(0).top(Math.round(TAB_H / 2 - size.frontCenter))
           .child(stack(order.programs.length ? order.programs : [null], TAB_TILE, { id: `tabstack-${tab.id}`, ring, ...deckMark(state, t) })));
-        return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26).pr(8).gap(8).items_center().flex_none().rounded(12)
+        return this.reorderable(leaving, h_flex().id(`tab-${tab.id}`).w_full().h(TAB_H).pl(26 + indent).pr(8).gap(8).items_center().flex_none().rounded(12)
         .when(shown, (el) => el.bg(t.raised))
         .hover((s) => s.bg(t.hover))
         .on_hover((h, cx) => { if (h) this.drag.leave(tab.id, cx); this.hover = h ? tab.id : this.hover === tab.id ? null : this.hover; cx.notify(); })
@@ -439,7 +614,7 @@ export default class DactylStudioSidebar extends View {
     });
     const held = this.heldIn(space);
     const open = shownTabs.filter((x) => !x.settled).map((x) => x.id);
-    if (held) items.splice(open.indexOf(held.after) + 1, 0, { id: "held", data: () => this.heldRow(held, t), size: TAB_H });
+    if (held) items.splice(open.indexOf(held.after) + 1, 0, { id: "held", data: () => this.heldRow(held, t, indent), size: TAB_H });
     const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing || unseen, skip);
     return [div().id(`tabs-${space.id}`).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
       .h(folded ? 0 : items.length * TAB_H)
@@ -465,8 +640,9 @@ export default class DactylStudioSidebar extends View {
   // the bar takes the shown session's tabs back while they are folded away here
   tellBar() {
     const active = drawnSpaces().find((s) => s.active);
-    const group = active && !active.machine ? this.groups.list.find((g) => g.id === this.groups.of[active.id]) : null;
-    const id = unlistedSession(active, Boolean(active) && this.isFolded(active), Boolean(group?.folded));
+    const about = active ? this.about.get(active.id) : null;
+    const group = active && !active.machine ? this.groups.list.find((g) => g.id === (about?.group ?? this.groups.of[active.id])) : null;
+    const id = unlistedSession(active, Boolean(active) && this.isFolded(active), Boolean(group?.folded || about?.hidden));
     if (!checking() && (shared("dactyl.sidebar.unlisted") ?? null) !== id) setShared("dactyl.sidebar.unlisted", id);
   }
 
@@ -481,21 +657,29 @@ export default class DactylStudioSidebar extends View {
     const activity = mode === "activity";
     const rev = shared("dactyl.groups.rev") ?? null;
     if (rev !== this.groupsRev) { this.groupsRev = rev; this.loadGroups(cx); }
+    const projectsRev = shared("dactyl.projects.rev") ?? null;
+    if (projectsRev !== this.projectsRev) { this.projectsRev = projectsRev; this.loadProjects(cx); }
     const asked = shared("dactyl.sidebar.filter") ?? null;
     if (asked !== this.filterAt) {
       this.filterAt = asked;
       this.filtering = true;
       cx.timer.after(30, () => this.filter.focus());
     }
-    this.tellBar();
     this.into = markedInto();
     if (staleInto()) cx.timer.after(0, () => { if (staleInto()) clearInto(); });
     const over = this.into?.over;
     if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();
     const everywhere = eachOnce(drawnSpaces());
-    const list = everywhere.filter((s) => matchesFilter(s, needle));
     const allPanes = drawnPanes();
+    this.lookUp(everywhere, cx);
+    const local = everywhere.filter((s) => !machineOf(s));
+    this.ids = local.map((s) => s.id);
+    this.remember(local, cx);
+    const { shown: shownIn, follows } = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart, this.projects.home);
+    this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id), follows: follows.get(s.id) ?? null }]));
+    this.visible = [];
+    const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s)));
     const agentList = agents();
     const agentsBySpace = new Map();
     this.byTab = new Map();
@@ -551,7 +735,7 @@ export default class DactylStudioSidebar extends View {
         for (const g of this.groups.list) sections.set(`group-${g.id}`, { name: g.name, color: g.color, spaces: [] });
       }
       for (const s of arr) {
-        const g = mkey ? undefined : this.groups.of[s.id];
+        const g = mkey ? undefined : shownIn.get(s.id);
         const k = g && sections.has(`group-${g}`) ? `group-${g}` : "ungrouped";
         if (!sections.has(k)) sections.set(k, { name: null, color: null, spaces: [] });
         sections.get(k).spaces.push(s);
@@ -581,22 +765,35 @@ export default class DactylStudioSidebar extends View {
         }
         const clipped = this.folds.clips(body, folded, cx);
         const unseen = activity || this.folds.shut(body);
-        const items = sp.map((s) => ({
-          id: s.id,
-          size: this.blockHeight(s),
-          data: (leaving) => div().id(`session-${s.id}`).w_full()
-            .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(s.id, ev, this.listAt)))
-            .children([
-              this.renderRow(s, summaries.get(s.id), allPanes, t, k, leaving, folded),
-              ...this.tabRows(s, allPanes, t, cx, leaving, folded, unseen),
-            ]),
-        }));
+        const drawn = this.entries(sp, summaries, needle, gid);
+        if (!folded) this.visible.push(...drawn.filter((entry) => entry.space).map((entry) => entry.space.id));
+        const items = drawn.map((entry) => {
+          if (entry.head) {
+            return { id: `repo-${entry.head.head}`, size: HEAD_H, data: (leaving) => this.dropLine(div().relative().w_full(), entry.id, t)
+              .child(this.headRow(entry.head, entry.shut, entry.roll, entry.holds, t, leaving)) };
+          }
+          const { space, at } = entry;
+          return {
+            id: space.id,
+            size: this.blockHeight(space),
+            data: (leaving) => {
+              const el = div().id(`session-${space.id}`).relative().w_full()
+                .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(space.id, ev, this.listAt)))
+                .children([
+                  this.renderRow(space, summaries.get(space.id), allPanes, t, k, leaving, folded, at),
+                  ...this.tabRows(space, allPanes, t, cx, leaving, folded, unseen, at.nested ? INDENT : 0),
+                ]);
+              return leaving ? el : this.dropLine(el, space.id, t);
+            },
+          };
+        });
         const inner = this.slotted(body, needle, items, cx, folded || activity);
-        const full = sp.reduce((n, s) => n + this.blockHeight(s), 0);
+        const full = items.reduce((n, item) => n + item.size, 0);
         rows.push(div().id(body).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
           .h(folded ? 0 : full).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(inner));
       }
     }
+    this.tellBar();
     if (!list.length && (needle || !listComing(machines()))) rows.push(asleep(t, needle ? "No matches" : "No sessions yet"));
     // activity replaces the list with one card per reporting agent, grouped by state
     if (activity) this.replies.wake(cx);
