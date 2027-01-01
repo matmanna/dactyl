@@ -4,6 +4,7 @@ name: windows-install
 # programs. a windows minute costs two linux ones, so it runs only when their files change
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - services/install/*.ps1
@@ -16,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-install-${{ github.ref }}
+  group: windows-install-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

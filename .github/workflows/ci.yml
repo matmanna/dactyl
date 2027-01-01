@@ -1,51 +1,141 @@
 name: ci
 
+# the quick checks, each only when a file it depends on changed: tools/changed.py has the rules
 on:
   workflow_dispatch:
   pull_request:
-    paths-ignore:
-      - "*.md"
-      - brand/**
-      - site/img/**
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  checks:
+  changed:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      syntax: ${{ steps.parts.outputs.syntax }}
+      mods: ${{ steps.parts.outputs.mods }}
+      browser: ${{ steps.parts.outputs.browser }}
+      bench: ${{ steps.parts.outputs.bench }}
+      install: ${{ steps.parts.outputs.install }}
+      site: ${{ steps.parts.outputs.site }}
+    steps:
+      # a pull request is checked out merged into its base, which is the first parent
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Parts to run
+        id: parts
+        env:
+          ALL: ${{ inputs.full || github.event_name != 'pull_request' }}
+        run: |
+          set -o pipefail
+          if [ "$ALL" = true ]; then
+            python3 -I tools/changed.py --all
+          else
+            git diff --name-only --no-renames -z HEAD^1 HEAD | python3 -I tools/changed.py
+          fi | tee -a "$GITHUB_OUTPUT"
+
+  quick:
+    needs: changed
+    if: needs.changed.outputs.syntax == 'true' || needs.changed.outputs.mods == 'true' || needs.changed.outputs.bench == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Shell and python syntax
+        if: needs.changed.outputs.syntax == 'true'
         run: bash tools/check.sh syntax
 
       # without it the plugin tests skip every check that loads a plugin
       - name: Install luajit
+        if: needs.changed.outputs.mods == 'true' || needs.changed.outputs.bench == 'true'
         run: sudo apt-get update && sudo apt-get install -y luajit
 
       - name: Window mod tests
+        if: needs.changed.outputs.mods == 'true'
         run: bash tools/check.sh mods
 
       - name: Benchmark comparison
+        if: needs.changed.outputs.bench == 'true'
         run: bash tools/check.sh bench
 
-      # the site check mostly waits on the network, so it runs beside the install tests
-      - name: Install and update, docs site types
+  browser:
+    needs: changed
+    if: needs.changed.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Browser pane, in a real chromium
         run: |
-          bash tools/check.sh site > "$RUNNER_TEMP/site.log" 2>&1 &
-          site=$!
-          failed=
-          bash tools/check.sh install || failed="$failed install"
-          wait "$site" || failed="$failed site"
-          echo "::group::docs site types"
-          cat "$RUNNER_TEMP/site.log"
-          echo "::endgroup::"
-          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+          command -v google-chrome-stable google-chrome chromium || { echo "::error::no chromium on this machine, so the tests would skip themselves"; exit 1; }
+          bash tools/check.sh browser
+
+  install:
+    needs: changed
+    if: needs.changed.outputs.install == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # the plugin tests load plugins with it
+      - name: Install luajit
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Install and update
+        run: bash tools/check.sh install
+
+  site:
+    needs: changed
+    if: needs.changed.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docs site types
+        run: bash tools/check.sh site
+
+  # merges wait for this name, so it reports on every pull request
+  checks:
+    needs: [changed, quick, browser, install, site]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed, or no file of it changed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            .changed.outputs as $run
+            | {quick: ["syntax", "mods", "bench"], browser: ["browser"], install: ["install"], site: ["site"]} as $parts
+            | .changed.result == "success"
+              and ([$parts[][]] - [$run | to_entries[] | select(.value == "true" or .value == "false") | .key] == [])
+              and (. as $needs | $parts | to_entries | all(
+                (if any(.value[]; $run[.] == "true") then "success" else "skipped" end) == $needs[.key].result))
+          ' <<< "$NEEDS" > /dev/null || { echo "::error::a part failed, was cancelled, or was skipped and should not have been"; exit 1; }
