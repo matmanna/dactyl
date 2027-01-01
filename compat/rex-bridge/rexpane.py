@@ -21,7 +21,7 @@ from urllib.parse import quote
 BACKOFF = (1, 2, 4, 8, 15, 30)
 POLL, SLOW_POLL = 1.5, 15
 # a terminal on its way to another session is in none for a moment
-ON_ITS_WAY, AGAIN = 1.0, 0.03
+AGAIN = 0.03, 0.06, 0.12, 0.25, 0.5
 GONE = "not_found", "block_not_found", "session_not_found"
 PORT_EVENTS_REVISION = 16  # an older server tells of programs but not of ports
 STATES = ("idle", "working", "done", "blocked", "error")
@@ -466,8 +466,7 @@ class Pane:
         """whether the terminal went to another session, where the pane goes after it"""
         if closed.final or self.exited():
             return False
-        end = time.monotonic() + ON_ITS_WAY
-        while True:
+        for pause in (*AGAIN, None):
             try:
                 if self.rx.locate(self.ctl, self.want):
                     self.drop()
@@ -475,10 +474,10 @@ class Pane:
             except (self.rx.Fail, OSError) as e:
                 if self.ctl.ws.closed or isinstance(e, OSError):
                     raise Lost()
-            if time.monotonic() >= end:
+            if pause is None:
                 return False
             # what is typed meanwhile waits for the terminal
-            if select.select([self.wake_r], [], [], AGAIN)[0]:
+            if select.select([self.wake_r], [], [], pause)[0]:
                 got = os.read(self.wake_r, 64)
                 self.sized = self.sized or b"w" in got
                 if b"q" in got:

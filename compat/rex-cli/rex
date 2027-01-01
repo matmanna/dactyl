@@ -1247,21 +1247,18 @@ def relocate(ctx, sessions, move, moved):
     def change(doc):
         ctx.place(doc, *sessions)
         result = move(doc)
-        return result, [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        tabs = [(space, tab) for space, tab in (rexlayout.find_tab(doc, tid) for tid in moved(result)) if tab]
+        return result, tabs, {addr: {rexlayout.L_DETACHED: space["id"]} for space, tab in tabs for addr in layers_on(ctx, tab["id"])}
 
-    (result, tabs), _ = ctx.relayout(change)
-    try:
-        for space, tab in tabs:
-            where = {SPACE: space["id"], L_SESSION: space.get("name") or ""}
-            settle_labels(ctx, {addr: {TAB: tab["id"], **where} for addr in rexlayout.leaves(tab["root"])})
-            if ctx.mute:
-                break
-            settle_labels(ctx, {addr: {rexlayout.L_DETACHED: space["id"]} for addr in layers_on(ctx, tab["id"])})
-    except Fail:
-        # a machine that is lost by now has moved it all the same
-        if not ctx.there:
-            raise
-        ctx.mute = True
+    (result, tabs, floating), _ = ctx.relayout(change)
+    # nothing sets a floating layer's label again, so they go first, and one that got no answer is tried once more
+    missed = settle_labels(ctx, floating, LABEL_WAIT - LABEL_AGAIN)
+    if missed:
+        ctx.mute = False
+        settle_labels(ctx, missed, LABEL_AGAIN)
+    for space, tab in tabs:
+        where = {SPACE: space["id"], L_SESSION: space.get("name") or ""}
+        settle_labels(ctx, {addr: {TAB: tab["id"], **where} for addr in rexlayout.leaves(tab["root"])})
     return result
 
 
@@ -2179,19 +2176,25 @@ def cmd_move(ctx, opts, pos, command):
     set_labels(ctx, [block], TAB, anchor["window"]["raw"])
 
 
-LABEL_WAIT = 5
+LABEL_WAIT, LABEL_AGAIN = 5, 2
 
 
-def settle_labels(ctx, labels):
-    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list"""
+def settle_labels(ctx, labels, limit=LABEL_WAIT):
+    """after the layout is written, which decides. a label only stands in for a terminal the layout does not list.
+    gives back those that got no answer"""
+    missed = {}
     for addr, values in labels.items():
-        if ctx.mute:
-            return
-        try:
-            ctx.core.call("terminal.label", {"terminal": addr, "labels": values}, limit=LABEL_WAIT)
-        except Fail as e:
-            # the move is done, and each further one would be waited for too
-            ctx.mute = e.code == UNREACHABLE or getattr(e, "kind", "") == "unavailable"
+        if not ctx.mute:
+            try:
+                ctx.core.call("terminal.label", {"terminal": addr, "labels": values}, limit=limit)
+                continue
+            except Fail as e:
+                # the move is done, and each further one would be waited for too
+                ctx.mute = e.code == UNREACHABLE or getattr(e, "kind", "") == "unavailable"
+                if not ctx.mute:
+                    continue
+        missed[addr] = values
+    return missed
 
 
 def was_labels(blocks):

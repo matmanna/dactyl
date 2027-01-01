@@ -162,5 +162,32 @@ def labelled(answers):
 
 check("after one label without an answer no other is waited for", labelled({"t1": rexcli.UNREACHABLE}) == ["t1"], labelled({"t1": rexcli.UNREACHABLE}))
 check("a terminal that is gone does not stop the labels", labelled({"t1": rexcli.NOT_FOUND}) == ["t1", "t2", "t3", "t4"])
+
+
+def moved_away(silent):
+    """a move of a tab with two panes and two floating ones. silent(number) gives True for a label that gets no answer"""
+    asked, set_ = [], {}
+
+    def call(method, params, limit=None):
+        asked.append((params["terminal"], limit))
+        if silent(len(asked)):
+            raise rexcli.Fail(rexcli.UNREACHABLE, "no")
+        set_.update({params["terminal"]: params["labels"]})
+    tab = {"id": "tb", "root": {"type": "row", "children": [{"type": "block", "content": {"terminal": a}} for a in ("t1", "t2")]}}
+    doc = {"spaces": [{"id": "sp2", "name": "new", "tabs": [tab]}]}
+    floating = [{"addr": a, "window": None, "visible": True, "rec": {"labels": {"rex.layer": json.dumps({"id": "ly", "window": "tb"})}}} for a in ("f1", "f2")]
+    ctx = type("Ctx", (), {"core": type("Core", (), {"call": staticmethod(call)}), "there": "box", "mute": False,
+                           "world": type("World", (), {"blocks": floating}), "place": lambda self, doc, *s: None,
+                           "relayout": lambda self, change: (change(doc), 1)})()
+    rexcli.relocate(ctx, (), lambda doc: None, lambda _: ["tb"])
+    return asked, set_
+
+
+asked, labels = moved_away(lambda n: False)
+check("floating panes are filed under the new session first", [a for a, _ in asked] == ["f1", "f2", "t1", "t2"] and labels["f1"] == {"rex.detached": "sp2"}, asked)
+asked, labels = moved_away(lambda n: n == 1)
+check("one label without an answer leaves no floating pane behind", labels.get("f1") == labels.get("f2") == {"rex.detached": "sp2"}, (asked, labels))
+asked, _ = moved_away(lambda n: True)
+check("a machine that stays silent is waited for no longer than for one label", len(asked) == 2 and sum(limit for _, limit in asked) <= rexcli.LABEL_WAIT, asked)
 print(f"passed: {passed}, failed: {failed}")
 sys.exit(1 if failed else 0)

@@ -25,6 +25,7 @@ CHANGED = "the panes have changed since"
 TORN = "its panes changed meanwhile, and the tab is in two parts now"
 PLAIN = {"conflict": "the Rex server is busy with it, or the session is full", "not_found": "it was closed meanwhile",
          "block_not_found": "it was closed meanwhile", "window_not_found": "it was closed meanwhile", "session_not_found": "that session is closed"}
+MISSING = "not_found", "block_not_found", "window_not_found"
 
 
 class Refused(Exception):
@@ -206,8 +207,32 @@ class Mover:
                 time.sleep(0.3)
         raise Unsure("the connection was lost, so it is not known whether this was done")
 
-    def refused(self, e):
-        return Refused(plain(self.rx, e))
+    def relook(self):
+        """look(), on a new connection when this one is gone"""
+        try:
+            if not self.ctl.ws.closed:
+                return self.look()
+        except (self.rx.Fail, OSError):
+            if not self.ctl.ws.closed:
+                raise
+        self.again(time.monotonic() + FOLLOW)
+
+    def there(self, blocks=(), windows=()):
+        """whether all of these are still open, in whatever session"""
+        self.relook()
+        return all(self.holder(b)[1] for b in blocks) and all(self.window(w)[0] for w in windows)
+
+    def missing(self, what, blocks=(), windows=()):
+        """for what is not where it was"""
+        self.relook()
+        found = any(self.holder(b)[1] for b in blocks) or any(self.window(w)[0] for w in windows)
+        return Refused("that %s %s" % (what, "was moved meanwhile" if found else "is closed"))
+
+    def refused(self, e, blocks=(), windows=()):
+        why = plain(self.rx, e)
+        if e.code in MISSING and (blocks or windows) and self.there(blocks, windows):
+            why = "it was moved meanwhile"
+        return Refused(why)
 
     def ours(self, wid, blocks):
         """the blocks among these that are in this window"""
@@ -223,27 +248,29 @@ class Mover:
         return [b for b in blocks if self.holder(b)[0] == home]
 
     def gather(self, home, layout, wid):
-        """what could not move as a whole stands in one window again. False when that failed too"""
-        for _ in range(3):
+        """what could not move as a whole stands in one window again, or it is said that it does not"""
+        self.relook()
+        for turn in range(4):
             live = self.alive(home, leaves(layout))
             stayed = self.ours(wid, live)
             if not stayed or len(stayed) == len(live):
-                return True
+                return
+            if turn == 3:
+                raise Refused(TORN)
             tree = only(layout, live)
             first = leaves(tree)[0]
             try:
                 self.ctl.together([*([] if first in stayed else [beside(home, first, stayed[0], "horizontal", "before", 0.5)]), *built(home, tree)])
                 self.look()
             except (self.rx.Fail, OSError):
-                return False
-        return False
+                self.relook()
 
     # the moves. each returns what undo() needs
 
     def transfer(self, wid, to, before=None):
         home, _, w = self.window(wid)
         if not w:
-            raise Refused("that tab is closed")
+            raise self.missing("tab", windows=[wid])
         self.session(to)
         if home == to:
             raise Refused("it is in that session already")
@@ -256,19 +283,19 @@ class Mover:
         def calls():
             now = self.window(wid)[0]
             if not now:
-                raise Refused("that tab is closed")
+                raise self.missing("tab", windows=[wid])
             return [] if now == to else [("session.transfer_window", {"session_id": now, "window_id": wid, "to_session_id": to, **self.at(to, before)})]
         try:
             self.make(calls, lambda: self.window(wid)[0] == to)
         except self.rx.Fail as e:
-            raise self.refused(e)
+            raise self.refused(e, windows=[wid])
 
     def join(self, wid, way, anchor, ratio=0.5):
         """ratio is the share of the window that moves"""
         home, _, w = self.window(wid)
         sid, there, layer = self.holder(anchor)
         if not w or not there:
-            raise Refused("that tab is closed" if not w else "that pane is closed")
+            raise self.missing("tab", windows=[wid]) if not w else self.missing("pane", [anchor])
         if there is w:
             raise Refused("a tab cannot go beside its own pane")
         if sid != home:
@@ -283,9 +310,9 @@ class Mover:
         def calls():
             live = self.alive(home, blocks)
             if not live:
-                raise Refused("that tab is closed")
+                raise self.missing("tab", blocks)
             if self.holder(anchor)[0] != home or self.holder(anchor)[1]["window_id"] != target:
-                raise Refused("that pane is closed")
+                raise self.missing("pane", [anchor])
             layout = only(moved, live)
             return [beside(home, leaves(layout)[0], anchor, direction, side, ratio if side == "before" else 1 - ratio), *built(home, layout)]
 
@@ -298,13 +325,12 @@ class Mover:
                 self.make(calls, done)
                 break
             except (self.rx.Fail, Refused) as e:
-                self.look()
+                self.relook()
                 # a pane that closed meanwhile is left out of the next try
                 if turn < 2 and isinstance(e, self.rx.Fail) and e.code == "not_found":
                     continue
-                if not self.gather(home, moved, wid):
-                    raise Refused(TORN)
-                raise e if isinstance(e, Refused) else self.refused(e)
+                self.gather(home, moved, wid)
+                raise e if isinstance(e, Refused) else self.refused(e, [*blocks, anchor])
         blocks = [b for b in blocks if self.holder(b)[1]]
         if not blocks:
             raise Refused("that tab is closed")
@@ -319,16 +345,19 @@ class Mover:
         was = self.holder(blocks[0])[1]["window_id"]
         lasts = [max(1, min(5, math.ceil(self.took * 3)))]
         mark = STANDIN + "-" + os.urandom(4).hex()
+        # the windows that a stand-in was made in
+        opened = set()
 
         def held(w):
             return [b for layer in w.get("layers") or [] for b in layer.get("blocks") or []]
 
         def found():
-            """the new one holds nothing but these blocks and the stand-in"""
+            """the new one holds nothing but these blocks and the stand-in, or is the stand-in's and holds all of them"""
+            live = {b for b in blocks if self.holder(b)[1]}
             for view in self.views.values():
                 for w in view.get("windows") or []:
                     ids = [b["block_id"] for b in held(w) if b.get("label") != mark]
-                    if w["window_id"] != was and ids and set(ids) <= set(blocks):
+                    if w["window_id"] != was and ids and (set(ids) <= set(blocks) or w["window_id"] in opened and live and live <= set(ids)):
                         return w["window_id"]
             return None
 
@@ -339,12 +368,13 @@ class Mover:
             live = [b for b in blocks if self.holder(b)[1]]
             new = found()
             extra, window = standin()
+            opened.update([window] if window else [])
             away = [("block.close", {"session_id": home, "block_id": extra})] if extra else []
             if new and self.window(new)[0] != home:
                 return then(new)
             live = self.alive(home, live)
             if not live:
-                raise Refused("that pane is closed")
+                raise self.missing("pane", blocks)
             tree = only(layout, live)
             first = leaves(tree)[0]
             if new:
@@ -357,6 +387,7 @@ class Mover:
                 made = self.ctl.call("session.new_window", {"session_id": home, "layout": {"block": block}, "focus": False,
                                                             **({"window_label": label[:128]} if label else {})})
                 extra, window = made["block_ids"][0], made["window_id"]
+                opened.add(window)
             return [beside(home, first, extra, "horizontal", "after", 0.5), ("block.close", {"session_id": home, "block_id": extra}),
                     *built(home, tree), *then(window)]
 
@@ -372,7 +403,7 @@ class Mover:
                     return new
                 raise Refused(CHANGED)
             except self.rx.Fail as e:
-                self.look()
+                self.relook()
                 # a slow line can outlast the stand-in, and a block can close meanwhile
                 if turn < 2 and e.code == "not_found" and any(self.holder(b)[1] for b in blocks):
                     continue
@@ -381,7 +412,7 @@ class Mover:
     def part(self, block, to=None, before=None, label=""):
         home, w, layer = self.holder(block)
         if not w:
-            raise Refused("that pane is closed")
+            raise self.missing("pane", [block])
         if layer.get("kind") != "tiled":
             raise Refused("a floating pane cannot have a tab of its own")
         tree = self.tiled(w)
@@ -406,12 +437,12 @@ class Mover:
         try:
             made = self.own_window(home, {"block_id": block}, label, then)
         except (self.rx.Fail, Refused) as e:
-            self.look()
+            self.relook()
             sid, mine, _ = self.holder(block)
             if sid == to and mine["window_id"] != w["window_id"] and self.alone(block):
                 return {"window": mine["window_id"], "session": to, "undo": undo}
             self.back(undo)
-            raise e if isinstance(e, Refused) else self.refused(e)
+            raise e if isinstance(e, Refused) else self.refused(e, [block])
         return {"window": made, "session": to, "undo": undo}
 
     def back(self, undo):
@@ -450,10 +481,8 @@ class Mover:
         try:
             return {was["was"]: self.own_window(sid, layout, was["label"], then)}
         except (self.rx.Fail, Refused) as e:
-            self.look()
-            if not self.gather(sid, layout, was["window"]):
-                raise Refused(TORN)
-            raise e if isinstance(e, Refused) else self.refused(e)
+            self.gather(sid, layout, was["window"])
+            raise e if isinstance(e, Refused) else self.refused(e, leaves(layout))
 
     def undo_part(self, was):
         block, home = was["block"], was["session"]
@@ -485,12 +514,12 @@ class Mover:
             try:
                 return self.make(calls, lambda: (self.holder(block)[1] or {}).get("window_id") == was["window"]) and None
             except (self.rx.Fail, Refused) as e:
-                self.look()
+                self.relook()
                 if turn < 2 and isinstance(e, self.rx.Fail) and e.code == "not_found":
                     continue
                 if sid != home and self.window(wid)[0] == home:
                     self.carry(wid, sid, before)
-                raise e if isinstance(e, Refused) else self.refused(e)
+                raise e if isinstance(e, Refused) else self.refused(e, [block])
 
 
 # ---- the window's side: its own ids, which the bridge of the server remembers
@@ -588,7 +617,7 @@ def carry_out(job, mover, names, link, core):
     else:
         home, w, _ = mover.holder(job["block"])
         if not w:
-            raise Refused("that pane is closed")
+            raise mover.missing("pane", [job["block"]])
         to, was = names.session(job["to"]) if job.get("to") else None, told(core, job["terminal"])
         windows = [x["window_id"] for x in mover.session(home)["windows"]]
         before = None

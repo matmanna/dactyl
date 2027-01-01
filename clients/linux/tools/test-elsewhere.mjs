@@ -160,7 +160,7 @@ eq("it can be tried again, is made once, and a second press does nothing", [said
 
 moves = start(() => ({ code: -1, stdout: "", stderr: "" }));
 await moves.add({ tab: "q2", into: "rx01234567-1" }, cx);
-eq("a command that its time limit ended says nothing of the move", said(), [["Not known if q2 moved", "The connection to mini was lost"]]);
+eq("a command that its time limit ended says that nothing answered", said(), [["Not known if q2 moved", "No answer from mini"]]);
 
 let asks = 0;
 moves = start(() => {

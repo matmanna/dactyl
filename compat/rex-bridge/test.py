@@ -951,7 +951,7 @@ class Model:
             windows.remove(hit)
             self.put(self.sessions[p["to_session_id"]], hit, p)
         elif method == "session.move_window":
-            hit = next(w for w in windows if w[0] == p["window_id"])
+            hit = next((w for w in windows if w[0] == p["window_id"]), None) or self.fail("not_found")
             windows.remove(hit)
             self.put(windows, hit, p)
         elif method == "session.new_window":
@@ -1171,6 +1171,109 @@ def moved_while_others_change():
     check("what a server can do is asked once for a connection", mover.ctl.probed == before, (before, mover.ctl.probed))
 
 
+def others_at_the_same_moment():
+    """what is said of a move that someone else got in the way of, or that the connection broke"""
+    import rexmove
+    rx = load_bridge()
+    tree = ("horizontal", 0.3, "a", ("vertical", 0.6, "b", "c"))
+
+    def server():
+        model = Model(rx, {"s1": {"one": tree, "two": ("horizontal", 0.7, "d", "e")}, "s2": {"four": "g"}, "s3": {"five": "h"}})
+        return model, rexmove.Mover(rx, model, lambda: setattr(model.ws, "closed", False) or model)
+
+    def said(job):
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return job()
+            except (rexmove.Refused, rexmove.Unsure) as e:
+                return str(e)
+
+    def windows(model, sid="s1"):
+        return {w: sorted(model.ids(t)) for w, t in model.sessions[sid]}
+
+    model, mover = server()
+
+    def split():
+        window, stand = next((w, t["block_id"]) for w, t in model.sessions["s1"] if t.get("block_id", "").startswith("made"))
+        model.names["z"] = "z"
+        for entry in model.sessions["s1"]:
+            if entry[0] == window:
+                entry[1] = {"split": {"direction": "horizontal", "ratio": 0.5, "before": {"block_id": stand}, "after": {"block_id": "z"}}}
+    model.rival = split
+    got = said(lambda: mover.part("a"))
+    check("a pane whose new tab someone splits has moved", isinstance(got, dict) and windows(model)[got["window"]] == ["a", "z"], (got, windows(model)))
+
+    def transfer(window, to="s3"):
+        return lambda model: model.call("session.transfer_window", {"session_id": "s1", "window_id": window, "to_session_id": to})
+
+    for name, rival, job, want in (
+            ("the pane a tab goes beside is in another session", transfer("two"), lambda m: m.join("one", "left", "d"), "that pane was moved meanwhile"),
+            ("the tab that goes is in another session", transfer("one"), lambda m: m.join("one", "left", "d"), "that tab was moved meanwhile"),
+            ("a tab that someone else moves first", transfer("two"), lambda m: m.transfer("two", "s2"), "it was moved meanwhile"),
+            ("a pane that someone else moves first", transfer("one"), lambda m: m.part("a"), "that pane was moved meanwhile")):
+        model, mover = server()
+        model.rival = lambda: rival(model)
+        got = said(lambda: job(mover))
+        check(name, got == want, got)
+
+    busy = "the Rex server is busy with it, or the session is full"
+
+    def stuck(model):
+        """c cannot move to the other tab"""
+        call = model.call
+
+        def refuse(method, p=None):
+            away = "a" in model.ids(next(t for w, t in model.sessions["s1"] if w == "two"))
+            return model.fail("conflict") if method == "session.move_block" and p and p["block_id"] == "c" and away else call(method, p)
+        model.call = refuse
+    whole = lambda model: ["a", "b", "c"] in windows(model).values()
+
+    def writes(spoil):
+        """spoil(number) gives True for a write that the server never gets"""
+        model, mover = server()
+        stuck(model)
+        together, n = model.together, []
+
+        def send(calls):
+            n.append(1)
+            return [] if spoil(model, len(n)) else together(calls)
+        model.together = send
+        return model, mover
+
+    model, mover = writes(lambda model, n: n in (2, 3))
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("a tab that the last write made whole is not said to be torn", got == busy and whole(model), (got, windows(model)))
+
+    model, mover = writes(lambda model, n: n == 2 and model.lose())
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("the connection is made again before a tab is made whole", got == busy and whole(model), (got, windows(model)))
+
+    def cut_after_the_answer(mover, model):
+        look = mover.look
+
+        def looked():
+            if model.ws.closed:
+                raise rx.Fail("lost the connection")
+            look()
+        mover.look = looked
+
+        def make(calls, done):
+            model.together(calls())
+            model.ws.closed = True
+            raise rx.Fail("conflict (conflict)", "conflict")
+        mover.make = make
+
+    model, mover = writes(lambda model, n: False)
+    cut_after_the_answer(mover, model)
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("a cut right after a refusal still leaves the tab whole", got == busy and whole(model), (got, windows(model)))
+    model, mover = writes(lambda model, n: False)
+    cut_after_the_answer(mover, model)
+    mover.dial = None
+    got = said(lambda: mover.join("one", "left", "d"))
+    check("and with no server to reach it is not known", "not known" in str(got), got)
+
+
 def pane_on_its_way():
     """a terminal that is in no session for a moment, one that ended, and one whose server went"""
     import rexpane
@@ -1205,6 +1308,7 @@ def pane_on_its_way():
     check("one whose program ended is not", out is False and not asked and took < 0.1, (out, asked, took))
     out, _, took = moved(rexpane.Closed(), [None])
     check("one that stays away is closed after a second", out is False and 0.9 < took < 1.5, (out, took))
+    check("and is asked for less and less often", moved(rexpane.Closed(), [None])[1] <= 6, moved(rexpane.Closed(), [None])[1])
     check("a lost connection is no end", moved(rexpane.Closed(), [None, rx.Fail("cut")])[0] == "lost")
 
 
@@ -1352,6 +1456,7 @@ def main():
     moved_tabs(root)
     moved_on_the_server()
     moved_while_others_change()
+    others_at_the_same_moment()
     pane_on_its_way()
     sessions_read_again()
     moved_windows(root)

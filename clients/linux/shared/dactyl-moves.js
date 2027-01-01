@@ -117,7 +117,7 @@ export class Moves {
   took(r, what, on) {
     if (r.code === 0) return true;
     if (!unknown(r)) throw new Error(lastLine(r));
-    say(what, `The connection to ${nameOn(on)} was lost`, "warning");
+    say(what, r.ended ? `No answer from ${nameOn(on)}` : `The connection to ${nameOn(on)} was lost`, "warning");
     return false;
   }
 
