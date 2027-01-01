@@ -481,7 +481,7 @@ export default class DactylBlockFile extends View {
     const hints = this.high >= 300 || this.said ? this.hints(t) : null;
     return onTab(v_flex().id("block-file"), (by, cx) => this.step(by, cx)).size_full().bg(t.background).track_focus(this.handle)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
-      .on_mouse_down("left", (_e, cx) => { this.keyed = false; this.field = null; this.front(cx); cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => this.take(null, cx))
       .on_key_down((e, cx) => this.key(e, cx))
       .on_key_up((e) => this.keys.up(e.key, Date.now()))
       .when(Boolean(this.problems), (e) => e.child(v_flex().flex_none().px(PAD).py(7).gap(2).text_size(12).border_b(1).border_color(t.border).text_color(t.failed)

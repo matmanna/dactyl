@@ -92,6 +92,15 @@ v.keys.up("down", Date.now());
 await pass(3000);
 eq("work in the block after a send keeps the keyboard", [w.sent.length, to("A")], [1, 0]);
 
+fresh([list, send]);
+v = await open();
+v.step(1, cx);
+v.step(1, cx);
+v.render(cx).calls.find(([name]) => name === "on_mouse_down")[2]({}, cx);
+key(v, "space");
+await pass(300);
+eq("a click beside everything leaves no button to press", [w.sent.length, ticked(v)], [0, ["one"]]);
+
 fresh([list]);
 v = await open();
 const other = await open();
