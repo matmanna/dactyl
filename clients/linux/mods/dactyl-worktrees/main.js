@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, spaces, panes, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking } from "herdr";
+import { theme, run, closeOverlay, props, spaces, panes, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking, settings } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
 import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, sessionsByWorktree, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
@@ -593,7 +593,7 @@ export default class DactylWorktrees extends View {
       .child(
         n ? v_flex().id("dw-rows").relative().children(list)
           .on_scroll_wheel((e, cx) => {
-            this.wheeled -= e.delta.y;
+            this.wheeled -= e.delta.y / (Number(settings()?.zoom) || 1);
             const by = Math.trunc(this.wheeled / ROW_H);
             if (!by) return;
             this.wheeled -= by * ROW_H;

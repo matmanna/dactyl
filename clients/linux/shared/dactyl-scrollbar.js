@@ -52,7 +52,7 @@ export class ListBar {
       .on_hover((h, cx) => { this.over = h; cx.notify(); })
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
-        const local = e.local_position.y;
+        const local = e.local_position.y / (Number(settings()?.zoom) || 1);
         if (local < at || local > at + tall) go(where.top + (local < at ? -1 : 1) * where.view, cx);
         else this.held = { y: y(e), top: where.top };
         this.wake(cx);

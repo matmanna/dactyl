@@ -1,21 +1,31 @@
 import { View, div, image, PathBuilder, Background } from "gpui-kit";
-import { props, closeOverlay, layout, setShared, shared, theme } from "herdr";
+import { props, closeOverlay, layout, setShared, shared, settings, theme } from "herdr";
 import { areaOf } from "./dactyl-layers.js";
 import { reduced } from "./dactyl-motion.js";
 import { FILM, LAND, HEADER, filming } from "./dactyl-welcome.js";
 import { T, ART, DEEP, TOP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
 
 const DIR = "mods/dactyl-opening";
-// nothing moves before these are there, or this long has passed
-const NEEDED = ["sky", "mascot", `icon-${PICTURES[0]}`];
+const ICON = `icon-${PICTURES[0]}`;
+const ALL = ["mascot", "sky", ...PICTURES.map((n) => `icon-${n}`)];
+// the mascot does not wait longer than this for its picture
 const LONGEST = 1000;
-const BUSY = 1000;
+// the most the rise goes on between two pictures, so that a busy window slows it and does not make it jump
+const STEP = 34;
 // how long the mascot waits for the page to know what it shows
 const PATIENCE = 900;
 // a layout without a place for panes never says where the icon goes
 const LIMIT = 6;
 const FADE = 150;
 const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().left(0).top(0).size_full();
+
+const zoomed = () => Number(settings()?.zoom) || 1;
+
+// viewport_size is in window px and what a mod draws is scaled by zoom
+function room() {
+  const { width, height } = globalThis.window.viewport_size();
+  return { width: width / zoomed(), height: height / zoomed() };
+}
 
 export default class DactylOpening extends View {
   init(_props, cx) {
@@ -24,28 +34,33 @@ export default class DactylOpening extends View {
     this.handle.focus();
     this.t = 0;
     this.there = new Set();
-    this.drawn = [];
+    this.renders = 0;
     cx.spawn(async (cx) => {
-      for (let waited = 0; waited < LONGEST && !NEEDED.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
+      const needed = reduced() ? ["mascot", "sky", ICON] : ["mascot"];
+      for (let waited = 0; waited < LONGEST && !needed.every((n) => this.there.has(n)); waited += 10) await this.rest(cx, 10);
       if (reduced()) return this.fadeOut(cx);
-      // the start still keeps the window busy, and the mascot would rise in jumps
-      for (const from = Date.now(); Date.now() - from < BUSY && !this.calm() && !this.over;) {
-        cx.notify();
-        await this.rest(cx, 6);
-      }
-      let began = Date.now();
+      this.started = true;
+      const from = Date.now();
+      let last = from, began = null, rising = T.rise, risen = null;
       while (!this.over) {
-        const t = (Date.now() - began) / 1000;
-        if (t >= T.shrink && !this.icon) {
-          this.icon = this.place(t >= T.shrink + PATIENCE / 1000);
-          // held here until the page says where its icon is
-          if (this.icon) {
-            began = Date.now() - T.shrink * 1000;
-            setShared(FILM, { at: Date.now(), shrink: Date.now() });
+        const now = Date.now();
+        const waited = (now - from) / 1000;
+        if (!this.icon) {
+          rising = Math.min(T.shrink, rising + Math.min(now - last, STEP) / 1000);
+          if (rising >= T.shrink) risen ??= now;
+          const late = risen !== null && now - risen >= PATIENCE;
+          if (risen !== null && (this.there.has(ICON) || late)) {
+            this.icon = this.place(late);
+            // held here until the page says where its icon is
+            if (this.icon) {
+              began = now - T.shrink * 1000;
+              setShared(FILM, { at: now, shrink: now });
+            }
           }
         }
-        this.t = this.icon ? (Date.now() - began) / 1000 : Math.min(t, T.shrink);
-        if (this.t >= T.end || t > LIMIT) break;
+        last = now;
+        this.t = this.icon ? (now - began) / 1000 : rising;
+        if (this.t >= T.end || waited > LIMIT) break;
         cx.notify();
         await this.rest(cx, 6);
       }
@@ -59,14 +74,9 @@ export default class DactylOpening extends View {
     return cx.sleep(ms);
   }
 
-  // the last pictures came one after the other without a wait
-  calm() {
-    return this.drawn.length > 4 && this.drawn.slice(1).every((at, i) => at - this.drawn[i] < 26);
-  }
-
   place(anyway) {
     const land = shared(LAND);
-    const { width, height } = globalThis.window.viewport_size();
+    const { width, height } = room();
     const area = areaOf(layout(), { x: 0, y: 0, w: width, h: height });
     if (!area || (!land && !anyway)) return null;
     const { top, size } = land ?? { top: area.h * 0.12, size: 112 };
@@ -125,9 +135,19 @@ export default class DactylOpening extends View {
     }).child(image(`${DIR}/${name}.webp`).h(4));
   }
 
+  // a picture takes a few frames to be there and colors do not: the sky's own, from yellow to blue
+  dawn(s) {
+    const box = PathBuilder.fill().move_to(s.x, s.y).line_to(s.x + s.size, s.y).line_to(s.x + s.size, s.y + s.size).line_to(s.x, s.y + s.size).close().build();
+    const half = (from, to) => paint(box, Background.linear_gradient(45, from, to));
+    return [
+      half(Background.stop("#FFDA8B", 0), Background.stop("#A1A2FF", 0.5)),
+      half(Background.stop("#A1A2FF00", 0.5), Background.stop("#2E5CFF", 1)),
+    ];
+  }
+
   render() {
-    this.drawn = [...this.drawn.slice(-4), Date.now()];
-    const { width, height } = globalThis.window.viewport_size();
+    this.renders++;
+    const { width, height } = room();
     const s = square(this.t, width, height, this.icon ?? { x: 0, y: 0, size: 1 });
     const flat = this.t >= T.flat;
     const whole = this.t < T.shrink || !this.icon;
@@ -135,18 +155,20 @@ export default class DactylOpening extends View {
       .on_key_down((_e, cx) => { cx.stop_propagation(); this.end(cx); })
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.end(cx); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.end(cx); });
-    if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size, 1.4)}`, s).rounded(s.round));
+    if (!whole) return root.child(this.picture(`icon-${pictureFor(s.size * zoomed(), 1.4)}`, s).rounded(s.round));
     this.up = 0;
     const all = div().absolute().inset_0().bg(theme().chrome)
-      .children([...NEEDED, ...PICTURES.slice(1).map((n) => `icon-${n}`)].map((n) => this.loaded(n)))
-      // the first shape that shows costs a tenth of a second, so one is drawn under the sky
-      .children(this.eye({ x: 0, y: 0, size: 16 }));
+      // one picture at first: the others would hold up the one that moves
+      .children((this.started || this.there.has("mascot") ? ALL : ["mascot"]).map((n) => this.loaded(n)));
+    // the first shape that shows costs a tenth of a second, so one is drawn under the sky
+    if (this.renders > 1) all.children(this.eye({ x: 0, y: 0, size: 16 }));
     this.up = flat ? 0 : lift(this.t);
-    if (this.there.has("sky")) {
-      if (flat) all.child(this.picture(`icon-${PICTURES[0]}`, s));
-      else {
-        all.child(this.picture("sky", s))
-          .child(this.picture("mascot", { ...s, y: s.y + ((this.up + TOP) * s.size) / ART }, (DEEP - TOP) / ART))
+    if (flat && this.there.has(ICON)) all.child(this.picture(ICON, s));
+    else {
+      if (this.there.has("sky")) all.child(this.picture("sky", s));
+      else all.children(this.dawn(s));
+      if (this.there.has("mascot")) {
+        all.child(this.picture("mascot", { ...s, y: s.y + ((this.up + TOP) * s.size) / ART }, (DEEP - TOP) / ART))
           .children(this.eye(s));
       }
     }

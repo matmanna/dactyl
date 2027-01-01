@@ -821,7 +821,7 @@ export default class DactylPalette extends View {
           ? div().id("dp-rows").relative()
               .when(fixed, (el) => el.h(listH).overflow_hidden())
               .on_scroll_wheel((e, cx) => {
-                moveTo(this.scroll - e.delta.y);
+                moveTo(this.scroll - e.delta.y / (Number(settings()?.zoom) || 1));
                 this.bar.wake(cx);
                 this.elastic.push(e, { top: this.scroll, view: listH, content: this.maxScroll + listH }, cx);
                 cx.notify();

@@ -740,6 +740,12 @@ for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
   wheel(-20);
   d.draw();
   check("small turns of it add up", d.view.top === top + 4, d.view.top);
+  const { settings } = H;
+  H.settings = () => ({ zoom: 2 });
+  wheel(-64);
+  d.draw();
+  check("and go as far on screen at any zoom", d.view.top === top + 5, d.view.top);
+  H.settings = settings;
   wheel(1e6);
   d.draw();
   check("and it stops at the first row", d.view.top === 0 && d.view.sel === 9, [d.view.top, d.view.sel]);

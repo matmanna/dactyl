@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, props, closeOverlay, shared, checking } from "herdr";
+import { theme, props, closeOverlay, shared, checking, settings } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { ListBar } from "./dactyl-scrollbar.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -154,7 +154,7 @@ export default class DactylRexAsk extends View {
       .child(n
         ? div().id("ra-rows").relative().when(fixed, (el) => el.h(listH).overflow_hidden())
             .on_scroll_wheel((e, cx) => {
-              moveTo(this.scroll - e.delta.y);
+              moveTo(this.scroll - e.delta.y / (Number(settings()?.zoom) || 1));
               this.bar.wake(cx);
               this.elastic.push(e, { top: this.scroll, view: listH, content: this.maxScroll + listH }, cx);
               cx.notify();

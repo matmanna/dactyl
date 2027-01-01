@@ -188,6 +188,106 @@ const spacesNow = () => world.spaces.map((s) => [s.name, s.tabs.map((t) => world
   eq("a key ends it at once, one time", await open((view) => view.end(cx), 3000), 1);
 }
 
+// the opening fills the window at every zoom and shape, also when the window changes under it
+{
+  const Opening = (await load("opening.js")).default;
+  const { T } = await load("film.js");
+  const { PathBuilder, Background } = await load("gpui.js");
+  const chain = new Proxy({}, { get: () => () => chain });
+  PathBuilder.fill = PathBuilder.stroke = () => chain;
+  Background.linear_gradient = Background.stop = () => null;
+  const was = { viewport: window.viewport_size, layout: H.layout, files: files["/app/settings.json"] };
+  let size;
+  window.viewport_size = () => size;
+  window.paint_path = () => new (class { absolute() { return this; } left() { return this; } top() { return this; } size_full() { return this; } })();
+  H.layout = () => ({ content: { tab: {} } });
+  const view = new Opening();
+  reset();
+  view.init({}, cx);
+  view.there = new Set(["sky", "mascot", "icon-1200"]);
+  // where the big pictures are, in window px
+  const drawn = (t, zoom) => {
+    view.t = t;
+    return walk(view.render()).filter((n) => n.kind === "image").map((n) => Object.fromEntries(n.calls.map(([k, v]) => [k, v])))
+      .filter((c) => c.left !== undefined && c.w > 100).map((c) => ({ x: c.left * zoom, y: c.top * zoom, w: c.w * zoom, h: c.h * zoom }));
+  };
+  const covers = (b) => b && b.x <= 0.5 && b.y <= 0.5 && b.x + b.w >= size.width - 0.5 && b.y + b.h >= size.height - 0.5 && Math.abs(b.w - b.h) < 0.5;
+  const bare = [];
+  for (const zoom of [0.5, 0.8, 1, 1.5]) {
+    files["/app/settings.json"] = JSON.stringify({ zoom });
+    // one view, as the window is resized while it plays
+    for (const [width, height] of [[1235, 740], [2000, 400], [500, 900], [1600, 1000]]) {
+      size = { width, height };
+      for (const t of [0, T.flat]) if (!covers(drawn(t, zoom)[0])) bare.push([zoom, width, height, t]);
+    }
+  }
+  eq("the picture covers the window, square, at every zoom, shape and size", bare, []);
+  files["/app/settings.json"] = '{"zoom":0.8}';
+  size = { width: 1200, height: 800 };
+  eq("zoomed out, it lands in the middle of the place for panes", view.place(true)?.x, (1500 - 112) / 2);
+  view.end(cx);
+  await pass(200);
+  Object.assign(window, { viewport_size: was.viewport });
+  H.layout = was.layout;
+  if (was.files === undefined) delete files["/app/settings.json"];
+  else files["/app/settings.json"] = was.files;
+}
+
+// the sky is there at once, and the mascot moves as soon as its own picture is
+{
+  const Opening = (await load("opening.js")).default;
+  const { T } = await load("film.js");
+  const was = { layout: H.layout, paint: window.paint_path };
+  let shapes = 0;
+  window.paint_path = () => (shapes++, new (class { absolute() { return this; } left() { return this; } top() { return this; } size_full() { return this; } })());
+  H.layout = () => ({ content: { tab: {} } });
+  reset();
+  const view = new Opening();
+  view.init({}, cx);
+  const pictures = () => walk(view.render()).filter((n) => n.kind === "image").map((n) => String(n.args[0]).split("/").pop());
+  eq("the first frame draws the sky's colors and asks for the mascot only", [pictures(), shapes], [["mascot.webp"], 2]);
+  await pass(100);
+  eq("nothing moves without the mascot", view.t, 0);
+  view.there.add("mascot");
+  await pass(30);
+  check("with it the rise begins", view.t > T.rise && view.t < T.rise + 0.06, view.t);
+  const before = view.t;
+  clock.now += 500;
+  await pass(6);
+  check("a busy window slows the rise and does not jump it", view.t - before < 0.08, view.t - before);
+  view.end(cx);
+  await pass(200);
+  const bare = new Opening();
+  bare.init({}, cx);
+  await pass(2200);
+  check("a mascot that never comes does not keep the sky away", walk(bare.render()).filter((n) => n.kind === "image").some((n) => String(n.args[0]).endsWith("sky.webp")));
+  bare.end(cx);
+  await pass(200);
+  const slow = new Opening(), places = [];
+  slow.place = (late) => (places.push(late), null);
+  slow.init({}, cx);
+  slow.there = new Set(["mascot", "sky", "icon-1200"]);
+  for (let i = 0; i < 60 && !places.length; i++) { clock.now += 120; await pass(6); }
+  eq("a slow rise leaves the page its time to say where the icon is", places[0], false);
+  slow.end(cx);
+  await pass(200);
+  H.layout = was.layout;
+  window.paint_path = was.paint;
+}
+
+// the page is laid out for the room it has at every zoom
+{
+  reset();
+  const page = await start();
+  const laid = (zoom) => {
+    files["/app/settings.json"] = JSON.stringify({ zoom });
+    page.size = { width: 1192 * zoom, height: 660 * zoom };
+    return page.measure({ icon: true, gap: 0, blocks: [[200]], foot: 40 });
+  };
+  eq("the same room before zoom gives the same places", [laid(0.5), laid(0.8), laid(1.5), laid(3)], Array(4).fill(laid(1)));
+  delete files["/app/settings.json"];
+}
+
 // the tab
 reset();
 cx.spawn(openWelcome);

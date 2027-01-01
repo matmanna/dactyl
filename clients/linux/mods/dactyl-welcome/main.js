@@ -554,9 +554,15 @@ export default class DactylWelcome extends View {
     return source ? this.fromPage(t, width, source) : this.bringPage(t, width);
   }
 
+  // on_size_change tells window px, and zoom scales what is drawn
+  room() {
+    const zoom = Number(settings()?.zoom) || 1;
+    return { width: this.size.width / zoom, height: this.size.height / zoom };
+  }
+
   // where everything goes for the room there is: the icon is smaller, then the page scrolls
   measure(page) {
-    const { height } = this.size;
+    const { height } = this.room();
     const rest = 40 + page.gap + page.blocks.reduce((n, [h]) => n + h, 0) + (page.between ?? 0) + page.foot + 44;
     const large = height - rest - 28 - 112 >= EDGE * 2;
     const icon = page.icon ? (large ? 112 : 48) : 0;
@@ -619,7 +625,7 @@ export default class DactylWelcome extends View {
     if (!this.size || !this.step) return root;
     this.watchAway(cx);
     this.controls = [];
-    const page = this.page(t, this.size.width - 2 * EDGE);
+    const page = this.page(t, this.room().width - 2 * EDGE);
     const at = this.measure(page);
     const shown = this.followFilm(cx, at);
     const head = v_flex().relative().w_full().flex_none().items_center().pt(at.top)
