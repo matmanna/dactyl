@@ -1,16 +1,16 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { theme, closeOverlay, props, shared, panes, spaces, home, checking } from "herdr";
-import { newField, field } from "./dactyl-field.js";
+import { newField, fieldBox } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { switchControl } from "./dactyl-switch.js";
 import { blocks, loadBlocks, startBlock, offerRestart, FORM } from "./dactyl-blockopen.js";
 import { PLACES, targetFor } from "./dactyl-blocks.js";
 import { initialValues, checkValues, choiceName } from "./dactyl-blockform.js";
 import { Appear } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
-import { dialogButton } from "./dactyl-button.js";
-import { covers } from "./dactyl-tabs.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { dialogButton, segment } from "./dactyl-button.js";
+import { covers, keepBound } from "./dactyl-tabs.js";
 
 const FRESH = 15000;
 const TYPED = ["text", "path", "json", "integer", "number"];
@@ -39,7 +39,7 @@ export default class DactylBlockForm extends View {
       cx.timer.after(0, () => this.close());
       return;
     }
-    cx.bind_keys(TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
+    keepBound(cx, TABS.flatMap(([keystroke, action]) => [{ keystroke, action, context: CONTEXT }, { keystroke, action, context: `${CONTEXT} > Input` }]));
     for (const [i, f] of this.fields.entries()) {
       if (!TYPED.includes(f.kind)) continue;
       const input = newField(cx, { value: this.values[f.name] });
@@ -74,8 +74,13 @@ export default class DactylBlockForm extends View {
   }
 
   open(cx) {
-    const { options, ready } = this.check();
-    if (!ready || this.busy || !this.block) return;
+    if (this.busy || !this.block) return;
+    const { options, errors, empty, ready } = this.check();
+    if (!ready) {
+      this.tried = true;
+      this.focus(this.fields.findIndex((f) => errors[f.name] || empty.includes(f.name)));
+      return cx.notify();
+    }
     this.busy = true;
     this.error = "";
     cx.notify();
@@ -86,6 +91,8 @@ export default class DactylBlockForm extends View {
       if (!error || (await offerRestart(this.block, { pane: this.ask.pane, space: this.ask.space, place: this.place }, options, error))) return this.close();
       this.busy = false;
       this.error = error;
+      // a click on Open took the keyboard out of the field
+      this.focus(this.at);
       cx.notify();
     });
   }
@@ -106,11 +113,8 @@ export default class DactylBlockForm extends View {
 
   segments(t, id, options, on, pick) {
     return h_flex().flex_wrap().gap(2).children(options.map(([value, label], n) =>
-      div().id(`${id}-${n}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
-        .text_color(on === value ? t.foreground : t.muted).when(on === value, (e) => e.bg(t.selected).font_medium())
-        .hover((s) => s.bg(on === value ? t.selected : t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })
-        .child(String(label))));
+      segment(t, `${id}-${n}`, String(label), on === value)
+        .on_click((_e, cx) => { pick(value); this.error = ""; cx.notify(); })));
   }
 
   row(t, f, i, errors) {
@@ -126,24 +130,25 @@ export default class DactylBlockForm extends View {
         onChange: (next, cx) => { this.values[f.name] = next; cx.notify(); },
       })));
     }
+    const wrong = errors[f.name] ? [div().text_size(12).text_color(t.failed ?? t.blocked).child(errors[f.name])] : [];
     if (f.kind === "choice") {
       const options = f.choices.map((_c, n) => [n, choiceName(f, n)]);
       return box.child(head).child(this.segments(t, `bf-${f.name}`, options, this.values[f.name], (n) => {
         this.values[f.name] = this.values[f.name] === n && !f.required ? -1 : n;
-      }));
+      })).children(wrong);
     }
     return box.child(head)
-      .child(div().w_full().h(30).px(8).flex().items_center().rounded(7).border(1).border_color(this.at === i ? t.accent : t.border)
-        .child(field(t, this.inputs[f.name])))
-      .when(Boolean(errors[f.name]), (e) => e.child(div().text_size(12).text_color(t.needs ?? t.blocked).child(errors[f.name])));
+      .child(fieldBox(t, this.inputs[f.name], { wrong: Boolean(errors[f.name]) }).w_full())
+      .children(wrong);
   }
 
   render() {
     const t = onPopover(theme());
     const block = this.block;
-    const shell = v_flex().id("dactyl-block-form").track_focus(this.handle).w(440).py(14).gap(8).rounded(12).bg(t.popover).border(1).border_color(t.border);
+    const shell = popupCard(t, v_flex().id("dactyl-block-form")).track_focus(this.handle).w(440).py(14).gap(8);
     if (!block) return this.appear.on(shell);
-    const { errors, ready } = this.check();
+    const { errors, empty } = this.check();
+    if (this.tried) for (const name of empty) errors[name] = "Needs a value";
     const last = this.fields.length;
     const turn = (by) => (_e, cx) => { this.focus((this.at + by) % (last + 1)); cx.notify(); };
     return covers(this.appear.on(shell))
@@ -176,9 +181,9 @@ export default class DactylBlockForm extends View {
           .on_mouse_down("left", (_e, cx) => { if (this.at !== last) { this.focus(last); cx.notify(); } })
           .child(div().text_size(13).text_color(t.foreground).child("Open in"))
           .child(this.segments(t, "bf-place", PLACES, this.place, (v) => { this.place = v; })))))
-      .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.needs ?? t.blocked).child(this.error)))
+      .when(Boolean(this.error), (e) => e.child(div().id("bf-error").px(18).text_size(12).text_color(t.failed ?? t.blocked).child(this.error)))
       .child(h_flex().px(18).pt(4).gap(4).justify_end()
         .child(dialogButton(t, "bf-cancel", "Cancel", { key: "Esc" }).on_click(() => this.close()))
-        .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(ready && !this.busy ? 1 : 0.4).on_click((_e, cx) => this.open(cx))));
+        .child(dialogButton(t, "bf-open", "Open", { key: "Enter", strong: true }).opacity(this.busy ? 0.4 : 1).on_click((_e, cx) => this.open(cx))));
   }
 }

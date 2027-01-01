@@ -27,7 +27,7 @@ export const exec = async (cmd, args, o) => {
 };
 const text = "see ~/notes.txt and https://example.com/x";
 export const spaces = () => (at.space ? [at.space] : []), focused = () => (at.space ? { space: at.space.id, terminal: "t", pane: "p", cwd: "/srv" } : null);
-export const notify = () => {}, panes = () => [], terminals = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, openOverlay = () => "o", props = () => ({});
+export const notify = () => {}, keys = () => [], panes = () => [], terminals = () => [], terminalRows = () => ({ total: 1, rows: [{ cells: [...text].map((c, col) => ({ col, text: c, width: 1 })) }] }), closeOverlay = () => {}, openOverlay = () => "o", props = () => ({});
 export const layoutOptions = () => ({ reduce_motion: "on" }), shared = () => null, setShared = () => {}, window = () => null, layout = {}, run = () => {};
 `);
 
@@ -41,6 +41,7 @@ const context = () => {
     spawn(fn) { use(); const own = context(); own.notify = () => own.notified++; tasks.push(Promise.resolve(fn(own)).then(() => own)); },
     focus_handle: () => ({ focus() {} }),
     bind_keys() {},
+    timer: { after() {}, every() {} },
     end() { live = false; },
   };
   return cx;
@@ -71,7 +72,7 @@ const look = async (space, fail = false) => {
   Object.assign(at, { space, fail, ran: [] });
   const v = new Quicklook();
   const n = tasks.length;
-  v.init({}, { ...context(), timer: { after() {} } });
+  v.init({}, context());
   await Promise.all(tasks.slice(n));
   return v;
 };

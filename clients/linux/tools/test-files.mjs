@@ -159,7 +159,7 @@ eq("an open popup is left alone", D.boxAt({ x: 10, y: 300 }), null);
 
 globalThis.H.window = () => ({ platform: "linux" });
 const keyboard = [];
-const fieldCx = { spawn() {}, notify() {}, stop_propagation() {}, bind_keys() {}, focus_handle: () => ({ focus() { keyboard.push("panel"); }, is_focused: () => true }) };
+const fieldCx = { spawn() {}, notify() {}, stop_propagation() {}, bind_keys() {}, timer: { after() {}, every() {} }, focus_handle: () => ({ focus() { keyboard.push("panel"); }, is_focused: () => true }) };
 const view = new (await load("files.js")).default();
 view.init({}, fieldCx);
 opened.length = 0;
@@ -181,5 +181,13 @@ eq("Tab goes through fields and buttons", walked, ["fl-files", "fl-folder", "fl-
 let shown = null;
 view.elastic.handle.scroll_to_item = (row) => { shown = row; };
 const rows = [1, 1, 1, 1].map((by) => { view.tab(by); view.render(); return [view.on, shown]; });
+const edges = () => { const t = { select: "#0000FF", border: "#333333" }; globalThis.H.theme = () => t; return [view.to, view.path].map((f) => fieldBox(t, f).calls.find((c) => c[0] === "border_color")[1]); };
+const { fieldBox } = await load("dactyl-field.js");
+const edge = { on: "#0000FF", off: "#333333" };
+view.to.fire("focus", fieldCx);
+const first = edges();
+view.to.fire("blur", fieldCx);
+view.path.fire("focus", fieldCx);
+eq("the field that has the keyboard has the accent on its edge", [first, edges()], [[edge.on, edge.off], [edge.off, edge.on]]);
 eq("the list scrolls to the button Tab is on", rows, [["fl-2-stop", 6], ["fl-1-stop", 7], ["fl-3-stop", 10], ["fl-4-stop", 12]]);
 finish();

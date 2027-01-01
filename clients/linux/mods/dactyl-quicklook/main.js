@@ -6,7 +6,7 @@ import { Appear } from "./dactyl-motion.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { serverIdOf } from "./dactyl-rexhost.js";
 import { openInBrowser } from "./dactyl-web.js";
 import { openOutside } from "./dactyl-desktop.js";
@@ -124,14 +124,15 @@ export default class DactylQuickLook extends View {
   render(cx) {
     const t = onPopover(theme());
     const list = this.items ?? [];
+    const on = t.accent_foreground ?? "#FFFFFF";
     const rows = list.map((it, i) => h_flex().id(`ql-${i}`).h(30).px(10).gap(8).items_center().rounded(8).flex_none()
-      .when(i === this.at, (e) => e.bg(t.current))
-      .hover((s) => s.bg(t.hover))
+      .when(i === this.at, (e) => e.bg(t.select ?? t.accent))
+      .hover((s) => s.bg(i === this.at ? t.select ?? t.accent : t.hover))
       .on_click((_e, cx) => this.show(i, cx))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? t.foreground : t.muted).child(it.label))
-      .child(div().text_size(11).text_color(t.dim).child(it.kind)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(i === this.at ? on : t.muted).child(it.label))
+      .child(div().text_size(11).text_color(i === this.at ? on : t.dim).child(it.kind)));
     const empty = this.items ? this.problem ?? "No files or links on screen" : "Looking at the screen";
-    return fitDialog(onTab(this.appear.on(h_flex().id("dactyl-quicklook")), (by, cx) => this.move(by, cx)).rounded(12).bg(t.popover).border(1).border_color(t.border).overflow_hidden()
+    return fitDialog(onTab(this.appear.on(popupCard(t, h_flex().id("dactyl-quicklook"))), (by, cx) => this.move(by, cx)).overflow_hidden()
       .track_focus(this.handle)
       .on_key_down((e, cx2) => {
         cx2.stop_propagation();
