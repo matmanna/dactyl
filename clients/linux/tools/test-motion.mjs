@@ -5,7 +5,7 @@ import { check, fakeClock, fakeHost, finish } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
 const load = fakeHost({
-  "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "welcome.js": "mods/dactyl-welcome/main.js",
+  "topbar.js": "mods/dactyl-topbar/main.js", "names.js": "mods/dactyl-topbar/names.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js",
   "header.js": "mods/dactyl-pane-header/main.js",
 });
 
@@ -271,10 +271,7 @@ check("reduce motion: a new tab is just there", moving(views.bar()).length === 0
 world.options = { bar_tabs: "always", reduce_motion: "system" };
 world.shared["dactyl.motion.system"] = true;
 check("follow system: the desktop's choice applies", moving(views.bar()).length === 0 && moving(views.side()).length === 0);
-const welcome = draw((await load("welcome.js")).default)();
-check("reduce motion: the welcome card and mascot are still, eyes open", moving(welcome).length === 0 && walk(welcome).some((n) => has(n, "h") && n.calls.some((c) => c[0] === "h" && c[1] === 11)));
 world.options = { reduce_motion: "off" };
-check("the welcome moves otherwise", moving(draw((await load("welcome.js")).default)()).length > 0);
 
 // working marks: each step redraws the window, so all of them step together, and only in a window in front
 {

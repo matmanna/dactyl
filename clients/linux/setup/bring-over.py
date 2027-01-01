@@ -48,9 +48,19 @@ REX_WAIT = 6
 
 
 class Failed(Exception):
-    def __init__(self, why, message):
+    """message is what the person reads, detail what went wrong as the program said it"""
+
+    def __init__(self, why, message, detail=None):
         super().__init__(message)
-        self.why = why
+        self.why, self.detail = why, detail
+
+    def said(self):
+        return {"state": "failed", "why": self.why, "message": str(self), **({"detail": self.detail} if self.detail else {})}
+
+
+def unforeseen(e):
+    name = one_line(os.path.basename(str(e.filename))) if isinstance(e, OSError) and e.filename else ""
+    return Failed("failed", f"{name} could not be read or saved" if name else "Could not be copied", f"{type(e).__name__}: {e}"[:300])
 
 
 def script(name, folder=SETUP):
@@ -259,12 +269,12 @@ def bring_sessions(places, spaces, folders):
     said = done.stdout.splitlines()
     made, there = (sum(line.startswith(word) for line in said) for word in ("made ", "skip "))
     if done.returncode and not made:
-        raise Failed("failed", last(done))
+        raise Failed("failed", "The sessions could not be made", last(done))
     # dactyl-core's own file can be older than what the window shows
     short = len(spaces) - made - there
     if not made and not short:
         return {"state": "already"}
-    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"message": last(done)} if short else {}), **keep.said()}
+    return {"state": "partly" if short else "done", "count": made, "failed": short, **({"detail": last(done)} if short else {}), **keep.said()}
 
 
 # ---- theme
@@ -378,7 +388,7 @@ def bring_theme(places, themes, single):
             try:
                 solid = tool.convert(as_ghostty(colors_of(path)))
             except (ValueError, KeyError, TypeError) as e:
-                raise Failed("unreadable", f"The theme {text(name)} could not be read: {e}")
+                raise Failed("unreadable", f"The theme {text(name)} could not be read", str(e))
             if maybe(file) != solid:
                 keep.file(file)
                 saved(file, solid)
@@ -406,7 +416,7 @@ def bring_theme(places, themes, single):
                 break
             time.sleep(0.25)
         else:
-            raise Failed("failed", last(got))
+            raise Failed("failed", "The window did not take the theme", last(got))
     settings = places.own("settings.json")
     if single and "appearance" not in maybe(settings):
         keep.file(settings)
@@ -568,13 +578,13 @@ def bring_machines(places, machines, command):
         try:
             done = run(command(name, target), 90, core_env())
         except Failed as e:
-            return {"name": text(name), "state": "failed", "why": e.why, "message": str(e)}
+            return {"name": text(name), **e.said()}
         if done.returncode == 0:
             return {"name": text(name), "state": "done"}
         try:
             error = json.loads(done.stderr.strip().splitlines()[-1])["error"]
         except (ValueError, KeyError, IndexError, TypeError):
-            error = {"kind": "failed", "message": last(done)}
+            return {"name": text(name), **Failed("failed", "It could not be added", last(done)).said()}
         why = "needs-dactyl-core" if error.get("kind") in ("hc_missing", "incompatible") else "failed"
         message = "Needs dactyl-core" if why != "failed" else text(str(error.get("message")).replace(target, name))
         return {"name": text(name), "state": "failed", "why": why, "message": message}
@@ -664,9 +674,9 @@ def bring_plugins(places):
             done = run([*dactyl(), "plugin", "add", source, *(["--commit", commit] if commit else []), "--yes", "--json"], 180, core_env())
             said = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
             good = said.get("enabled") is True and not said.get("error")
-            out.append({"name": text(name), "state": "done" if good else "off" if said else "failed", **({} if good else {"message": text(said.get("error")) or last(done)})})
+            out.append({"name": text(name), "state": "done" if good else "off" if said else "failed", **({} if good else {"message": text(said.get("error")) or "It could not be added", "detail": last(done)})})
         except (Failed, ValueError) as e:
-            out.append({"name": text(name), "state": "failed", "message": str(e)})
+            out.append({"name": text(name), **(e if isinstance(e, Failed) else Failed("failed", "It could not be added", str(e))).said()})
     made = sum(p["state"] == "done" for p in out)
     return {"state": "done" if made == len(out) else "partly" if made else "failed", "count": made, "failed": len(out) - made, "plugins": out}
 
@@ -844,7 +854,7 @@ def show_rex_sessions(places):
         raise Failed("failed", "The connection to Rex servers is not installed")
     done = run([sys.executable, "-B", bridge, "connect", "--", "unix://" + server.socket], 30, app_env(places))
     if done.returncode:
-        raise Failed("failed", last(done))
+        raise Failed("failed", "The connection to Rex could not be made", last(done))
     for _ in range(120):
         status = rex_connection(places, server)[1]
         if status.get("state") == "connected":
@@ -1092,9 +1102,9 @@ def apply(places, wanted, dry):
             try:
                 out = APPLY[ident](places)
             except Failed as e:
-                out = {"state": "failed", "why": e.why, "message": str(e)}
+                out = e.said()
             except Exception as e:
-                out = {"state": "failed", "why": "failed", "message": f"{type(e).__name__}: {e}"[:300]}
+                out = unforeseen(e).said()
         failed |= out["state"] in ("failed", "partly")
         print(json.dumps({"item": ident, **out}), flush=True)
     return 1 if failed else 0

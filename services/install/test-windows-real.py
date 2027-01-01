@@ -648,7 +648,7 @@ def window(p, host, new, old):
             check("one window runs", len(ids) == 1, ids)
             layout = until(lambda: (p.status() or {}).get("layout", "").startswith("dactyl"), 15)
             check("it has Dactyl's layout", layout, p.status())
-            check("a first start shows the welcome screen", until(lambda: "dactyl-welcome" in (p.status() or {}).get("overlays", []), 15), p.status())
+            check("a first start shows the welcome page", until(lambda: '"name": "Welcome"' in p.app("ls")[1], 15), p.app("ls"))
             time.sleep(5)
             check("it stays up", p.windows() == ids, (ids, p.windows()))
             status = p.status()
@@ -659,10 +659,9 @@ def window(p, host, new, old):
             check("no console window is left open", until(lambda: not consoles() - before, 15), p.processes())
             check("the window goes on without the launcher, and is not minimized", p.windows() == ids and not p.minimized(ids[0]), p.windows())
             seen = p.shot("welcome.png")
-            check("the welcome screen is drawn, and dark", seen["colors"] > 20 and seen["light"] < 110, seen)
+            check("the welcome page is drawn, and dark", seen["colors"] > 20 and seen["light"] < 110, seen)
     if shown:
         with step(p, "a terminal in it"):
-            p.app("do", "overlay.close")
             p.do("space.new")
             terminal = until(p.focused, 20)
             check("a pane with a terminal has the focus", terminal, p.app("ls"))

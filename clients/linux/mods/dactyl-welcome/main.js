@@ -1,329 +1,591 @@
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, theme, themes, run, spaces, settings, shared, layoutOptions, notify } from "herdr";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, nextCommand, checking, appHome, home, readTextFile } from "herdr";
+import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
-import { scrollbar } from "./dactyl-scrollbar.js";
+import { paletteOf } from "./dactyl-look.js";
+import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
 import { reduced } from "./dactyl-motion.js";
-import { bindTabs, onTab, ringed } from "./dactyl-tabs.js";
-import { wear } from "./dactyl-wear.js";
-import { Elastic } from "./dactyl-scroll.js";
-import { dialogButton } from "./dactyl-button.js";
-import { fitHeight } from "./dactyl-fit.js";
+import { scrollbar } from "./dactyl-scrollbar.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { behind } from "./dactyl-repeat.js";
+import { questions } from "./dactyl-system.js";
+import { indicator } from "./dactyl-status.js";
+import { shownTheme, storedThemes, wear } from "./dactyl-wear.js";
+import { WELCOME, FILM, LAND, LONGEST, filming, alone, openWelcome, leaveWelcome } from "./dactyl-welcome.js";
+import { sourcesOf, ready, away, summaryOf, planOf, progressOf, chosen } from "./bring.js";
+import { cardsOf, nameOf, REX } from "./cards.js";
 
-// with reduce motion the card and the mascot are simply where they end up
-const ease = (el, prop, duration) => (reduced() ? el : el.transition(prop, { duration, easing: "ease-in-out" }));
-const give = (el, prop, policy) => (reduced() ? el : el.spring(prop, policy));
-
-const LOOKS = [
-  { id: "auto", label: "Auto", theme: "dactyl", other: "dactyl-light" },
-  { id: "dark", label: "Dark", theme: "dactyl", appearance: "dark" },
-  { id: "charcoal", label: "Charcoal", theme: "dactyl-charcoal", appearance: "dark" },
-  { id: "night", label: "Night", theme: "dactyl-night", appearance: "dark" },
-  { id: "mocha", label: "Mocha", theme: "dactyl-catppuccin-mocha", appearance: "dark" },
-  { id: "light", label: "Light", theme: "dactyl-light", appearance: "light" },
-];
 const SIDEBAR = [["hidden", "Hidden"], ["left", "Left"], ["right", "Right"]];
 const BAR = [["top", "Top"], ["bottom", "Bottom"]];
 const WINDOW = [["solid", "Solid"], ["glass", "Glass"]];
-const GAPS = [["off", "Together"], ["8", "Spaced"]];
-// where tab goes: the looks, each choice under them, then the button
-const ROWS = ["looks", "sidebar", "bar", "window", "pane_gaps", "start"];
+const WAYS = [["live", "Live"], ["copy", "New shells"]];
 
-const ICON = 72;
-const STAGE = 104;
-const EYE = 33 / 64;
-const DIP = 110;
-const DISSOLVE = 320;
-// how much the app darkens itself behind a dialog
-const SCRIM = 0.4;
-const REST = { size: ICON, lift: 0, response: 420, damping: 0.42 };
-// ms to wait, then the pose to spring to
-const WAKE = [
-  [420, { size: 76, lift: 0, response: 700, damping: 1 }],
-  [560, { size: 65, lift: 0, response: 200, damping: 0.8 }],
-  [190, { size: 78, lift: 22, response: 260, damping: 0.7, eye: "open" }],
-  [210, { size: 67, lift: 0, response: 170, damping: 0.8 }],
-  [120, REST],
-];
+// the look comes first when the search for setups takes longer than this
+const SEARCH = 1200;
+const OUT = 50;
+const IN = 100;
+const TITLE_AT = 400;
+const ROWS_AT = 440;
+const EDGE = 24;
+// the pane's header is empty over this page, so the middle is higher up
+const HIGHER = 16;
+// how long sessions that arrive on their own can take the page's place
+const ARRIVE = 15000;
+const CARD = { least: 116, gap: 12 };
 
-// wing-N.png is the wing at 3 degree steps; 6 is at rest
-const WINGS = 11;
-const WING_REST = 6;
-const WAVE = [5, 3, 1, 0, 1, 3, 5, 7, 9, 10, 9, 7, 5, 3, 1, 0, 1, 3, 5, 7, 9, 8, 7, 5, 4, 5, 6];
-const WAVE_STEP = 36;
 
 const glassOn = () => /^dactyl-(glass|frost)$/.test(shared("layout") ?? "");
+const wash = (t, alpha) => (/^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? t.foreground.slice(0, 7) + alpha : t.selected);
+
+// set when the page is asked for again: the dialog that asked had the keyboard
+const ASKED = "dactyl.welcome.asked";
 
 export default class DactylWelcome extends View {
   init(_props, cx) {
-    this.elastic = new Elastic();
-    this.shown = false;
-    this.eye = "asleep";
-    this.pose = REST;
-    this.kicked = -1;
-    this.wing = WING_REST;
-    if (reduced()) {
-      this.shown = true;
-      this.eye = "open";
-    } else cx.spawn(async (cx) => {
-      await cx.sleep(20);
-      this.shown = true;
-      cx.notify();
-      for (const [ms, pose] of WAKE) {
-        await cx.sleep(ms);
-        this.pose = pose;
-        if (pose.eye) this.eye = pose.eye;
-        cx.notify();
-      }
-      for (let i = 0; i <= LOOKS.length; i++) {
-        this.kicked = i < LOOKS.length ? i : -1;
-        cx.notify();
-        await cx.sleep(95);
-      }
-      for (const wing of WAVE) {
-        this.wing = wing;
-        cx.notify();
-        await cx.sleep(WAVE_STEP);
-      }
-      await cx.sleep(200);
-      this.eye = "shut";
-      cx.notify();
-      await cx.sleep(110);
-      this.eye = "open";
-      cx.notify();
-    });
-    this.handle = cx.focus_handle();
-    this.handle.focus();
-    this.row = -1;
-    bindTabs(cx);
-  }
-
-  close() {
-    closeOverlay(props()?.overlay);
-  }
-
-  // closing drops whatever a choice was still waiting on, so finish those first
-  leave(cx, then = () => {}) {
-    cx.spawn(async () => {
-      const waiting = this.waiting;
-      this.waiting = null;
-      try {
-        await waiting?.();
-        await this.writing;
-      } catch (e) {
-        notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" });
-      }
-      this.close();
-      then();
-    });
-  }
-
-  start(cx) {
-    this.leave(cx, () => { if (spaces().length === 0) run("space.new", {}); });
-  }
-
-  // eyes shut on the way up, open on landing
-  hop(cx) {
-    if (reduced()) return;
-    const turn = (this.turn = (this.turn ?? 0) + 1);
-    this.eye = "shut";
-    this.pose = { size: 75, lift: 12, response: 220, damping: 0.7 };
-    cx.spawn(async (cx) => {
-      await cx.sleep(190);
-      if (turn !== this.turn) return;
-      this.pose = REST;
-      this.eye = "open";
-      cx.notify();
-    });
-  }
-
-  // colors cannot be eased, so the card in its old colors is drawn on top and fades away
-  dissolve(cx, change) {
-    if (reduced()) return cx.spawn(change);
-    const turn = (this.fade = (this.fade ?? 0) + 1);
-    this.old = { t: theme(), view: this.view(), gone: false };
-    this.veil = true;
-    this.waiting = change;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      await cx.sleep(DIP);
-      if (this.waiting === change) {
-        this.waiting = null;
-        this.writing = change();
-        await this.writing;
-      }
-      await cx.sleep(90);
-      if (turn !== this.fade) return;
-      this.old = { ...this.old, gone: true };
-      this.veil = false;
-      cx.notify();
-      await cx.sleep(DISSOLVE + 40);
-      if (turn !== this.fade) return;
-      this.old = null;
-      cx.notify();
-    });
-  }
-
-  mascot() {
-    const { size, lift, response, damping } = this.pose;
-    const bounce = { response, damping };
-    const top = STAGE - 8 - size - lift;
-    const left = (STAGE - size) / 2;
-    const eyeW = 9;
-    const eyeH = this.eye === "open" ? 11 : 1.5;
-    const blink = { response: 150, damping: 0.55 };
-    const layer = (name) => ["top", "left", "width", "height"].reduce((el, prop) => give(el, prop, bounce),
-      image(`mods/dactyl-welcome/${name}.png`).absolute().top(top).left(left).w(size).h(size));
-    // every angle stays mounted, so none has to load mid-wave
-    const wings = Array.from({ length: WINGS }, (_, i) => layer(`wing-${i}`).opacity(i === this.wing ? 1 : 0));
-    return div().relative().size(STAGE).flex_none()
-      .child(layer("face"))
-      .children(wings)
-      .child(give(give(div().absolute().size(24).top(top + size * EYE - 12).left(left + size * EYE - 12), "top", bounce), "left", bounce)
-        .child(give(give(div().absolute().left((24 - eyeW) / 2).w(eyeW).rounded_full().bg("#28349A")
-          .top((24 - eyeH) / 2).h(eyeH).opacity(this.eye === "asleep" ? 0 : 1), "top", blink), "height", blink))
-        .child(svg("mods/dactyl-welcome/lid.svg").absolute().top(6).left(6).size(12).text_color("#1A2478")
-          .opacity(this.eye === "asleep" ? 1 : 0)));
-  }
-
-  wear(i, cx) {
-    const look = LOOKS[i];
-    this.look = look.id;
-    this.hop(cx);
-    this.dissolve(cx, async () => {
-      if (look.appearance) wear({ pick: look.theme });
-      await changeSettings(({ appearance, ...s }) => (look.appearance ? { ...s, appearance: look.appearance } : s));
-    });
-  }
-
-  pick(key, value, cx) {
-    this.hop(cx);
-    cx.notify();
-    if (key !== "window") {
-      this.writing = setOption(key, value);
-      cx.spawn(async () => this.writing);
+    if (checking()) return;
+    const { overlay } = props() ?? {};
+    if (overlay) {
+      // a key, the palette or the window's own welcome asked for the page as a dialog
+      cx.spawn(async (cx) => {
+        await openWelcome(cx);
+        closeOverlay(overlay);
+        setShared(ASKED, Date.now());
+      });
+      this.asked = true;
       return;
     }
-    if ((value === "glass") === glassOn()) return;
-    this.dissolve(cx, async () => {
-      wear({ look: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
+    this.handle = cx.focus_handle();
+    this.asking = shared(ASKED);
+    this.scroll = ScrollHandle.new();
+    this.cardScroll = ScrollHandle.new();
+    this.sources = [];
+    this.lines = new Map();
+    this.had = new Set(spaces().map((s) => s.id));
+    this.came = [];
+    this.size = null;
+    this.handle.focus();
+    bindTabs(cx);
+    cx.spawn(async (cx) => {
+      this.canAdd = canAddTheme() && (await readTextFile(`${appHome()}/mods/dactyl-own-theme/mod.json`).catch(() => null)) !== null;
+      cx.notify();
+    });
+    // the opening has the keyboard until it is over
+    this.behindFilm = Boolean(filming());
+    if (!this.behindFilm) this.hold(cx);
+    cx.spawn((cx) => this.keep(cx));
+    cx.spawn((cx) => this.search(cx));
+    cx.timer.after(SEARCH, (cx) => { if (!this.step) { this.enter("look"); cx.notify(); } });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        if (await nextCommand() === "focus") this.handle.focus();
+        cx.notify();
+      }
     });
   }
 
-  // left and right, on the row tab is at or on the looks
-  change(by, v, cx) {
-    const lists = { sidebar: [SIDEBAR, v.side], bar: [BAR, v.bar], window: [WINDOW, v.glass ? "glass" : "solid"], pane_gaps: [GAPS, v.gaps === "off" ? "off" : "8"] };
-    const key = ROWS[this.row] ?? "looks";
-    if (key === "looks") return this.wear((Math.max(0, v.at) + by + LOOKS.length) % LOOKS.length, cx);
-    if (!lists[key]) return;
-    const [list, now] = lists[key];
-    this.pick(key, list[(list.findIndex(([value]) => value === now) + by + list.length) % list.length][0], cx);
+  async search(cx) {
+    if (this.searching) return;
+    this.searching = true;
+    const found = await findSetups();
+    this.searching = false;
+    if (found) this.sources = sourcesOf(found, this.sources);
+    if (!this.step) this.enter(ready(this.sources) ? "bring" : "look");
+    else if (this.step === "look" && !this.touched && ready(this.sources)) this.go("bring", cx);
+    cx.notify();
   }
 
-  current(all) {
-    if (this.look) return LOOKS.findIndex((l) => l.id === this.look);
-    if (!settings()?.appearance) return 0;
-    const now = theme();
-    return LOOKS.findIndex((l) => {
-      const c = l.appearance && all.find((x) => x.name === l.theme)?.colors;
-      return c && c.background === now.background && c.accent === now.accent;
+  enter(step) {
+    this.first ??= step;
+    this.step = step;
+    this.copying = false;
+    this.at = null;
+    if (step === "look") {
+      this.dress();
+      this.cards = null;
+    }
+  }
+
+  // on a first start, someone who comes from Rex starts in the colors they know, unless they chose others before
+  async dress() {
+    const rex = this.sources.find((s) => s.id === "rex");
+    if (this.dressed || !rex || !alone()) return;
+    this.dressed = true;
+    if (rex.rows.some((r) => r.kind === "look") || settings()?.appearance) return;
+    const { dark, light } = await storedThemes(shared("layout"));
+    if ((dark ?? "dactyl") === "dactyl" && (light ?? "dactyl-light") === "dactyl-light") this.wear(REX);
+  }
+
+  go(step, cx) {
+    if (this.turning) return;
+    // shortcuts that came over made the window read keys.json again, which forgets tab
+    for (const ms of [0, 1000]) cx.timer.after(ms, bindTabs);
+    if (reduced()) {
+      this.enter(step);
+      return cx.notify();
+    }
+    this.turning = "out";
+    cx.notify();
+    cx.timer.after(OUT, (cx) => {
+      this.enter(step);
+      this.turning = "in";
+      cx.notify();
+      cx.timer.after(16, (cx) => { this.turning = null; cx.notify(); });
     });
   }
 
-  view() {
-    const all = themes();
+  finish(cx) {
+    if (this.ending) return;
+    this.ending = true;
+    cx.spawn(async (cx) => {
+      await this.writing;
+      this.count();
+      const busy = this.came.find((id) => agents().some((a) => a.space === id));
+      await leaveWelcome(cx, busy ?? this.came[0]);
+      this.ending = false;
+    });
+  }
+
+  // the sessions that came over, in the order they did
+  count() {
+    for (const s of spaces()) {
+      if (this.had.has(s.id)) continue;
+      this.had.add(s.id);
+      this.came.push(s.id);
+    }
+  }
+
+  // the window turns to sessions from Rex as soon as they are there, so the page comes back
+  async stay(cx) {
+    const before = new Set(spaces().map((s) => s.id));
+    for (let end = Date.now() + ARRIVE, back = false; Date.now() < end && !this.ending;) {
+      const pane = panes().find((p) => p.mod === WELCOME);
+      if (!pane) return;
+      this.count();
+      const shown = spaces().find((s) => s.active);
+      if (shown && !before.has(shown.id)) {
+        run("pane.focus", { pane: pane.pane });
+        if (!back) end = Date.now() + 1500;
+        back = true;
+      }
+      await cx.sleep(40);
+    }
+  }
+
+  save(work) {
+    this.writing = (this.writing ?? Promise.resolve()).then(work);
+    return this.writing;
+  }
+
+  // ---- bring your setup
+
+  bring(cx) {
+    if (this.copying) return;
+    const plan = planOf(this.sources).filter(({ id }) => !["done", "already"].includes(this.lines.get(id)?.state));
+    this.touched = true;
+    if (!plan.length) return this.go("look", cx);
+    this.copying = true;
+    for (const { id } of plan) this.lines.delete(id);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      for (const { id } of plan) {
+        this.now = id;
+        cx.notify();
+        if (id === "rex.sessions") cx.spawn((cx) => this.stay(cx));
+        const [line] = await bringOver([id]);
+        this.lines.set(id, line);
+        this.count();
+      }
+      this.now = null;
+      this.wrong = plan.some(({ id }) => ["failed", "partly"].includes(this.lines.get(id)?.state));
+      const pane = panes().find((p) => p.mod === WELCOME);
+      if (pane && !pane.focused) run("pane.focus", { pane: pane.pane });
+      if (this.wrong) this.copying = false;
+      cx.notify();
+      if (this.wrong) return;
+      await cx.sleep(400);
+      this.go("look", cx);
+    });
+  }
+
+  // Rex may have been started since, when the page has the keyboard again
+  watchAway(cx) {
+    const here = !behind() && panes().some((p) => p.mod === WELCOME && p.focused);
+    if (here && this.here === false && !this.copying && away(this.sources)) cx.spawn((cx) => this.search(cx));
+    this.here = here;
+  }
+
+  // ---- make it yours
+
+  wear(name) {
+    const found = themes().find((x) => x.name === name);
+    if (!found) return;
+    this.pick = { name, at: Date.now() };
+    wear({ pick: name });
+    this.save(() => changeSettings((s) => ({ ...s, appearance: found.light ? "light" : "dark" })));
+  }
+
+  choose(key, value, cx) {
+    this.touched = true;
+    if (key === "window") {
+      this.hold(cx);
+      if ((value === "glass") !== glassOn()) wear({ look: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
+    } else this.save(() => setOption(key, value));
+    cx.notify();
+  }
+
+  // the cards keep their order while one after the other is tried, and take in a theme that came from elsewhere
+  themesNow() {
+    const now = paletteOf(shownTheme() ?? "dactyl");
+    if (this.pick && (now === this.pick.name || Date.now() - this.pick.at > 4000)) {
+      this.pick = null;
+      this.seen = now;
+    }
+    if (!this.cards || (!this.pick && now !== this.seen)) {
+      const rex = this.sources.some((s) => s.id === "rex") && !this.sources.some((s) => s.rows.some((r) => r.kind === "look"));
+      this.cards = cardsOf(themes(), this.pick?.name ?? now, rex);
+      this.cardScroll.scroll_to_item(0);
+    }
+    if (!this.pick) this.seen = now;
+    return this.pick?.name ?? now;
+  }
+
+  // ---- keys
+
+  // the keyboard goes elsewhere when the layout changes under the page, or the palette closes over it
+  hold(cx) {
+    for (const ms of [50, 100, 200, 700, 1500]) cx.timer.after(ms, () => { if (panes().some((p) => p.mod === WELCOME && p.focused)) this.handle.focus(); });
+  }
+
+  // nothing tells the page that a popup over it has closed, or that sessions from Rex took the keyboard as they came
+  async keep(cx) {
+    const lost = () => !behind() && !filming() && !this.handle.is_focused() && panes().some((p) => p.mod === WELCOME && p.focused);
+    for (;;) {
+      await cx.sleep(300);
+      if (lost() && (await this.overlays())?.every((name) => name === "dactyl-toast") && lost()) this.handle.focus();
+    }
+  }
+
+  async overlays() {
+    try {
+      const r = await exec(...questions(home(), appHome()).status, { timeout: 5000 });
+      return r.code === 0 ? JSON.parse(r.stdout).overlays : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // what the keyboard can be on, in order. act is Enter and Space, turn the left and right arrows.
+  // Enter on one without act is the page's main button
+  control(id, act, turn, row) {
+    this.controls.push({ id, act, turn, row });
+    return this.keyed && this.at === id;
+  }
+
+  ring(t, on, el, round, above = 4) {
+    return on ? el.relative().child(div().absolute().left(-4).right(-4).top(-above).bottom(-above).rounded(round + 4).border(2).border_color(t.accent)) : el;
+  }
+
+  // nothing tells the page that the panel has closed
+  async add(cx) {
+    this.touched = true;
+    openOwnTheme();
+    for (let open = true; open;) {
+      await cx.sleep(400);
+      open = Boolean((await this.overlays())?.includes("dactyl-own-theme"));
+    }
+    this.cards = null;
+    cx.notify();
+    this.hold(cx);
+  }
+
+  move(by) {
+    const list = this.controls ?? [];
+    const at = list.findIndex((c) => c.id === this.at);
+    const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
+    this.keyed = true;
+    this.at = next?.id ?? null;
+    if (next?.row !== undefined) this.scroll.scroll_to_item(next.row);
+  }
+
+  key(e, cx) {
+    const list = this.controls ?? [];
+    const at = list.findIndex((c) => c.id === this.at);
+    const move = (by) => this.move(by);
+    if (e.modifiers?.control || e.modifiers?.alt || e.modifiers?.platform) return;
+    if (e.key === "down") move(1);
+    else if (e.key === "up") move(-1);
+    else if (e.key === "left" || e.key === "right") {
+      const turn = list[at]?.turn;
+      this.keyed = true;
+      if (turn) turn(e.key === "left" ? -1 : 1, cx);
+      else move(e.key === "left" ? -1 : 1);
+    } else if (e.key === "enter" || e.key === "space") {
+      if (e.is_held) return cx.stop_propagation();
+      if (this.keyed && list[at]?.act) list[at].act(cx);
+      else if (e.key === "enter") this.main?.(cx);
+    } else if (e.key === "escape") this.back(cx);
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  back(cx) {
+    if (this.copying) return;
+    if (this.step === "look" && ready(this.sources)) this.go("bring", cx);
+    else if (this.step?.startsWith("from-")) this.go("bring", cx);
+    else this.finish(cx);
+  }
+
+  // ---- parts
+
+  tick(t, on) {
+    const el = div().size(22).flex_none().rounded(7).flex().items_center().justify_center();
+    return on ? el.bg(t.accent).child(svg("mods/dactyl-welcome/check.svg").size(13).text_color(t.accent_foreground ?? "#FFFFFF")) : el.border(1.5).border_color(t.dim);
+  }
+
+  swatch(t, c) {
+    return h_flex().w(30).h(18).flex_none().items_center().justify_center().rounded(5).bg(c.background).border(1).border_color(t.hairline ?? t.border)
+      .child(div().text_size(10).line_height("12px").text_color(c.foreground).child("Aa"));
+  }
+
+  mark(t, progress, otherwise) {
+    if (!progress) return otherwise;
+    const el = div().size(22).flex_none().flex().items_center().justify_center();
+    if (progress.state === "working") return el.child(indicator("working", t));
+    if (progress.state === "done") return el.child(svg("mods/dactyl-welcome/check.svg").size(15).text_color(t.done));
+    return el.child(div().size(8).rounded(4).bg(t.failed));
+  }
+
+  segments(t, id, list, now, set, row, small) {
+    const values = list.map(([v]) => v);
+    const at = values.indexOf(now);
+    const on = this.control(id, null, (by, cx) => set(values[Math.min(values.length - 1, Math.max(0, at + by))], cx), row);
+    return this.ring(t, on, h_flex().id(`welcome-${id}`).flex_none().h(34).p(3).rounded(10).bg(wash(t, "0F")).children(list.map(([value, label]) =>
+      div().id(`welcome-${id}-${value}`).h(28).flex().items_center().justify_center().rounded(8).text_size(13)
+        .when(Boolean(small), (e) => e.px(12)).when(!small, (e) => e.w(78))
+        .text_color(value === now ? t.foreground : t.muted)
+        .when(value === now, (e) => e.bg(wash(t, "1F")).font_medium())
+        .hover((h) => h.text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); set(value, cx); cx.notify(); }).child(label))), 10);
+  }
+
+  // without act it only keeps its place
+  button(t, id, label, act, row, strong) {
+    if (strong) this.main = act;
+    const el = div().id(`welcome-${id}`).flex_none().h(44).flex().items_center().text_size(15).rounded(12).child(label);
+    if (!act) return strong ? el.px(22).bg(t.accent).text_color(t.accent_foreground ?? "#FFFFFF").font_semibold().opacity(0.4) : el.px(6).text_color(t.muted).font_medium().opacity(0.4);
+    const on = this.control(id, act, undefined, row);
+    el.on_click((_e, cx) => act(cx));
+    return this.ring(t, on, strong
+      ? el.px(22).bg(t.accent).text_color(t.accent_foreground ?? "#FFFFFF").font_semibold().hover((s) => s.opacity(0.9))
+      : el.px(6).text_color(t.muted).font_medium().hover((s) => s.text_color(t.foreground)), strong ? 12 : 8);
+  }
+
+  title(t, text) {
+    return div().flex_none().text_size(32).line_height("40px").font_semibold().text_color(t.foreground).child(text);
+  }
+
+  // ---- pages. each gives its blocks, top to bottom, with their heights: [height, element]
+
+  bringPage(t, width) {
+    const rows = this.sources.map((source, i) => {
+      const mine = chosen(source);
+      const working = mine.find((r) => progressOf(r, this.lines, this.now)?.state === "working");
+      const all = mine.map((r) => ({ label: r.label, ...progressOf(r, this.lines, this.now) })).filter((p) => p.state);
+      const wrong = all.filter((p) => p.state === "failed").map((p) => `${p.label}: ${p.text}`);
+      const progress = working ? { state: "working" } : wrong.length ? { state: "failed" } : all.length === mine.length && all.length ? { state: "done" } : null;
+      const some = mine.length > 0;
+      const can = source.rows.some((r) => r.state === "ready");
+      const flip = (cx) => {
+        if (this.copying || !can) return;
+        this.touched = true;
+        const next = some ? [] : source.off ?? source.rows.filter((r) => r.usual).map((r) => r.id);
+        // plugins and machines are only ticked one by one
+        if (!some && !next.length) return open(cx);
+        if (some) source.off = mine.map((r) => r.id);
+        for (const r of source.rows) if (r.state === "ready") r.on = next.includes(r.id);
+      };
+      const open = (cx) => { this.touched = true; this.go(`from-${source.id}`, cx); };
+      const row = 2 + i;
+      const on = can && !this.copying && this.control(`source-${source.id}`, flip, undefined, row);
+      const text = working ? `Copying ${working.label.toLowerCase()}` : wrong.length ? wrong.join(". ") : summaryOf(source);
+      const choose = this.copying ? null : this.ring(t, this.control(`open-${source.id}`, open, undefined, row),
+        div().id(`welcome-open-${source.id}`).flex_none().h(32).px(8).flex().items_center().rounded(8).text_size(14).font_medium().text_color(t.accent)
+          .hover((s) => s.bg(wash(t, "0F"))).on_click((_e, cx) => { cx.stop_propagation(); open(cx); }).child("Choose"), 8);
+      return [76, this.ring(t, on, h_flex().id(`welcome-source-${source.id}`).w(Math.min(560, width)).h(76).flex_none().px(4).items_center()
+        .when(i > 0, (e) => e.border_t(1).border_color(t.hairline ?? t.border))
+        .when(can && !this.copying, (e) => e.on_click((_e, cx) => { flip(cx); cx.notify(); }))
+        .child(this.mark(t, progress ?? (can || away([source]) ? null : { state: "done" }), can ? this.tick(t, some) : div().size(22).flex_none()))
+        .child(v_flex().flex_1().min_w(0).pl(18).pr(12).gap(3)
+          .child(div().text_size(16).line_height("21px").font_semibold().text_color(t.foreground).child(source.name))
+          .child(div().text_size(14).line_height("19px").truncate().text_color(wrong.length && !working ? t.failed : t.muted).child(text)))
+        .children(choose ? [choose] : []), 8, 0)];
+    });
+    const at = 2 + rows.length;
+    const buttons = this.copying ? [this.button(t, "fresh", "Start fresh", null, at), this.button(t, "bring", "Bring over", null, at, true)] : this.wrong
+      ? [this.button(t, "again", "Try again", (cx) => this.bring(cx), at), this.button(t, "on", "Continue", (cx) => this.go("look", cx), at, true)]
+      : [this.button(t, "fresh", "Start fresh", (cx) => { this.touched = true; this.go("look", cx); }, at), this.button(t, "bring", "Bring over", (cx) => this.bring(cx), at, true)];
+    const names = this.sources.map((s) => s.name);
+    const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    const lead = div().text_size(16).line_height("22px").text_color(t.muted).child(`Your ${from} setup comes with you`);
+    return { icon: true, title: "Bring your setup", gap: 10, blocks: [[22, lead], ...rows], between: 24, foot: 28, buttons };
+  }
+
+  fromPage(t, width, source) {
+    const w = Math.min(640, width);
+    const narrow = w < 560;
+    const rows = source.rows.map((r, i) => {
+      const progress = progressOf(r, this.lines, this.now);
+      const can = r.state === "ready" && progress?.state !== "done";
+      const flip = () => { if (can) { r.on = !r.on; this.touched = true; } };
+      const on = can && this.control(`item-${r.id}`, flip, undefined, 1 + i);
+      const both = r.ways?.live && r.ways?.copy && r.on;
+      const lead = r.state === "ready" ? this.mark(t, progress, this.tick(t, r.on))
+        : div().size(22).flex_none().flex().items_center().justify_center().children(r.state === "used" ? [svg("mods/dactyl-welcome/check.svg").size(15).text_color(t.done)] : []);
+      const more = progress?.state === "failed" ? progress.text : both && r.way === "live" ? "Closing one in Dactyl also ends it in Rex" : !r.on ? null
+        : r.kind === "plugins" ? "Plugins run with your full access" : r.kind === "machines" ? "Dactyl connects to each over SSH" : null;
+      const tall = more || narrow ? 72 : 60;
+      return [tall, this.ring(t, on, h_flex().id(`welcome-item-${r.id}`).w(w).h(tall).flex_none().px(4).items_center()
+        .when(i > 0, (e) => e.border_t(1).border_color(t.hairline ?? t.border))
+        .when(can, (e) => e.on_click((_e, cx) => { flip(); cx.notify(); }))
+        .child(lead)
+        .child((narrow ? v_flex().gap(2) : h_flex().items_center()).flex_1().min_w(0).pl(18).pr(12)
+          .child(div().when(!narrow, (e) => e.w(168)).flex_none().text_size(15).font_medium().text_color(r.state === "away" ? t.muted : t.foreground).child(r.label))
+          .child(v_flex().flex_1().min_w(0).gap(1).text_size(14).text_color(t.muted)
+            .child(h_flex().items_center().gap(8).children(r.colors ? [this.swatch(t, r.colors)] : []).child(div().min_w(0).truncate().child(r.detail)))
+            .children(more ? [div().truncate().text_size(13).text_color(progress?.state === "failed" ? t.failed : t.dim).child(more)] : [])))
+        .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8, 0)];
+    });
+    return { title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
+  }
+
+  card(t, i, picked, w) {
+    const { name, colors: c } = this.cards[i];
+    const on = name === picked;
+    return v_flex().id(`welcome-theme-${name}`).w(w).flex_none().items_center().gap(10)
+      .on_click((_e, cx) => { this.touched = true; this.wear(name); cx.notify(); })
+      .child(v_flex().w(w).h(96).rounded(12).p(on ? 13 : 14).border(on ? 2 : 1).border_color(on ? c.accent : t.hairline ?? t.border).bg(c.background).justify_between()
+        .child(h_flex().items_center().justify_between()
+          .child(div().text_size(20).line_height("24px").font_semibold().text_color(c.foreground).child("Aa"))
+          .child(div().w(9).h(20).rounded(2).bg(c.cursor ?? c.accent)))
+        .child(h_flex().gap(5).children([1, 3, 2, 6, 4, 5].map((n) => div().size(12).flex_none().rounded(6).bg(c[`ansi${n}`] ?? c.foreground)))))
+      .child(div().w_full().text_center().truncate().text_size(13).line_height("18px").text_color(on ? t.foreground : t.muted).when(on, (e) => e.font_semibold()).child(nameOf(name)));
+  }
+
+  lookPage(t, width) {
+    const w = Math.min(716, width);
+    const picked = this.themesNow();
+    const at = this.cards.findIndex((c) => c.name === picked);
+    const onCards = this.control("themes", null, (by, cx) => {
+      const next = Math.min(this.cards.length - 1, Math.max(0, at + by));
+      this.touched = true;
+      this.wear(this.cards[next].name);
+      this.cardScroll.scroll_to_item(next);
+      cx.notify();
+    }, 1);
+    // whole cards, the last place for adding one
+    const many = Math.min(5, Math.floor((w + CARD.gap) / (CARD.least + CARD.gap)));
+    const cardW = Math.floor((w - (many - 1) * CARD.gap) / many);
+    const cardsW = this.canAdd ? w - cardW - CARD.gap : w;
+    const cards = h_flex().id("welcome-themes").w(cardsW).h(124).flex_none().gap(CARD.gap).overflow_x_scroll().track_scroll(this.cardScroll)
+      .children(this.cards.map((_c, i) => this.card(t, i, picked, cardW)));
+    const strip = h_flex().w(w).flex_none().gap(CARD.gap).items_start().child(this.ring(t, onCards, div().w(cardsW).flex_none().child(cards), 12));
+    if (this.canAdd) {
+      const add = (cx) => cx.spawn((cx) => this.add(cx));
+      const on = this.control("add", add, undefined, 1);
+      strip.child(v_flex().id("welcome-add").w(cardW).flex_none().gap(10).items_center().on_click((_e, cx) => add(cx))
+        .child(this.ring(t, on, div().w_full().child(addPicture(t).h(96).rounded(12).hover((h) => h.bg(wash(t, "0A")))), 12))
+        .child(div().text_size(13).line_height("18px").text_color(t.muted).child(ADD_YOUR_OWN)));
+    }
     const opts = layoutOptions();
-    return { all, at: this.current(all), glass: glassOn(), side: opts.sidebar ?? "hidden", bar: opts.bar ?? "top", gaps: opts.pane_gaps ?? "8" };
+    const settingsRows = [
+      ["Sidebar", "sidebar", SIDEBAR, opts.sidebar ?? "hidden"], ["Tab bar", "bar", BAR, opts.bar ?? "top"], ["Window", "window", WINDOW, glassOn() ? "glass" : "solid"],
+    ].map(([label, key, list, now], i) => [56, h_flex().w(w).h(56).flex_none().items_center().justify_between().border_t(1).border_color(t.hairline ?? t.border)
+      .child(div().text_size(15).font_medium().text_color(t.foreground).child(label))
+      .child(this.segments(t, key, list, now, (v, cx) => this.choose(key, v, cx), 2 + i))]);
+    const buttons = ready(this.sources) ? [this.button(t, "back", "Back", (cx) => this.go("bring", cx), 5)] : [];
+    buttons.push(this.button(t, "done", "Done", (cx) => this.finish(cx), 5, true));
+    return { icon: this.first === "look", title: "Make it yours", gap: 36, blocks: [[124, strip], ...settingsRows], between: 32, foot: 28, buttons };
   }
 
-  tile(t, id, label, on, picture, choose, i) {
-    return give(v_flex().id(`welcome-${id}`).flex_1().min_w(0).gap(6).items_center().on_click((_e, cx) => choose(cx))
-      .relative().top(this.kicked === i ? -8 : 0), "top", { response: 300, damping: 0.45 })
-      .child(div().w_full().h(56).rounded(8).border(2).border_color(on ? t.accent : t.border).overflow_hidden().child(picture))
-      .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label));
+  page(t, width) {
+    if (this.step === "look") return this.lookPage(t, width);
+    const source = this.sources.find((s) => this.step === `from-${s.id}`);
+    return source ? this.fromPage(t, width, source) : this.bringPage(t, width);
   }
 
-  // a small window: sidebar, bar and two panes in the colors given
-  picture(c, { side = "left", bar = "top", gap = 0, clear = false } = {}) {
-    const line = (w, color) => div().h(3).w(w).rounded(2).flex_none().bg(color);
-    const strip = v_flex().w(20).h_full().flex_none().pt(3).gap(4).child(line(16, c.foreground)).child(line(11, c.muted)).child(line(14, c.muted));
-    const tabs = h_flex().h(6).flex_none().px(2).gap(3).items_center().child(line(12, c.accent)).when(side === "hidden", (e) => e.child(line(9, c.muted)).child(line(9, c.muted)));
-    const pane = (w) => div().flex_1().h_full().p(4).rounded(gap ? 3 : 0).bg(c.well ?? c.background).opacity(clear ? 0.55 : 1).child(line(w, c.muted));
-    const panes = h_flex().flex_1().min_h(0).w_full().gap(gap || 1).rounded(3).overflow_hidden().child(pane(16)).child(pane(10));
-    const body = v_flex().flex_1().min_w(0).h_full().gap(3).children(bar === "bottom" ? [panes, tabs] : [tabs, panes]);
-    const parts = side === "hidden" ? [body] : side === "right" ? [body, strip] : [strip, body];
-    return h_flex().size_full().p(4).gap(5).rounded(6).bg(c.chrome ?? c.background).children(parts);
+  // where everything goes for the room there is: the icon is smaller, then the page scrolls
+  measure(page) {
+    const { height } = this.size;
+    const rest = 40 + page.gap + page.blocks.reduce((n, [h]) => n + h, 0) + (page.between ?? 0) + page.foot + 44;
+    const large = height - rest - 28 - 112 >= EDGE * 2;
+    const icon = page.icon ? (large ? 112 : 48) : 0;
+    const under = icon ? (large ? 28 : 12) : 0;
+    return { icon, under, top: Math.max(EDGE, Math.round((height - rest - icon - under) / 2) - HIGHER) };
   }
 
-  segments(t, key, list, now) {
-    const wash = /^#[0-9a-f]{6}/i.test(t.foreground ?? "") ? `${t.foreground.slice(0, 7)}1A` : t.selected;
-    return h_flex().flex_none().p(2).gap(2).rounded(9).border(1).border_color(ROWS[this.row] === key ? t.select ?? t.accent : t.border)
-      .children(list.map(([value, label]) =>
-        div().id(`welcome-${key}-${value}`).h(24).px(10).flex().items_center().rounded(7).text_size(12)
-          .text_color(value === now ? t.foreground : t.muted)
-          .when(value === now, (e) => e.bg(wash).font_medium())
-          .hover((h) => h.text_color(t.foreground))
-          .on_click((_e, cx) => this.pick(key, value, cx)).child(label)));
+  // fades in and rises a little once the opening's icon has landed
+  come(el, shown) {
+    if (reduced()) return el;
+    return el.relative().opacity(shown ? 1 : 0).transition("opacity", { duration: 160, easing: "ease-out" })
+      .top(shown ? 0 : 10).spring("top", { response: 320, damping: 0.8 });
   }
 
-  option(t, title, key, list, now) {
-    return h_flex().w_full().h(32).items_center()
-      .child(div().flex_1().text_color(t.foreground).child(title))
-      .child(this.segments(t, key, list, now));
+  // the opening waits to hear where the icon goes, and the page for it to land there
+  followFilm(cx, at) {
+    const film = filming();
+    if (!film) {
+      if (shared(FILM)) cx.timer.after(0, () => setShared(FILM, null));
+      if (this.behindFilm) this.hold(cx);
+      this.behindFilm = this.told = false;
+      return { icon: true, title: true, rows: true };
+    }
+    this.behindFilm = true;
+    if (at.icon && !this.told) {
+      this.told = true;
+      cx.timer.after(0, () => setShared(LAND, { top: at.top, size: at.icon }));
+    }
+    const since = film.shrink ? Date.now() - film.shrink : -1;
+    const stage = since < 0 ? 0 : since < TITLE_AT ? 1 : since < ROWS_AT ? 2 : 3;
+    if (this.stage !== `${film.at} ${stage}`) {
+      this.stage = `${film.at} ${stage}`;
+      // an opening that stopped half way is over after a while
+      const wait = stage === 1 ? TITLE_AT - since : stage === 2 ? ROWS_AT - since : film.at + LONGEST - Date.now();
+      cx.timer.after(wait + 1, (cx) => cx.notify());
+    }
+    return { icon: false, title: since >= TITLE_AT, rows: since >= ROWS_AT };
   }
 
-  staged() {
-    return fitHeight(400) === 400;
-  }
-
-  sheet(t, v) {
-    const colors = (name) => v.all.find((x) => x.name === name)?.colors ?? t;
-    const half = (name, opts) => div().flex_1().h_full().overflow_hidden().child(this.picture(colors(name), opts));
-    const looks = LOOKS.map((l, i) => this.tile(t, `look-${l.id}`, l.label, i === v.at,
-      l.other ? h_flex().size_full().child(half(l.theme)).child(half(l.other, { side: "right" })) : this.picture(colors(l.theme)),
-      (cx) => this.wear(i, cx), i));
-    const start = dialogButton(t, "welcome-start", spaces().length === 0 ? "Open a terminal" : "Done", { key: "Enter", strong: true, ring: ROWS[this.row] === "start" })
-      .on_click((_e, cx) => this.start(cx));
-    const rows = v_flex().w_full().gap(16)
-      .child(ringed(h_flex().w_full().gap(10).children(looks), ROWS[this.row] === "looks", t).p(4).rounded(12))
-      .child(v_flex().w_full()
-        .child(this.option(t, "Sidebar", "sidebar", SIDEBAR, v.side))
-        .child(this.option(t, "Tab bar", "bar", BAR, v.bar))
-        .child(this.option(t, "Window", "window", WINDOW, v.glass ? "glass" : "solid"))
-        .child(this.option(t, "Panes", "pane_gaps", GAPS, v.gaps === "off" ? "off" : "8")));
-    return v_flex().w_full().max_h_full().px(24).pt(8).pb(16).gap(16).rounded(12).bg(t.popover).text_size(13).border(1).border_color(t.border)
-      .child(v_flex().items_center().gap(6).flex_none()
-        .when(this.staged(), (e) => e.child(div().size(STAGE).flex_none()))
-        .child(div().text_size(17).font_semibold().text_color(t.foreground).child("Make yourself at home")))
-      .child(scrollbar("welcome-rows", this.elastic.attach(div().id("welcome-rows").flex_1().min_h(0).w_full().overflow_y_scroll()).children(this.elastic.rows([rows.pt(10)])), true))
-      .child(h_flex().justify_center().flex_none().child(start));
-  }
-
-  render() {
-    const v = this.view();
-    const at = v.at;
-    const chrome = this.old?.t.chrome ?? "#000000";
-    const old = ease(div().id("welcome-old").absolute().inset_0().opacity(this.old && !this.old.gone ? 1 : 0), "opacity", this.old?.gone ? DISSOLVE : 1)
-      .children(this.old ? [this.sheet(this.old.t, this.old.view)] : []);
-    const card = ease(give(v_flex().id("dactyl-welcome").w(560).max_w_full().max_h_full().rounded(12)
-      .relative().top(this.shown ? 0 : 28), "top", { response: 420, damping: 0.6 })
-      .opacity(this.shown ? 1 : 0), "opacity", 180)
-      .child(this.sheet(theme(), v))
-      .child(old)
-      .when(this.staged(), (e) => e.child(h_flex().id("welcome-mascot").absolute().top(9).left(0).right(0).justify_center().child(this.mascot())));
-    const veil = ease(div().id("welcome-veil").absolute().inset_0().bg(chrome.length > 7 ? "#00000000" : chrome)
-      .opacity(this.veil ? 1 : 0), "opacity", this.veil ? DIP : DISSOLVE)
-      .child(div().absolute().inset_0().bg("#000000").opacity(chrome.length > 7 ? 0 : SCRIM));
-    return onTab(div().id("welcome-window"), (by) => { this.row = this.row < 0 && by < 0 ? ROWS.length - 1 : (this.row + by + ROWS.length) % ROWS.length; }).relative().size_full().track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        const by = { right: 1, left: -1 }[e.key];
-        if (by) this.change(by, v, cx);
-        else if (e.key === "enter" || (e.key === "space" && ROWS[this.row] === "start")) this.start(cx);
-        else if (e.key === "escape") this.leave(cx);
-        else return;
-        cx.stop_propagation();
-      })
-      .child(veil)
-      .child(v_flex().size_full().p(24).items_center().justify_center().child(card));
+  render(cx) {
+    if (this.asked || checking()) return div();
+    if (shared(ASKED) !== this.asking) {
+      this.asking = shared(ASKED);
+      this.hold(cx);
+    }
+    const t = theme();
+    const root = onTab(div().id("welcome"), (by) => this.move(by)).relative().size_full().bg(t.background).track_focus(this.handle)
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => { this.keyed = false; this.handle.focus(); cx.notify(); })
+      .on_key_down((e, cx) => this.key(e, cx));
+    if (!this.size || !this.step) return root;
+    this.watchAway(cx);
+    this.controls = [];
+    const page = this.page(t, this.size.width - 2 * EDGE);
+    const at = this.measure(page);
+    const shown = this.followFilm(cx, at);
+    const head = v_flex().w_full().flex_none().items_center().pt(at.top)
+      .when(at.icon > 0, (e) => e.child(div().size(at.icon).flex_none().mb(at.under)
+        .children(shown.icon ? [image("mods/dactyl-opening/icon-224.webp").size(at.icon).rounded((at.icon * 15) / 64)] : [])))
+      .child(this.come(this.title(t, page.title), shown.title));
+    const row = (el, above) => this.come(h_flex().w_full().flex_none().justify_center().pt(above).child(el), shown.rows);
+    const body = page.blocks.map(([, el], i) => row(el, i === 0 ? page.gap : i === 1 ? page.between ?? 0 : 0));
+    body.push(row(h_flex().h(44).gap(28).items_center().children(page.buttons), page.foot).pb(EDGE));
+    const away = Boolean(this.turning);
+    const list = v_flex().id("welcome-page").size_full().overflow_y_scroll().track_scroll(this.scroll).items_center()
+      .child(head).children(body);
+    const still = reduced() || !this.first;
+    return root.child(scrollbar("welcome-page", still ? list
+      : list.opacity(away ? 0 : 1).transition("opacity", { duration: this.turning === "out" ? OUT : IN, easing: "ease-out" })).size_full());
   }
 }
