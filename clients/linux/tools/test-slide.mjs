@@ -9,7 +9,7 @@ const shipped = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const LATE = 3;
 let size = { width: 1200, height: 700 };
 let zoom = 1;
-let layouts, sent, sheets, drawn, answer, live = 0;
+let layouts, sent, sheets, drawn, answer, live = 0, holds = null, held;
 globalThis.window = { viewport_size: () => size };
 const seek = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => seek(c, id)).find(Boolean));
 const tree = () => layouts[world.shared.layout];
@@ -34,6 +34,11 @@ function command(name, args) {
   });
 }
 Object.assign(globalThis.H, {
+  exec: async (_, args) => {
+    if (args[0] !== "hold-size" || holds === null) return { code: 1, stdout: "", stderr: "" };
+    held++;
+    return { code: holds, stdout: "", stderr: "" };
+  },
   layout: () => tree(), settings: () => ({ zoom }), run: command,
   nextCommand: () => new Promise((done) => { answer = done; }),
 });
@@ -43,7 +48,7 @@ const cxFor = (mine) => ({
   sleep: (ms) => new Promise((done) => clock.after(ms, () => mine === live && done())),
   spawn(work) { work(cxFor(mine)); },
 });
-const settle = async () => { for (let i = 0; i < 12; i++) await null; };
+const settle = async () => { for (let i = 0; i < 30; i++) await null; };
 const wait = async (ms) => { for (let i = 0; i < ms; i++) { clock.pass(1); await settle(); } };
 
 const motion = await load("dactyl-motion.js");
@@ -75,6 +80,7 @@ const fresh = async ({ width = 1200, px = 272, hidden = false, change } = {}) =>
   sent = [];
   sheets = [];
   drawn = [];
+  held = 0;
   world.options = { reduce_motion: "off", sidebar: "left", bar: "top" };
   world.window = {};
   world.shared = { layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.welcomed": true };
@@ -116,6 +122,43 @@ for (const z of [0.8, 1, 1.25]) {
   }
 }
 zoom = 1;
+
+// a core that holds sizes back: only the sidebar is resized, and the terminal keeps to the window's edge
+for (const z of [0.8, 1, 1.25]) {
+  zoom = z;
+  holds = 0;
+  await fresh({ px: 300 });
+  for (const [what, back] of [["closing", 1], ["opening", -1]]) {
+    drawn = [];
+    await press();
+    const lefts = drawn.map((d) => d.left);
+    check(`zoom ${z}, held, ${what}: the terminal always ends at the window's edge`, drawn.length > 5 && drawn.every((d) => Math.abs(d.right - 1200 / z + 8) < 0.01), drawn);
+    check("its left edge goes one way", lefts.every((x, i) => !i || (x - lefts[i - 1]) * back <= 0.01), lefts);
+  }
+  check("sizes were held once for each, and the sheet was left alone", held === 2 && clean() && !side().hidden && side().size.px === 300 && !sent.some(([, a]) => a.id === "sheet"), sent);
+  await press(60);
+  await press();
+  check("turned back in the middle it opens again, held anew", held === 4 && !side().hidden && side().size.px === 300 && clean());
+}
+zoom = 1;
+holds = 2;
+await fresh({ px: 300 });
+await press();
+check("an older core gets the slide with one new width", held === 1 && side().hidden && sheets.length === 2, sheets);
+holds = 0;
+const { panes } = world;
+for (const [tab, asked] of [["one", 0], ["three", 1]]) {
+  world.panes = panes.map((p) => (p.tab === tab ? { ...p, terminal: "studio/t1" } : p));
+  await fresh({ px: 300 });
+  await press();
+  check(asked ? "one in another tab does not matter" : "so does a tab with a terminal on another machine", held === asked && side().hidden && (sheets.length === 2) === !asked, sheets);
+}
+world.panes = panes;
+await fresh({ px: 300 });
+world.options = { ...world.options, reduce_motion: "on" };
+await press();
+check("without motion nothing is held", held === 0 && side().hidden);
+holds = null;
 
 await fresh({ px: 300, hidden: true });
 await press(60);

@@ -552,12 +552,13 @@ impl Core {
 
     /// Apply the claiming viewer's grid and display facts.
     fn apply_size(&self, st: &mut State, id: u32, leader: usize) {
+        let held = st.size_holds.contains_key(&id);
         let Some(screen) = st.screens.get_mut(&id) else { return };
         let viewers = st.viewers.get_mut(&id).expect("claiming viewer is attached");
         let (cols, rows) = viewers[leader].size;
         // Invalid requested dimensions must not change the actual grid.
         let valid_size = cols > 0 && rows > 0;
-        let (cols, rows) = if valid_size { (cols, rows) } else { screen.size() };
+        let (cols, rows) = if valid_size && !held { (cols, rows) } else { screen.size() };
         let resized = screen.size() != (cols, rows);
         let old_cell = screen.cell_size();
         viewers[leader].display.apply(screen);
@@ -609,6 +610,36 @@ impl Core {
             self.save(st);
         }
         self.answer_display_change(st, id, report_geometry);
+    }
+
+    /// Sized terminals keep their grid until `ms` have passed, then take their leader's latest size.
+    pub(crate) fn hold_sizes(self: &Arc<Self>, ms: u32) -> usize {
+        let until = tokio::time::Instant::now() + std::time::Duration::from_millis(ms.into());
+        let mut st = self.lock();
+        let State { viewers, reg, size_holds, .. } = &mut *st;
+        let ids: Vec<u32> = viewers
+            .iter()
+            .filter(|(id, vs)| vs.iter().any(|v| v.leads) && reg.terminals.get(id).is_some_and(|t| t.sized))
+            .map(|(&id, _)| id)
+            .collect();
+        size_holds.extend(ids.iter().map(|&id| (id, until)));
+        drop(st);
+        let (held, core) = (ids.len(), self.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            let mut st = core.lock();
+            for id in ids {
+                // a later hold has its own end
+                if st.size_holds.get(&id) != Some(&until) {
+                    continue;
+                }
+                st.size_holds.remove(&id);
+                if let Some(leader) = st.viewers.get(&id).and_then(|vs| vs.iter().position(|v| v.leads)) {
+                    core.apply_size(&mut st, id, leader);
+                }
+            }
+        });
+        held
     }
 
     /// Writes the core's own bytes (never a program's) to the screen and every viewer.

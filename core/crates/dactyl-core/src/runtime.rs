@@ -61,6 +61,8 @@ pub struct State {
     /// One deadline per terminal; image streams replace it instead of spawning timers.
     pub image_deadlines: HashMap<u32, (u64, tokio::time::Instant)>,
     pub viewers: HashMap<u32, Vec<Viewer>>,
+    /// Until when a terminal keeps its grid while its viewer changes size (`viewer.hold_size`).
+    pub size_holds: HashMap<u32, tokio::time::Instant>,
     /// When the last leader left, and its connection if that is still there.
     pub vacant: HashMap<u32, (Instant, Option<std::sync::Weak<crate::wire::Conn>>)>,
     pub events: crate::events::Events,

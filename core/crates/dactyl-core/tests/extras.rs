@@ -142,6 +142,41 @@ printf '\\033]8;;https://ok.example/?a=\"><b>\\033\\\\web\\033]8;;\\033\\\\\\n';
 }
 
 #[test]
+fn held_sizes_reach_the_program_once_as_the_last_one() {
+    let s = Session::new();
+    let sizes = s.root.join("sizes");
+    let body = format!("trap 'stty size >>{}' WINCH; printf ready; while :; do sleep 0.01; done", sizes.display());
+    let t = run(&s, &["sh", "-c", &body]);
+    let mut viewer = Viewer::attach(&s, &t, 80, 24, json!({"size_control": true}));
+    viewer.shows("ready");
+    wait_until("the viewer's size", || get(&s, &t)["cols"] == 80);
+    std::thread::sleep(Duration::from_millis(100));
+    let _ = std::fs::remove_file(&sizes);
+    let mut conn = started(&s);
+    assert_eq!(call(&mut conn, "viewer.hold_size", json!({"ms": 1000})), json!({"held": 1}));
+    assert_eq!(s.json(&["hold-size", "--ms", "400"])["held"], 1);
+    for cols in [90u16, 100] {
+        let [lo, hi] = cols.to_le_bytes();
+        viewer.conn.send(viewer.channel, wire::RESIZE, &[lo, hi, 24, 0]);
+        viewer.conn.send(
+            viewer.channel,
+            wire::FACTS,
+            json!({"size": {"cols": cols + 5, "rows": 24}}).to_string().as_bytes(),
+        );
+        viewer.typed(b"x");
+        viewer.conn.call("terminal.get", json!({"terminal": t}));
+        assert_eq!(get(&s, &t)["cols"], 80);
+    }
+    viewer.until("the last size", |v| v.screen.size() == (105, 24));
+    wait_until("the program", || sizes.exists());
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(std::fs::read_to_string(&sizes).unwrap(), "24 105\n");
+    viewer.conn.send(viewer.channel, wire::RESIZE, &[70, 0, 24, 0]);
+    wait_until("no hold is left", || get(&s, &t)["cols"] == 70);
+    assert_eq!(kind_of_error(&mut conn, "viewer.hold_size", json!({"ms": 1001})), "invalid_params");
+}
+
+#[test]
 fn the_screen_can_be_cleared_reset_recolored_and_resized() {
     let s = Session::new();
     let body = "i=0; while [ $i -lt 200 ]; do echo old$i; i=$((i+1)); done; printf 'prompt> '; sleep 100";

@@ -56,6 +56,19 @@ export async function corePath() {
   return (await exec("sh", ["-c", CORE, "sh"], { timeout: 5000 })).stdout.trim().split("\n").pop() || "hc";
 }
 
+// a slide of the sidebar takes its last column about 200 ms after this is asked, and a busy computer is later
+const HOLD_MS = "300";
+let core = null;
+
+// programs keep their size for a moment, then get the last one. false with a core that cannot do this
+export async function holdSizes() {
+  try {
+    return (await exec(core ??= await corePath(), ["hold-size", "--ms", HOLD_MS], { timeout: 200 })).code === 0;
+  } catch {
+    return false;
+  }
+}
+
 // for the command to ask that core instead of its own
 export const withCore = (core) => (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]];
 

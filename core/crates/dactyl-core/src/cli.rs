@@ -145,6 +145,9 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Programs keep their size for a moment while a window moves its panes, then get the last one.
+    #[command(hide = true)]
+    HoldSize(crate::api::HoldSizeParams),
     /// Every API method with its JSON Schema, for app builders.
     Schema,
     /// Speak the protocol over stdin/stdout (`ssh box dcore connect`).
@@ -600,6 +603,11 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             follow_events(&paths, to(&p), json)?;
             return Ok(None);
         }
+        Cmd::HoldSize(p) => {
+            let r = call("viewer.hold_size", to(&p))?;
+            let human = format!("{} held", r["held"]);
+            Out { json: r, human }
+        }
         Cmd::Templates => {
             let r = call("templates.list", json!({}))?;
             let rows: Vec<String> = r["templates"]
@@ -924,6 +932,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("machine callbacks", "machine.callbacks"),
     ("machine access", "machine.access"),
     ("machine block", "machine.block"),
+    ("hold-size", "viewer.hold_size"),
 ];
 /// Methods without a command: handshake, opaque document storage, and the
 /// pieces of a put between cores.

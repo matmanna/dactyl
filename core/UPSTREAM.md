@@ -104,7 +104,8 @@ additions for rex compatibility (additive only; herdr clients see no change unle
 
 - new files: `crates/dactyl-core/src/extras.rs`, `src/api/extras.rs`, `crates/ghostty-vt/src/extra.rs`, `crates/dactyl-core/tests/extras.rs`
 - moved: the `network.*` handlers from `api.rs` to the new `src/api/network.rs`, unchanged but for `pub(super)`, to keep `api.rs` under the file cap
-- small edits: `api.rs` and `api/types.rs` (eight methods, optional `terminal.read` and `events.subscribe` params, `hello.features`), `api/run.rs`, `events.rs`, `viewers.rs`, `input.rs`, `keys.rs`, `resume.rs`, `runtime.rs`, `remote/route.rs`, `cli.rs` (methods with no command), `lib.rs`, `ghostty-vt/src/lib.rs`
+- small edits: `api.rs` and `api/types.rs` (nine methods, optional `terminal.read` and `events.subscribe` params, `hello.features`), `api/run.rs`, `events.rs`, `viewers.rs`, `input.rs`, `keys.rs`, `resume.rs`, `runtime.rs`, `remote/route.rs`, `cli.rs` (methods with no command), `lib.rs`, `ghostty-vt/src/lib.rs`
+- `viewer.hold_size` (`dcore hold-size`, hidden) in `viewers.rs`, `runtime.rs`, `cli.rs`: a window that is about to move its panes asks for one resize at the end, not one for each step. test in `tests/extras.rs`
 - `schema/hc.openrpc.json` is regenerated, so it now differs from upstream's beyond the rename
 - `tests/data/herdr-core-0.1.23.openrpc.json` is the output of `herdr-core schema` from the 0.1.23 release (Apache-2.0). `tests/compat.rs` fails if a herdr-core method, param or result field stops being served as that snapshot says
 - docs: `schema/README.md`, `docs/security.md`

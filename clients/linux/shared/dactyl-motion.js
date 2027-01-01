@@ -359,7 +359,8 @@ function across(sum, zoom) {
 }
 
 // bar is the width of the top bar, which is as wide as what is beside the sidebar. open is the width to open at
-export function toggleSide(cx, bar, open, zoom = 1) {
+// held: programs keep their size for now, so the terminal can follow the sidebar's edge
+export function toggleSide(cx, bar, open, zoom = 1, held = false) {
   const now = sideNow();
   if (!now) return;
   const was = sliding();
@@ -380,12 +381,12 @@ export function toggleSide(cx, bar, open, zoom = 1) {
   const at = Date.now();
   const from = was ? widthOf(side) : out ? px : 0;
   const to = out ? -divider : px;
-  const next = { out, at, px, total, layout: shared("layout") };
+  const next = { out, at, px, total, layout: shared("layout"), held: was ? was.held : held };
   ended = null;
   setShared(SIDE, next);
-  if (weightBefore() === undefined) setLoose(find(tree, "sheet").size?.weight ?? 1);
+  if (!next.held && weightBefore() === undefined) setLoose(find(tree, "sheet").size?.weight ?? 1);
   if (!was && !out) run("layout.resize", { id: "sidebar", px: 0 });
-  run("layout.resize", { id: "sheet", px: sheet });
+  if (!next.held) run("layout.resize", { id: "sheet", px: sheet });
   if (!out) run("layout.show", { id: "sidebar" });
   cx.spawn(async (cx) => {
     await cx.sleep(SIDE_FRAME);
