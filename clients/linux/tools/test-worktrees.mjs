@@ -710,4 +710,60 @@ for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
   await d.key("ctrl-d");
   check("a deleted row's words do not move to the next", there(at) === "cart,totals" && !drawn.includes("Deleting"), drawn);
 }
+// a repository with very many worktrees
+{
+  const at = repository("cart");
+  const d = await Driver.open(at);
+  const name = (i) => `wt${String(i).padStart(3, "0")}`;
+  const folders = Array.from({ length: 199 }, (_x, i) => `${at}.worktrees/${name(i)}`);
+  d.view.worktrees = [d.view.worktrees[0], ...folders.map((path, i) => ({ path, branch: name(i), head: "", commit: "", bare: false, locked: false, missing: false, main: false }))];
+  for (let i = 0; i < 100; i++) session(`many${i}`, name(i), at, { cwd: `${folders[i]}/src` });
+  const asked = { spaces: 0, panes: 0 };
+  const { spaces, panes } = H;
+  H.spaces = () => { asked.spaces++; return spaces(); };
+  H.panes = () => { asked.panes++; return panes(); };
+  const inView = () => { const drawn = d.draw(); return [...Array(200).keys()].map((k) => find(drawn, `dw-row-${k}`)).filter(Boolean).map(text); };
+  asked.spaces = asked.panes = 0;
+  const first = d.draw();
+  check("200 worktrees are drawn with one look at the sessions", asked.spaces === 1 && asked.panes === 1, asked);
+  check("and only the rows in view", inView().length === 10, inView().length);
+  check("a row with a session in a folder inside it says Open", text(find(first, "dw-row-1")) === "wt000 | Open", text(find(first, "dw-row-1")));
+  for (let i = 0; i < 15; i++) d.draw().calls.find(([n]) => n === "on_key_down")[1]({ key: "pagedown", modifiers: {} }, cx), d.draw();
+  check("moving to the 151st brings it into view", d.view.sel === 150 && d.row().startsWith("wt149") && inView().length === 10, d.row());
+  const wheel = (dy) => find(d.draw(), "dw-rows").calls.find(([n]) => n === "on_scroll_wheel")?.[1]({ delta: { x: 0, y: dy } }, cx);
+  const top = d.view.top;
+  wheel(-96);
+  d.draw();
+  check("the wheel moves the list, and the selection stays in view", d.view.top === top + 3 && d.view.sel === 150 && d.view.sel >= d.view.top && inView().length === 10, [top, d.view.top, d.view.sel]);
+  wheel(-20);
+  d.draw();
+  wheel(-20);
+  d.draw();
+  check("small turns of it add up", d.view.top === top + 4, d.view.top);
+  wheel(1e6);
+  d.draw();
+  check("and it stops at the first row", d.view.top === 0 && d.view.sel === 9, [d.view.top, d.view.sel]);
+  check("the list has a scrollbar", Boolean(find(d.draw(), "dw-bar")));
+  d.view.sel = 5;
+  await d.key("ctrl-d");
+  wheel(-32);
+  d.draw();
+  check("a question stays while its row is in view", d.view.sel === 5 && Boolean(d.view.act), d.view.problem);
+  wheel(-960);
+  d.draw();
+  check("and goes when the wheel takes the row out", !d.view.act && d.view.sel === d.view.top, [d.view.sel, d.view.top]);
+  await d.type("wt19");
+  check("filtering starts at the top of what it finds", d.view.top === 0 && inView()[0].startsWith("wt19"), inView()[0]);
+  Object.assign(H, { spaces, panes });
+}
+{
+  const { sessionsByWorktree } = await load("dactyl-worktrees.js");
+  const on = (path) => ({ path, bare: false });
+  const at = (worktrees, ...folders) => [...sessionsByWorktree(worktrees, folders.map((folder, i) => ({ id: i, folder, machine: null, tabs: [] })), null)]
+    .map(([path, all]) => `${path} ${all.map((s) => s.id).join()}`).join(", ");
+  check("a folder is the deepest worktree around it", at([on("/r"), on("/r/in/w")], "/r/in/w/src/", "/r/in/wider", "/other", "") === "/r/in/w 0, /r 1",
+    at([on("/r"), on("/r/in/w")], "/r/in/w/src/", "/r/in/wider", "/other", ""));
+  check("windows folders match in either case and with either slash", at([on("C:\\r\\Shop")], "c:/r/shop/src", "C:\\R\\SHOP", "C:\\r\\shopping") === "C:\\r\\Shop 0,1",
+    at([on("C:\\r\\Shop")], "c:/r/shop/src", "C:\\R\\SHOP", "C:\\r\\shopping"));
+}
 finish();

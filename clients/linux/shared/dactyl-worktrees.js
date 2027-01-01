@@ -1,5 +1,5 @@
 import { folderName } from "./dactyl-bar.js";
-import { windowsPath, backslashed, isAbsolute, splitPath, within } from "./dactyl-paths.js";
+import { windowsPath, backslashed, comparable, isAbsolute, splitPath, within } from "./dactyl-paths.js";
 
 // the list hands renames and deletes to the top bar, which outlives it
 export const START = "dactyl.worktrees.start";
@@ -113,14 +113,40 @@ export function worktreeAt(worktrees, folder) {
   return worktrees.filter((w) => !w.bare && within(w.path, folder)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
-// where a session's panes are now comes before the folder it started in, which a rename leaves behind
-export function sessionsIn(worktrees, path, spaces, machine, panes = []) {
-  const place = (s) => {
-    const tabs = new Set((s.tabs ?? []).map((t) => t.id));
-    return [...panes.filter((p) => tabs.has(p.tab)).map((p) => p.cwd), s.folder].map((at) => worktreeAt(worktrees, at)).find(Boolean);
+// worktreeAt for many folders: one look-up for each folder level instead of a look at every worktree
+function finder(worktrees) {
+  const windows = worktrees.some((w) => !w.bare && windowsPath(w.path));
+  const sep = windows ? "\\" : "/";
+  const key = (path) => (windows ? comparable(path) : path);
+  const found = new Map(worktrees.filter((w) => !w.bare).map((w) => [key(w.path).replace(windows ? /\\+$/ : /\/+$/, ""), w]));
+  return (folder) => {
+    for (let at = folder ? key(folder) : null; at !== null;) {
+      const w = found.get(at);
+      if (w) return w;
+      const cut = at.lastIndexOf(sep);
+      at = cut < 0 ? null : at.slice(0, cut);
+    }
+    return null;
   };
-  return spaces.filter((s) => (s.machine ?? null) === (machine ?? null) && place(s)?.path === path);
 }
+
+// where a session's panes are now comes before the folder it started in, which a rename leaves behind
+export function sessionsByWorktree(worktrees, spaces, machine, panes = []) {
+  const at = finder(worktrees);
+  const here = spaces.filter((s) => (s.machine ?? null) === (machine ?? null));
+  const owner = new Map(here.flatMap((s) => (s.tabs ?? []).map((t) => [t.id, s])));
+  const cwds = new Map(here.map((s) => [s, []]));
+  for (const p of panes) cwds.get(owner.get(p.tab))?.push(p.cwd);
+  const out = new Map();
+  for (const s of here) {
+    let w = null;
+    for (const cwd of [...cwds.get(s), s.folder]) if ((w = at(cwd))) break;
+    if (w) (out.get(w.path) ?? out.set(w.path, []).get(w.path)).push(s);
+  }
+  return out;
+}
+
+export const sessionsIn = (worktrees, path, spaces, machine, panes) => sessionsByWorktree(worktrees, spaces, machine, panes).get(path) ?? [];
 
 export function renameRefusal(w, worktrees) {
   if (w.main) return "The main worktree keeps its name";
