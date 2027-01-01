@@ -9,6 +9,7 @@ a block is a kind of pane. a terminal is one, and others can sit beside it in th
 
 - Dactyl brings the terminal and the [browser pane](/browser)
 - [plugins](/plugins) add their own, from a git repository. works with plugins written for Rex, [tried with these](/plugins#tried-in-dactyl)
+- a `NAME.block.json` describes one as data, and the window draws it: [block files](#block-files)
 - your own `init.lua` can define some with `rex.block_type`. experimental, but yes: [the lua calls](https://github.com/matmanna/dactyl/blob/main/compat/rex-lua/API.md)
 
 `dactyl block types` lists the ones you have.
@@ -29,6 +30,59 @@ when it does not just open
 - when `init.lua` has an error, the list says so and opens the file
 - in a session on another machine, or a window on herdr-core, these menus open no blocks
 
+## block files
+
+a small tool for one job, such as a list of ideas to tick or pictures to approve. an agent can write one while you wait: the [agent skill](/agents) tells it how.
+
+- a file holds a title and a list of parts. Dactyl draws them in the window's own look, in light and dark
+- a file holds no code. a button can mark a picture, or put text in the input of an agent in the same session. you press enter there
+- `dactyl block new ./icons.block.json` shows it beside the pane you are in. the same file again brings that pane back
+- saving the file changes the pane, about half a second later
+- a mistake in the file shows in its pane, above what the file said before. `dactyl block check FILE` prints them all
+- what you tick, type and mark is kept apart from the file, and is there again after a restart. `dactyl block answers FILE` prints it
+- a file in `~/.config/dactyl/blocks` is in the palette, the `Blocks` menus and settings, as `dactyl.file.NAME`
+
+```json
+{
+  "title": "Ideas",
+  "parts": [
+    { "part": "list", "id": "ideas", "ticks": true, "add": "New idea", "items": [
+      { "text": "Show the delivery day in the cart" },
+      { "text": "Find orders by card number", "done": true, "note": "done by Claude", "plus": 148, "minus": 37 }
+    ] }
+  ],
+  "foot": [
+    { "part": "button", "label": "Send to Claude", "key": "c", "send": { "to": "claude", "text": "Build these:\n{ideas}" } }
+  ]
+}
+```
+
+`title` and `parts` have to be there. `about` is a line for the lists, and `foot` holds parts that stay at the bottom.
+
+| part | fields |
+| --- | --- |
+| `text` | `text`, `size` (`title`, `body`, `small`), `tone`, `of` |
+| `picture` | `file` or `of`, `height` |
+| `button` | `label`, `key`, `strong`, and `mark` or `send` |
+| `check` | `id`, `label`, `on` |
+| `field` | `id`, `label`, `hint`, `text` |
+| `list` | `id`, `label`, `ticks`, `add`, `empty`, `items` with `text`, `id`, `note`, `ticked`, `done`, `plus`, `minus` |
+| `grid` | `id`, `label`, `filter`, `size`, `empty`, `states` with `id`, `label`, `tone`, and `items` with `name`, `file`, `id`, `note`, `state` |
+| `bars` | `label`, `unit`, `height`, `limit` with `value`, `label`, and `items` with `label`, `value`, `tone` |
+| `numbers` | `label`, `unit`, `better` (`lower`, `higher`), and `items` with `label`, `value`, `note`, `points`, `change`, `better` |
+| `row`, `column` | `parts` |
+| `line` | none |
+
+- `of` is the id of a grid: the part is about the picture that is chosen there, and its text can hold `{name}`, `{file}`, `{size}`, `{state}` and `{note}`
+- `mark` is `{ "in": GRID, "as": STATE }`. it marks the chosen picture and goes on to the next one without a mark. a new version of the picture has no mark
+- `send` is `{ "text": TEXT, "to": AGENT }`. `{ID}` in the text is what was ticked or typed there, `{GRID:STATE}` the pictures with that mark. `to` is part of an agent's name, and without it the nearest agent gets the text
+- a `tone` is `good`, `bad`, `warn`, `accent` or `dim`
+- pictures are png, jpg, webp, gif or svg, with a path from the folder of the file. one above 50 megapixels is not drawn, and one above 9 is not drawn in a grid
+- keys: <Keys>tab</Keys> goes through the parts, arrows move in a list or grid, <Keys>space</Keys> and <Keys>enter</Keys> tick and press, and a button's own `key` presses it
+- not there: options, sessions on another machine, and a picture that changes without the file being saved
+
+[three examples](https://github.com/matmanna/dactyl/tree/main/compat/rex-cli/examples): a picture review, a benchmark view and a list of ideas.
+
 ## options
 
 the selected row has an `Options` button: <Keys>shift-enter</Keys> in the palette, <Keys>right</Keys> in a menu.
@@ -43,7 +97,7 @@ settings > blocks (marked Beta), or `Settings: Blocks` in the palette. a group s
 | group | what is in it |
 | --- | --- |
 | `Built in` | the browser. `Change` opens [its settings](/browser#settings) |
-| `From your own files` | the block types of your `init.lua` |
+| `From your own files` | the block types of your `init.lua`, and your saved [block files](#block-files) |
 | `Plugins` | a switch and `Details` for each [plugin](/plugins#look-after-them), and `Add plugin` |
 | `Tried in Dactyl` | published plugins that were [tried in dactyl](/plugins#tried-in-dactyl) |
 | `From your Rex setup` | plugins [a Rex setup brought](/plugins#coming-from-rex) |
