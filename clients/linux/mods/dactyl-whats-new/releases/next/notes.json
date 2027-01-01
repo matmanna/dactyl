@@ -54,7 +54,7 @@
     "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
     "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
     "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
-    "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner.",
+    "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner. Welcome's page, the field menu, scrolling in the palette and closing tabs are right at any zoom too.",
     "Plugins made for Rex that draw pictures through shared memory, such as a Markdown viewer, show them.",
     "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day."
   ]

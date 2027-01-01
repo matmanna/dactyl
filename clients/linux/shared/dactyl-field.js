@@ -1,7 +1,7 @@
 // text fields: every one is made and drawn here, with a right-click menu and undo that Ctrl+Shift+Z takes back
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
-import { theme, window, checking } from "herdr";
+import { theme, window, checking, settings } from "herdr";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { formatChord } from "./dactyl-shortcut.js";
 
@@ -133,7 +133,8 @@ export function field(t, state, size = 13, { color = t.foreground, draw = (s) =>
       state.focus();
       const range = f.chosen?.end > f.chosen?.start ? f.chosen : state.selected_range();
       cx.timer.after(0, () => state.set_selected_range(range));
-      f.menu = { at: -1, list: items(state, range, cx), ...e.local_position };
+      const zoom = Number(settings()?.zoom) || 1;
+      f.menu = { at: -1, list: items(state, range, cx), x: e.local_position.x / zoom, y: e.local_position.y / zoom };
       cx.notify();
     })
     .child(draw(state).w_full().text_size(size).text_color(color));
