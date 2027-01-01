@@ -51,4 +51,20 @@ fire(draw(), "on_window_mouse_move", { position: { x: 90, y: 110 + 50 } });
 eq("a drag moves the list with the thumb", Math.round(top), Math.round(50 * thumb(long).each));
 fire(draw(), "on_window_mouse_up", "left", {});
 eq("until the button is let go", calls(draw(), "on_window_mouse_move").length, 0);
+
+// a press is told in window px, and the thumb is drawn in the px before zoom
+{
+  const was = H.settings;
+  const end = thumb(long).at + thumb(long).tall;
+  for (const zoom of [0.5, 1.5]) {
+    H.settings = () => ({ zoom });
+    top = 0;
+    press((end - 2) * zoom);
+    eq(`at zoom ${zoom} a press on the thumb holds it`, top, 0);
+    fire(draw(), "on_window_mouse_up", "left", {});
+    press((end + 2) * zoom);
+    eq(`at zoom ${zoom} one below it goes a page on`, top, 400);
+  }
+  H.settings = was;
+}
 finish();
