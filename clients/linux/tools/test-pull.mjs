@@ -23,7 +23,7 @@ globalThis.H = {
   run: (...a) => app.ran.push(a), openOverlay: (o) => { app.open.push(o); return "o1"; }, closeOverlay: (id) => app.closed.push(id), notify: (n) => app.notes.push(n),
   readTextFile: async (path) => app.files[path] ?? null, writeTextFile: async (path, text) => { app.files[path] = text; },
   exec: async (cmd, args) => { if (cmd === "sh" && args[1].includes("mktemp")) return { code: 0, stdout: "/run/x\n", stderr: "" }; app.calls.push(args); return cmd === "rm" ? { code: 0, stdout: "" } : app.answer(args); },
-  layoutOptions: () => app.options,
+  layoutOptions: () => app.options, machines: () => [{ name: "studio", layout: app.cut ? "unavailable" : "ready" }],
 };
 const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js", "screen.js": "mods/dactyl-pull/screen.js", "header.js": "mods/dactyl-pane-header/main.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js" });
 const { pullTab, pullPane, aimAt, halfOf, boxesOf, closedUp, whyNotSplit, whyNotTab, room, floating, onGrip, pullGrip, heldPane, holdPane, placeBack, aimRows, aimBar } = await load("dactyl-pull.js");
@@ -51,8 +51,13 @@ eq("a pane goes by the name of the tab it had", app.open.at(-1).props.title, "te
 eq("a lone pane is not pulled out", pullPane("p2", { x: 700, y: 67 }, ev(700, 90)), false);
 
 eq("a tab can join its session's tab", whyNotSplit("b", "a"), null);
-check("not on another machine", /this computer/.test(whyNotSplit("f", "f")) && /this computer/.test(whyNotSplit("b", "f")));
-check("not in a rex server's session", /this computer/.test(whyNotSplit("r", "r")));
+const split = [whyNotSplit("f", "f"), whyNotSplit("r", "r")];
+app.cut = true;
+app.shared["dactyl.rex.servers"] = [{ id: "01234567", name: "mini", state: "reconnecting" }];
+eq("on another machine and a rex server too, while they are connected", [split, whyNotSplit("f", "f"), whyNotSplit("r", "r")], [[null, "Rex server is not connected"], "studio is not connected", "mini is not connected"]);
+app.shared["dactyl.rex.servers"] = [{ id: "01234567", name: "mini", state: "connected", moves: ["session"] }];
+eq("a rex server without the command says so", whyNotSplit("r", "r"), "This Rex server cannot move panes");
+app.cut = false;
 check("not in another session", /own session/.test(whyNotSplit("x", "a")));
 app.panes[0].zoomed = true;
 check("not beside a zoomed pane", /Unzoom/.test(whyNotSplit("b", "a")) && /Unzoom/.test(whyNotTab("p9")));
@@ -325,9 +330,10 @@ moves.run(`undo_move:${n1}`, cx);
 await moves.line;
 eq("its notice hears of it", app.shared["dactyl.move.undone"], n1);
 eq("undo hands the layout its old tabs", [last().slice(-3), JSON.parse(app.files["/run/x/text"]).of, app.notes.length], [["window", "restore", "--json"], "b", 1]);
+const notes = app.notes.length;
 moves.run(`undo_move:${n1}`, cx);
 await moves.line;
-eq("only once", app.notes.at(-1).body, "That move is too long ago");
+eq("only once, and pressed again it says nothing", app.notes.length, notes);
 
 reset();
 moves = new Moves(nav);

@@ -42,7 +42,8 @@ eq("and stays with the button", [app.stopped, app.ran], [true, []]);
 eq("on another machine's + it is for that machine", right("new-box"), menuFor({ place: "session", machine: "box" }));
 app.ran = [];
 button("new-local").calls.find(([n]) => n === "on_click")[1]({}, cx);
-eq("a left click still makes a session", app.ran, [["space.new", {}]]);
+button("new-box").calls.find(([n]) => n === "on_click")[1]({}, cx);
+eq("a left click makes a session on its own computer, whichever is in view", app.ran, [["space.new", { machine: "" }], ["space.new", { machine: "box" }]]);
 
 const { targetFor, placeCommand } = await load("dactyl-blocks.js");
 eq("a block for a session of its own takes no pane of the shown one", targetFor(H.panes(), H.spaces(), { place: "session" }), { space: null, pane: null });

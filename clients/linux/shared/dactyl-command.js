@@ -2,7 +2,7 @@
 import { exec, appHome, home, readTextFile, writeTextFile } from "herdr";
 
 // exec has no standard input, and a command line can be read by other users of this computer
-async function withInput(text, use) {
+export async function withInput(text, use) {
   const made = await exec("sh", ["-c", 'umask 077; mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/dactyl-reply.XXXXXX"'], { timeout: 5000 });
   const folder = made.stdout.trim();
   if (made.code !== 0 || !folder) throw new Error("the text could not be handed over, so nothing was sent");
@@ -116,4 +116,4 @@ export const letSizes = (held) => inTurn(() => (newest > held ? void (owed = tru
 // for the command to ask that core instead of its own
 export const withCore = (core) => (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]];
 
-export const lastLine = (r) => (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(rex|Error): /, "");
+export const lastLine = (r) => (r.stderr || r.stdout).trim().split("\n").pop().replace(/^(dactyl-rex|rex|Error): /, "");

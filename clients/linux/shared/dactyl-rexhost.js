@@ -1,6 +1,7 @@
 // Rex servers the window is connected to, as compat/rex-bridge keeps them in dactyl/rex/state
 import { exec, appHome, readTextFile, checking, shared, setShared } from "herdr";
 import { repeat } from "./dactyl-repeat.js";
+import { withInput } from "./dactyl-command.js";
 
 export const rex = (...args) => exec("python3", ["-B", `${appHome()}/dactyl/rex/dactyl-rex`, ...args], { timeout: 30000 });
 export const serverIdOf = (space) => /^rx([0-9a-f]{8})-/.exec(space?.id ?? "")?.[1] ?? null;
@@ -26,7 +27,7 @@ const json = async (path) => {
 };
 
 // a shared value comes back with its keys in another order
-const print = (list) => JSON.stringify(list.map((s) => [s.id, s.name, s.target, s.want, s.state, s.reason]));
+const print = (list) => JSON.stringify(list.map((s) => [s.id, s.name, s.target, s.want, s.state, s.reason, s.moves]));
 
 let dir = null;
 
@@ -36,11 +37,17 @@ export async function loadServers() {
   const found = (dir && (await json(`${dir}/servers.json`))?.servers) || [];
   const out = await Promise.all(found.map(async (s) => {
     const status = (await json(`${dir}/${s.id}.status.json`)) ?? {};
-    return { id: s.id, name: s.name, target: s.target, want: s.want, state: status.state ?? "disconnected", reason: status.reason ?? "" };
+    return { id: s.id, name: s.name, target: s.target, want: s.want, state: status.state ?? "disconnected", reason: status.reason ?? "", moves: status.moves };
   }));
   if (print(out) === print(servers())) return false;
   setShared(KEY, out);
   return true;
+}
+
+// a move made by the bridge, which takes the window's own ids. text is the job
+export async function arrange(server, text) {
+  dir ??= (await rex("state-dir")).stdout.trim() || null;
+  return withInput(text, (from) => exec(...from("python3", ["-B", `${appHome()}/dactyl/rex/dactyl-rex`, "arrange", server, "--state", dir]), { timeout: 90000 }));
 }
 
 // connects again to the servers that should be connected and are not. returns the names of those that still are not

@@ -26,7 +26,7 @@ import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS, canReveal } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, SETTING_ROWS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
 import { Appear } from "./dactyl-motion.js";
-import { bindTabs, onTab } from "./dactyl-tabs.js";
+import { BACK_CONTEXT, bindTabs, onBack, onTab } from "./dactyl-tabs.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { shortReason, restartable } from "./dactyl-blocks.js";
@@ -786,7 +786,9 @@ export default class DactylPalette extends View {
       while (this.sel > 0 && tops[this.sel].row + ROW_H > this.scroll + listH) this.sel--;
     };
     const under = this.pick ? this.pick.entry.title : !this.query ? SCOPE_HINT : null;
-    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-palette"))), (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }).w(fitWidth(WIDTH)).pb(10)
+    const back = Boolean(this.pick && !this.pick.only);
+    const card = onBack(this.appear.on(popupCard(t, v_flex().id("dactyl-palette"))), back, (cx) => this.escape(cx));
+    return onTab(card, (by) => { if (rows.length) this.sel = (this.sel + by + rows.length) % rows.length; }, back ? BACK_CONTEXT : "").w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
