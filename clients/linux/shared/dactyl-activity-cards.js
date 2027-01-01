@@ -68,6 +68,7 @@ const hints = (t, keys) => h_flex().mt(6).w_full().flex_wrap().gap_x(10).gap_y(2
 // view keeps the hovered card, so the ring around its dot can match it, and its replies
 export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = null) {
   const allPanes = panes();
+  const tabs = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((x) => [x.id, x])));
   const replies = view.replies;
   const keyed = replies.has();
   // a reply being written keeps its card after the agent was looked at
@@ -85,7 +86,7 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
       const ask = key === "blocked" && ["permission", "question"].includes(report?.kind) ? promptIn(a.address, cx) : null;
       if (key !== "blocked") forgetPrompt(a.address);
       const urgent = key === "blocked" || key === "failed";
-      const tab = spaces().find((s) => s.id === a.space)?.tabs?.find((x) => x.id === a.tab);
+      const tab = tabs.get(a.tab);
       // a tab nobody named has its number for a name
       const title2 = report?.title || (tab && pane && !tab.named ? tabLabel(tab, pane) : a.tab_name) || a.space_name || "session";
       const chip = urgent ? (t.needs ?? t.blocked) : t.muted;

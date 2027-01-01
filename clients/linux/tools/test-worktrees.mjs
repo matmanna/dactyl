@@ -64,7 +64,7 @@ commands = Object.create((await load("dactyl-extra.js")).ExtraCommands.prototype
 
 let jobs = [];
 const cx = {
-  notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({}), timer: { after() {} },
+  notify() {}, bind_keys() {}, stop_propagation() {}, focus_handle: () => ({}), timer: { after() {}, every() {} },
   spawn: (f) => { jobs.push(f({ ...cx, sleep: () => new Promise((r) => setTimeout(r, 1)) })); },
 };
 const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };

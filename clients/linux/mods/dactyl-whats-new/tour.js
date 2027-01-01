@@ -4,7 +4,7 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, theme, checking, settings } from "herdr";
 import { Appear, reduced } from "./dactyl-motion.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { dialogButton } from "./dactyl-button.js";
 import { bindTabs, onTab, tabKey } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -185,7 +185,7 @@ export class Tour {
       .child(h_flex().flex_none().px(16).py(12).gap(4).justify_end()
         .when(!done, (e) => e.child(dialogButton(t, "wn-close", "Close", { key: "Esc" }).on_click(() => this.close())))
         .when(Boolean(page), (e) => e.child(dialogButton(t, "wn-next", done ? "Done" : "Next", { key: "Enter", strong: true }).on_click((_e, cx) => this.next(cx)))));
-    const card = this.appear.on(h_flex().id("wn-card")).w(880).h(540).max_w_full().max_h_full().bg(t.popover).rounded(12).border(1).border_color(t.border).overflow_hidden()
+    const card = this.appear.on(popupCard(t, h_flex().id("wn-card"))).w(880).h(540).max_w_full().max_h_full().overflow_hidden()
       .on_mouse_down_out(() => this.close())
       .on_size_change((size, cx) => {
         const narrow = unzoomed(size.width) < NARROW;

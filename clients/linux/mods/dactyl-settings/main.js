@@ -11,7 +11,8 @@ import { LAYOUTS } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { onPopover, seeThrough } from "./dactyl-look.js";
+import { onPopover, popupCard, seeThrough } from "./dactyl-look.js";
+import { dialogButton, escButton, outlineButton, segment } from "./dactyl-button.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme, themePicture } from "./dactyl-own-theme.js";
 import { retryRender } from "./dactyl-retry.js";
 import { wear, storedThemes } from "./dactyl-wear.js";
@@ -28,8 +29,9 @@ import { blocks, loadBlocks } from "./dactyl-blockopen.js";
 import { plugins, unread } from "./dactyl-plugins.js";
 import { TILE, SECTIONS, sectionId, filterRows, range, percent, stepped, turned, same, themeGroups, themeRows, fitted, navItems, withPath } from "./model.js";
 import { loadSystem, systemRows } from "./rows-system.js";
-import { bindTabs, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
+import { bindTabs, onBack, onTab, tabKey, ringed, wrapped } from "./dactyl-tabs.js";
 import { bringRows, loadBringRows } from "./rows-bring.js";
+import { SHOW, showsCopied } from "./dactyl-copied.js";
 
 const UNREAD_MS = 1000;
 const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5];
@@ -277,6 +279,7 @@ export default class DactylSettings extends View {
     add("terminal", "scroll_speed", "Scroll speed", step(Number(this.live("terminal_scroll_speed", 1)), SPEEDS, (cx, v) => this.save(cx, "terminal_scroll_speed", v), percent), { words: "wheel trackpad" });
     add("terminal", "scrollbars", "Scrollbar", toggle(this.live("pane_scrollbars", true), key("pane_scrollbars", true)), { words: "scrollback position" });
     add("terminal", "copy_on_select", "Copy when you select", toggle(this.read("copy_on_select", true), key("copy_on_select", true)), { words: "clipboard mouse" });
+    add("terminal", "copied", "Show when something is copied", toggle(showsCopied(), (cx, on) => { setShared(SHOW, on); cx.notify(); }), { words: "clipboard toast notice copy" });
     add("terminal", "clipboard_write", "Programs can set the clipboard", toggle(this.read("clipboard_write", true), key("clipboard_write", true)), { words: "osc 52 copy permission" });
     option("terminal", "padding", "inside space margin");
 
@@ -429,6 +432,18 @@ export default class DactylSettings extends View {
     this.restore(cx, back);
   }
 
+  steps() {
+    return !this.keyboard() && Boolean(this.pick || this.query || this.block);
+  }
+
+  escape(cx) {
+    if (this.keyboard()) this.keys.escape(cx);
+    else if (this.pick) this.closePick(cx);
+    else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
+    else if (this.block) this.back(cx);
+    else this.dismiss();
+  }
+
   openPick(cx, row) {
     const text = row.text ?? "";
     const options = row.typed ? row.typed(text) : typeof row.options === "function" ? row.options() : row.options;
@@ -526,10 +541,7 @@ export default class DactylSettings extends View {
     const mods = e.modifiers ?? {};
     if (mods.control || mods.alt || mods.platform) return;
     if (k === "escape") {
-      if (this.pick) this.closePick(cx);
-      else if (this.query) { this.clear(); this.sel = -1; this.input.focus(); cx.notify(); }
-      else if (this.block) this.back(cx);
-      else this.dismiss();
+      this.escape(cx);
     } else if (k === "down") this.select(cx, this.sel + 1, rows.length);
     else if (k === "up") this.select(cx, this.sel - 1, rows.length);
     else if (k === "tab") {
@@ -573,16 +585,10 @@ export default class DactylSettings extends View {
     if (row.type === "seg") {
       return h_flex().flex_none().flex_wrap().justify_end().gap(2).children(row.options.map((o, i) => {
         const on = same(o.value, row.value);
-        return div().id(`${id}-${i}`).h(28).px(10).flex().items_center().rounded(7).text_size(13)
-          .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.selected).font_medium())
-          .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { if (!on) row.set(cx, o.value); })
-          .child(o.label);
+        return segment(t, `${id}-${i}`, o.label, on).on_click((_e, cx) => { if (!on) row.set(cx, o.value); });
       }));
     }
-    const small = (bid, text, press) => div().id(bid).h(28).min_w(28).px(10).flex().flex_none().items_center().justify_center().rounded(7)
-      .text_size(13).text_color(t.foreground).border(1).border_color(t.border)
-      .hover((s) => s.bg(t.hover)).active((s) => s.opacity(0.8)).on_click(press).child(text);
+    const small = (bid, text, press) => outlineButton(t, bid, text).on_click(press);
     if (row.type === "step") {
       return h_flex().flex_none().gap(4).items_center()
         .child(small(`${id}-less`, "-", (_e, cx) => this.nudge(cx, row, -1)))
@@ -591,9 +597,7 @@ export default class DactylSettings extends View {
     }
     if (row.type === "button") return small(id, row.label, (_e, cx) => row.press(cx));
     if (row.type === "pick") {
-      return div().id(id).h(28).max_w(220).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
-        .text_color(t.foreground).border(1).border_color(t.border).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.openPick(cx, row)).child(div().truncate().child(String(row.shown ?? "")));
+      return outlineButton(t, id, div().min_w(0).truncate().child(String(row.shown ?? ""))).max_w(220).on_click((_e, cx) => this.openPick(cx, row));
     }
     if (row.type === "choice") return div().flex_none().text_size(12).text_color(t.muted).child(row.current ? "Current" : "");
     return div().flex_none().text_size(13).text_color(t.muted).child(row.shown ?? "");
@@ -622,8 +626,7 @@ export default class DactylSettings extends View {
     const choice = row.type === "choice";
     const chosen = this.sel === i;
     // the rule is inside the row, so each setting is one child for scroll_to_item
-    const small = row.aside && div().id(`aside-${row.id}`).h(28).px(10).flex().flex_none().items_center().rounded(7).text_size(13)
-      .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => row.aside.press(cx)).child(row.aside.label);
+    const small = row.aside && dialogButton(t, `aside-${row.id}`, row.aside.label).on_click((_e, cx) => row.aside.press(cx));
     return v_flex().id(`row-${row.id}`).flex_none().w_full().px(12)
       .when(Boolean(row.head), (e) => e.child(div().px(12).pt(i ? 18 : 6).pb(4).text_size(13).font_medium().text_color(t.muted).child(row.head)))
       .when(Boolean(row.about), (e) => e.child(div().px(12).pb(4).text_size(12).text_color(t.muted).child(row.about)))
@@ -680,8 +683,7 @@ export default class DactylSettings extends View {
     const search = h_flex().id("set-search").flex_none().h(48).mx(12).px(12).gap(10).items_center()
       .child(svg("mods/dactyl-settings/search.svg").size(16).flex_none().text_color(t.dim))
       .child(field(t, this.field(), 14))
-      .child(div().id("set-close").flex_none().h(28).px(8).flex().items_center().rounded(7).text_size(12).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.dismiss()).child("Esc"));
+      .child(escButton(t, "set-close", (cx) => this.escape(cx)));
     const nested = Boolean(this.pick ?? this.block);
     const title = h_flex().id("set-title").flex_none().px(24).pt(16).pb(6).gap(12).items_center()
       .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child(heading))
@@ -706,8 +708,7 @@ export default class DactylSettings extends View {
       ? h_flex().id("set-nav").flex_none().w_full().px(10).pt(10).pb(2).gap(2).flex_wrap().children(nav)
       : scrollbar("set-nav", v_flex().id("set-nav").size_full().overflow_y_scroll().child(v_flex().w_full().flex_none().p(10).gap(2).children(nav))).flex_none().w(172).h_full().border_r(1).border_color(t.border);
     // the mod covers the window and draws its own card, which shrinks to fit at any size or zoom
-    const card = this.appear.on((this.narrow ? v_flex() : h_flex()).id("set-card")).w(760).h(580).max_w_full().max_h_full().bg(t.popover).rounded(12)
-      .border(1).border_color(t.border).shadow_xl().overflow_hidden()
+    const card = this.appear.on(popupCard(t, (this.narrow ? v_flex() : h_flex()).id("set-card"))).w(760).h(580).max_w_full().max_h_full().overflow_hidden()
       .on_mouse_down_out(() => this.dismiss())
       .on_size_change((size, cx) => {
         this.wide = size.width;
@@ -717,7 +718,8 @@ export default class DactylSettings extends View {
       .child(side)
       .child(body);
     this.cut = false;
-    return onTab(div().size_full(), (by, cx) => this.key(tabKey(by), cx)).child(this.keys.capture(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), cx)
+    const page = onBack(div().id("dactyl-settings").size_full().flex().items_center().justify_center().p(16).track_focus(this.handle), this.steps(), (cx) => this.escape(cx));
+    return onTab(div().size_full(), (by, cx) => this.key(tabKey(by), cx)).child(this.keys.capture(page, cx)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(card));
   }

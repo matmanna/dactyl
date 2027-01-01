@@ -254,7 +254,7 @@ A peer core or network client gets none.
 ## Terminal and viewer methods
 
 Each group has a `hello.features` name: `terminal_write`, `terminal_modes`,
-`screen_control`, `read_formats`, `resume_records`, `viewer_list`. An older
+`screen_control`, `read_formats`, `resume_records`, `viewer_list`, `hold_size`. An older
 core answers the methods with "method not found" and ignores the new
 `terminal.read` params, so require `format` in the result before trusting it.
 
@@ -265,8 +265,9 @@ core answers the methods with "method not found" and ignores the new
 - `terminal.read` takes `format` (`text`, `vt`, `html`) and `unwrap`. html keeps only http, https and mailto links
 - `terminal.resume_records` returns the saved resume command; one that looks like it holds a secret is withheld
 - `viewer.list` names the connections attached to terminals
+- `viewer.hold_size {ms}` (1 to 1000) is for a window that is about to move its panes: sizes from viewers wait that long, then each program gets the latest one, once. viewers still get SIZE_CONTROL only for applied sizes, so draw the old grid in the moving pane. a later hold replaces the time that is left: ask for a long one, then for a few ms when the panes stand still. a core that stops or restarts, and a leader that leaves, end it with the latest size
 - `terminal.interrupt` takes `unless_blocked`: a blocked program gets no key, and the error kind is `blocked`. An older core ignores the param, so require `interrupt_unless_blocked` in `hello.features`
-- `terminal.resume_records` and `viewer.list` are refused over the network and to a peer core
+- `terminal.resume_records`, `viewer.list` and `viewer.hold_size` are refused over the network and to a peer core
 
 ## Documents
 

@@ -28,6 +28,7 @@ export const fakeClock = () => {
   const clock = {
     now: 1000000, timers: [],
     after: (ms, fn) => clock.timers.push({ at: clock.now + ms, fn }),
+    every() {},
     pass(ms, cx) {
       const until = clock.now + ms;
       for (;;) {
@@ -70,7 +71,7 @@ export class View {}
 export const Popup = { new: (...a) => make("popup", a) };
 export const Scrollbar = { vertical: (...a) => make("scrollbar", a) };
 export const Input = { new: (...a) => make("input", a) }, Checkbox = { new: (...a) => make("checkbox", a) };
-export const InputState = { new: () => { let text = ""; return { on() {}, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
+export const InputState = { new: () => { let text = ""; const heard = []; return { on: (way, run) => heard.push([way, run]), fire: (way, cx) => { for (const [w, run] of heard) if (w === way) run({}, cx); }, value: () => text, focus() {}, blur() {}, set_value(v) { text = v; }, set_selected_range() {} }; } };
 export const Textarea = { new: (...a) => make("textarea", a) };
 export const TextareaState = { new: () => { let text = ""; return { on(_e, f) { this.changed = f; }, value: () => text, set_value: (v) => { text = v; }, focus() {}, blur() {}, release() {}, set_auto_grow() {} }; } };
 export const ScrollHandle = { new: () => ({ offset: () => ({ x: 0, y: 0 }), scroll_to_item() {} }) };
@@ -90,7 +91,7 @@ export const fakeHost = (files = {}) => {
     }));
   for (const f of readdirSync(`${root}shared`)) copy(`shared/${f}`, f);
   for (const [to, from] of Object.entries(files)) copy(from, to);
-  writeFileSync(join(out, "herdr.js"), [...names.herdr].filter(Boolean).map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
+  writeFileSync(join(out, "herdr.js"), [...names.herdr].filter(Boolean).map((n) => `export const ${n} = (...a) => ${n === "keys" ? "(globalThis.H.keys ?? (() => []))" : `globalThis.H.${n}`}(...a);`).join("\n"));
   const other = [...names.gpui].filter((n) => n && !new RegExp(`\\b${n}\\b`).test(GPUI));
   writeFileSync(join(out, "gpui.js"), GPUI + other.map((n) => `export const ${n} = class {};\n`).join(""));
   return (file) => import(join(out, file));

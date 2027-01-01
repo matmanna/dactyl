@@ -9,7 +9,7 @@ import { activityCards } from "./dactyl-activity-cards.js";
 import { Replies } from "./dactyl-reply.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
 import { Appear, MENU } from "./dactyl-motion.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 
@@ -37,8 +37,7 @@ export default class DactylActivity extends View {
     const order = { blocked: 0, working: 1, done: 2, idle: 3 };
     setAgentOrder([...agents()].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map((a) => a.address));
     this.replies.wake(cx);
-    return this.replies.attach(this.appear.on(v_flex().id("dactyl-activity"))).w(fitWidth(320)).max_h(fitHeight(560)).p(8).rounded(14).bg(t.popover ?? t.chrome)
-      .border(1).border_color(t.border).overflow_hidden()
+    return this.replies.attach(this.appear.on(popupCard(t, v_flex().id("dactyl-activity")))).w(fitWidth(320)).max_h(fitHeight(560)).p(8).overflow_hidden()
       .child(scrollbar("act-list", this.elastic.attach(v_flex().id("act-list").w_full().max_h(fitHeight(542, 18)).overflow_y_scroll()).children(this.elastic.rows(activityCards(t, this, () => closeOverlay(this.overlay), t.popover ?? t.chrome, cx))), false, 8));
   }
 }

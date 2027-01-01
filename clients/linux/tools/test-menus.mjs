@@ -67,7 +67,7 @@ function load(path) {
   return file;
 }
 
-const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {}, every: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";

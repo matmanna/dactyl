@@ -82,25 +82,25 @@ function read(f, raw, where) {
   return { value: raw };
 }
 
-// ready when every required field has a value and no typed one is wrong
+// empty: the required ones without a value. ready when every required field has a value and no typed one is wrong
 export function checkValues(fields, values, where = {}) {
   const options = {};
   const errors = {};
-  let ready = true;
+  const empty = [];
   for (const f of fields) {
     const v = values[f.name];
     if (f.kind === "boolean") {
       if (v !== null || f.required) options[f.name] = Boolean(v);
     } else if (f.kind === "choice") {
       if (v >= 0) options[f.name] = f.choices[v];
-      else if (f.required) ready = false;
+      else if (f.required) empty.push(f.name);
     } else if (v === undefined || v === "") {
-      if (f.required) ready = false;
+      if (f.required) empty.push(f.name);
     } else {
       const got = read(f, v, where);
-      if (got.error) { errors[f.name] = got.error; ready = false; }
+      if (got.error) errors[f.name] = got.error;
       else options[f.name] = got.value;
     }
   }
-  return { options, errors, ready };
+  return { options, errors, empty, ready: !empty.length && !Object.keys(errors).length };
 }

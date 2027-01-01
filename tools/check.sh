@@ -31,6 +31,7 @@ mods() {
   node clients/linux/tools/test-colors.mjs
   node clients/linux/tools/test-field.mjs
   node clients/linux/tools/test-hold.mjs
+  node clients/linux/tools/test-regroup.mjs
   node clients/linux/tools/test-files.mjs
   node clients/linux/tools/test-icons.mjs
   node --experimental-strip-types site/src/components/window-layout.test.mjs
@@ -43,6 +44,7 @@ mods() {
   node clients/linux/tools/test-layers.mjs
   node clients/linux/tools/test-menus.mjs
   node clients/linux/tools/test-motion.mjs
+  node clients/linux/tools/test-slide.mjs
   node clients/linux/tools/test-names.mjs
   node clients/linux/tools/test-settings.mjs
   node clients/linux/tools/test-settings-blocks.mjs
@@ -57,6 +59,7 @@ mods() {
   node clients/linux/tools/test-tabs.mjs
   node clients/linux/tools/test-winbuttons.mjs
   node clients/linux/tools/test-tabdrag.mjs
+  node clients/linux/tools/test-pull.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
   node clients/linux/tools/test-prompt.mjs
@@ -70,6 +73,7 @@ mods() {
   node clients/linux/tools/test-quicklook.mjs
   node clients/linux/tools/test-web.mjs
   node clients/linux/tools/test-selection.mjs
+  node clients/linux/tools/test-copied.mjs
   node clients/linux/tools/test-scroll.mjs
   node clients/linux/tools/test-own-theme.mjs
   node clients/linux/tools/test-scrollbar.mjs

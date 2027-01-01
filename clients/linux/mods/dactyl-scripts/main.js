@@ -3,7 +3,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, theme, exec, home, appHome, checking, nextCommand } from "herdr";
 import { Appear } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { escButton } from "./dactyl-button.js";
 
 const SHOWN = 8;
 const NOTE = 300;
@@ -101,15 +102,16 @@ export default class DactylScripts extends View {
     const rows = this.rows();
     this.at = Math.min(this.at, Math.max(0, rows.length - 1));
     const from = Math.max(0, Math.min(this.at - SHOWN + 1, rows.length - SHOWN));
+    const on = t.accent_foreground ?? "#FFFFFF";
     const row = (a, i) => h_flex().id(`ds-${a.name}`).w_full().px(10).py(7).gap(10).items_center().rounded(8)
-      .when(i === this.at, (e) => e.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+      .when(i === this.at, (e) => e.bg(t.select ?? t.accent))
+      .hover((s) => s.bg(i === this.at ? t.select ?? t.accent : t.hover))
       .on_click((_e, cx) => { this.at = i; this.choose(a, cx); })
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().text_color(t.foreground).child(a.title))
-        .when(Boolean(a.description), (e) => e.child(div().truncate().text_size(12).text_color(t.dim).child(a.description))))
-      .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(t.muted).child(a.category ?? "Actions"));
-    return onTab(this.appear.on(v_flex().id("dactyl-scripts")), (by) => { if (rows.length) this.at = (this.at + by + rows.length) % rows.length; }).track_focus(this.handle).w_full().min_h(0).p(18).gap(12).rounded(12).bg(t.popover).border(1).border_color(t.border).text_size(13)
+        .child(div().truncate().text_color(i === this.at ? on : t.foreground).child(a.title))
+        .when(Boolean(a.description), (e) => e.child(div().truncate().text_size(12).text_color(i === this.at ? on : t.dim).child(a.description))))
+      .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(i === this.at ? on : t.muted).child(a.category ?? "Actions"));
+    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-scripts"))), (by) => { if (rows.length) this.at = (this.at + by + rows.length) % rows.length; }).track_focus(this.handle).w_full().min_h(0).p(16).gap(12).text_size(13)
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") this.close();
@@ -124,8 +126,8 @@ export default class DactylScripts extends View {
         cx.notify();
       })
       .child(h_flex().items_center()
-        .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Scripts"))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+        .child(div().flex_1().text_size(15).font_medium().text_color(t.foreground).child("Scripts"))
+        .child(escButton(t, "sc-close", () => this.close()).mr(-8)))
       .child(div().text_color(this.query ? t.foreground : t.muted).child(this.query || "Type to filter"))
       .when(rows.length === 0, (e) => e.child(div().text_color(t.muted).child(this.actions.length ? "No action matches." : "No actions are defined in init.lua.")))
       .child(v_flex().gap(2).children(rows.slice(from, from + SHOWN).map((a, i) => row(a, from + i))))

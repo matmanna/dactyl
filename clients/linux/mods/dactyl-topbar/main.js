@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, machines, theme, run, openOverlay, window, layout, setShared, shared, nextCommand, checking, focused, layoutOptions, settings, setWindowTitle } from "herdr";
+import { spaces, panes, agents, machines, theme, run, openOverlay, window, setShared, shared, nextCommand, checking, focused, layoutOptions, settings, setWindowTitle } from "herdr";
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
@@ -19,7 +19,9 @@ import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
+import { holdSizes, letSizes } from "./dactyl-command.js";
 import { SelectionWatch } from "./dactyl-selection.js";
+import { MouseCopies } from "./dactyl-copied.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
@@ -31,47 +33,48 @@ import { DragHold, openHeld } from "./dactyl-hold.js";
 import { Drops } from "./dactyl-drops.js";
 import { transfer, watchTransfers } from "./dactyl-transfers.js";
 import { TabDrag, hiddenAt } from "./dactyl-tabdrag.js";
-import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide } from "./dactyl-motion.js";
+import { pullTab, heldPane, holdPane, aimBar } from "./dactyl-pull.js";
+import { heldInto, holdInto, startInto, dropInto, clearInto } from "./dactyl-into.js";
+import { move } from "./dactyl-moves.js";
+import { Slots, Hops, slot, gone, reduced, hidden, watchSystemMotion, toggleSide, sliding, endSlide, mendSide, sideNow, sideShown } from "./dactyl-motion.js";
 import { repeat, wake } from "./dactyl-repeat.js";
+import { whole } from "./dactyl-retry.js";
+import { drawnSpaces, drawnPanes } from "./dactyl-once.js";
 import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-winbuttons.js";
 import { useOwnName } from "./names.js";
 import { uncovered } from "./dactyl-tabs.js";
-import { SideFold, barRoom } from "./dactyl-fit.js";
+import { SideFold, barRoom, widthToOpen } from "./dactyl-fit.js";
 
 const DECK_H = 20;
 
 const TAB_H = 34;
+const HELD_W = 144;
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const c of node?.children ?? []) {
-    const r = find(c, id);
-    if (r) return r;
-  }
-  return null;
-}
+let barWidth = 0;
 
-function sidebarShown() {
-  const side = find(layout(), "sidebar");
-  return Boolean(side) && !side.hidden && (side.size?.px ?? 272) >= 160;
-}
-
-// each layout keeps its own sidebar state, so the last one seen is carried across a layout switch
-function sideState() {
-  const side = find(layout(), "sidebar");
-  return side ? { hidden: Boolean(side.hidden), px: side.size?.px ?? 272 } : null;
+// the core here does not set the size of a terminal on another machine
+function allHere() {
+  const tab = spaces().find((s) => s.active)?.tabs?.find((t) => t.active)?.id;
+  return !panes().some((p) => p.tab === tab && String(p.terminal ?? "").includes("/"));
 }
 
 function toggleSidebar(cx) {
-  const side = find(layout(), "sidebar");
-  if (side && !side.hidden && (side.size?.px ?? 272) < 160) run("layout.resize", { id: "sidebar", px: 272 });
-  else toggleSide(Boolean(side) && !side.hidden, cx);
+  const side = sideNow();
+  if (!side) return;
+  if (!side.hidden && side.px < 160) return run("layout.resize", { id: "sidebar", px: 272 });
+  cx.spawn(async (cx) => {
+    const held = !reduced() && allHere() && await holdSizes();
+    const side = sideNow();
+    if (!side) return held && letSizes(held);
+    const zoom = Number(settings()?.zoom) || 1;
+    toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom, held);
+  });
 }
 
 // from a key, activity takes the keyboard: the first press goes there, the next one leaves
 function toggleActivity(keyed) {
   if (keyed) setShared(ASKED, Date.now());
-  if (sidebarShown()) {
+  if (sideShown()) {
     const shown = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
     if (!(shown && keyed)) setShared("dactyl.sidebar.mode", shown ? "studio" : "activity");
     return;
@@ -82,7 +85,7 @@ function toggleActivity(keyed) {
 }
 
 function focusFilter(cx) {
-  if (!sidebarShown()) toggleSidebar(cx);
+  if (!sideShown()) toggleSidebar(cx);
   if ((shared("dactyl.sidebar.mode") ?? "studio") === "activity") setShared("dactyl.sidebar.mode", "studio");
   setShared("dactyl.sidebar.filter", Date.now());
 }
@@ -97,21 +100,25 @@ export default class DactylTopbar extends View {
   init(_props, cx) {
     if (!checking()) setWindowTitle("Dactyl");
     forgetPopups();
+    if (!checking()) { holdPane(null); clearInto(); }
     this.fold = new SideFold();
     repeat(cx, 450, (cx) => {
+      if (!checking()) mendSide();
       this.fold.resized();
       const open = switcherOpen();
       if (open !== this.switcherWas) { this.switcherWas = open; cx.notify(); }
     });
     const want = shared("dactyl.sidebar.state");
-    const have = sideState();
-    if (want && have && !checking()) {
-      if (Boolean(want.hidden) !== have.hidden) run("layout.toggle", { id: "sidebar" });
+    const have = sideNow();
+    if (!checking() && endSlide()) this.adoptUntil = Date.now() + 1500;
+    else if (want && have && !checking()) {
+      if (Boolean(want.hidden) !== have.hidden) run(want.hidden ? "layout.hide" : "layout.show", { id: "sidebar" });
       if (Number(want.px) && want.px !== have.px) run("layout.resize", { id: "sidebar", px: want.px });
       this.adoptUntil = Date.now() + 1500;
     }
     this.keys = new KeyCommands();
     this.selections = new SelectionWatch();
+    this.copies = new MouseCopies();
     this.layers = new Layers();
     this.colors = new TerminalColors();
     this.slots = new Slots();
@@ -169,7 +176,7 @@ export default class DactylTopbar extends View {
 
   // window pixels, as sizes and pointer positions are
   tabsAt() {
-    const list = this.slots.list.filter((e) => !gone(e));
+    const list = this.slots.list.filter((e) => !gone(e) && e.id !== "held");
     return {
       ids: list.map((e) => e.id),
       widths: list.map((e) => this.slots.sizes.get(e.id) ?? 0),
@@ -187,9 +194,12 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.move(e)) {
       // escape only reaches the bar while it has the keyboard
       this.tabKeys.focus();
+      const waited = startInto({ tab: this.tabDrag.id }, this.tabDrag.space);
+      if (waited) move(waited);
       this.scrollTabs(cx);
     }
-    if (was && !this.tabDrag.on) this.endTabDrag();
+    if (this.tabDrag.on && pullTab({ id: this.tabDrag.id }, e)) this.tabDrag.stop();
+    else if (was && !this.tabDrag.on) this.endTabDrag();
     if (was || this.tabDrag.on) cx.notify();
   }
 
@@ -216,13 +226,16 @@ export default class DactylTopbar extends View {
     if (this.tabDrag.id === null) return;
     const was = this.tabDrag.on;
     const space = spaces().find((s) => s.active);
+    const into = was ? dropInto() : null;
     const to = this.tabDrag.drop(space?.id, space?.tabs ?? []);
     if (was) this.endTabDrag();
+    if (into) move(into);
     if (to) run("tab.move", to);
     cx.notify();
   }
 
   endTabDrag() {
+    holdInto(null);
     const pane = focused()?.pane;
     if (pane) run("pane.focus", { pane });
   }
@@ -261,6 +274,10 @@ export default class DactylTopbar extends View {
   }
 
   render(cx) {
+    return whole(this, cx, () => this.draw(cx));
+  }
+
+  draw(cx) {
     const t = theme();
     wake(cx);
     this.showZoom(cx);
@@ -274,9 +291,10 @@ export default class DactylTopbar extends View {
       this.options = options;
       cx.spawn(async () => { settleReveals(); followOptions(); });
     }
-    const list = spaces();
+    const list = drawnSpaces();
     const active = list.find((s) => s.active);
-    const allPanes = panes();
+    const allPanes = drawnPanes();
+    const sideOpen = sideShown();
     const tabs = active?.tabs ?? [];
     const activeTab = tabs.find((tb) => tb.active) ?? tabs[0];
     const lead = activeTab ? allPanes.find((p) => p.tab === activeTab.id) : null;
@@ -286,22 +304,22 @@ export default class DactylTopbar extends View {
     const project = active?.name ?? (active?.folder ? folderName(active.folder) : listComing(machines()) ? "" : "session");
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
-      shown: sidebarShown(),
+      shown: sideOpen,
       activity: (shared("dactyl.sidebar.mode") ?? "studio") === "activity",
       session: active?.id,
       unlisted: shared("dactyl.sidebar.unlisted"),
     });
     // popups hang from controls that move when the sidebar does
     const right = layoutOptions().sidebar === "right";
-    const stance = `${sidebarShown()} ${right}`;
+    const stance = `${sideOpen} ${right}`;
     if (this.stance !== undefined && stance !== this.stance) {
       for (const name of ["dactyl-activity", "dactyl-device-switcher", "dactyl-ports"]) closePopup(name);
     }
     this.stance = stance;
-    this.fold.drawn(sidebarShown(), cx);
+    this.fold.drawn(sideOpen, cx);
 
     if (Date.now() > (this.adoptUntil ?? 0)) {
-      const now = sideState();
+      const now = sideNow();
       const key = JSON.stringify(now);
       if (now && key !== this.sideKey) { this.sideKey = key; setShared("dactyl.sidebar.state", now); }
     }
@@ -316,7 +334,7 @@ export default class DactylTopbar extends View {
     // the percentage takes the machine name's line, and the whole bar when that line has no room
     // sizes come in window pixels, which zoom scales
     // with the sidebar at the left, its top corner has the ones at that end
-    const atLeft = right || !sidebarShown();
+    const atLeft = right || !sideOpen;
     const room = barRoom((this.barWidth ?? Infinity) * 100 / (this.zoom || 100), buttonsAt("right").length + (atLeft ? buttonsAt("left").length : 0));
     const solo = Boolean(this.zoomNote) && !room.names;
     const swapped = Boolean(this.zoomNote) && !solo;
@@ -327,7 +345,7 @@ export default class DactylTopbar extends View {
     const toggle = pill(div().id("tb-sidebar").size(32).flex_none().flex().items_center().justify_center(), t).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .active((s) => s.opacity(0.8))
-      .tooltip(tip(sidebarShown() ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
+      .tooltip(tip(sideOpen ? "Hide sidebar" : "Show sidebar", "dactyl-topbar.layout"))
       .on_click((_e, cx) => toggleSidebar(cx))
       .child(svg(`mods/dactyl-topbar/${right ? "sidebar-right" : "sidebar"}.svg`).size(16));
     const corner = atLeft ? windowButtons(t, "left") : null;
@@ -341,8 +359,8 @@ export default class DactylTopbar extends View {
         .on_mouse_down("left", (e) => { this.deviceAt = e.bounds; this.deviceWasOpen = wasDismissed("dactyl-device-switcher"); })
         .on_click(() => {
           if (this.deviceWasOpen) return;
-          const side = find(layout(), "sidebar");
-          const sw = side && !side.hidden ? (side.size?.px ?? 272) : 0;
+          const side = sideNow();
+          const sw = side && !side.hidden ? side.px : 0;
           openOverlay({ mod: "dactyl-device-switcher", kind: "popup", frame: "none", width: 300, at: this.deviceAt ? below(this.deviceAt, 300) : placeAt(sw + 60, 58) });
         })
         .child(div().relative().size(16).flex_none()
@@ -375,6 +393,9 @@ export default class DactylTopbar extends View {
       this.hops.see(tab.id, state, cx, still);
       return { id: tab.id, data: { tab, label, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
     });
+    const held = inBar && heldPane()?.space === active?.id ? heldPane() : null;
+    const open = shownTabs.map((x) => x.id);
+    if (held) shownTabs.splice(open.indexOf(held.after) + 1, 0, { id: "held", size: HELD_W, data: { held } });
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();
     const dragging = this.tabDrag.on;
@@ -391,6 +412,14 @@ export default class DactylTopbar extends View {
       cx.timer.after(300, (cx) => { if (place === this.tabPlace && !this.tabDrag.on) { this.showTab(activeTab?.id); cx.notify(); } });
     }
     for (const entry of entries) {
+      if (entry.data.held) {
+        const { name, icon } = entry.data.held;
+        tabEls.push(slot(h_flex().id("tb-slot-held").flex_none(), this.slots, entry, "w").child(soft(h_flex().id("tb-held").w(HELD_W - 4).mr(4).h(TAB_H).px(10).gap(8).items_center().flex_none()).opacity(heldInto()?.over ? 0 : 1)
+          .border(1).border_color(t.accent).bg(t.accent + "1F")
+          .child(svg(icon ?? "mods/dactyl-pane-header/terminal.svg").size(14).flex_none().text_color(t.muted))
+          .child(div().truncate().text_size(13).text_color(t.foreground).child(name))));
+        continue;
+      }
       const { tab, label, progs, ring, state, loading, at } = entry.data;
       const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : loading ? indicator("working", t, 6) : null;
@@ -470,6 +499,7 @@ export default class DactylTopbar extends View {
       .track_focus(this.tabKeys)
       .when(Boolean(moving), (e) => e.cursor_grabbing())
       .when(this.tabDrag.id !== null, (e) => e.on_window_mouse_move((ev, cx) => this.dragTab(ev, cx)))
+      .when(Boolean(held), (e) => e.on_window_mouse_move((ev) => aimBar(open, widths, offset, ev)))
       .on_key_down((e, cx) => {
         if (e.key !== "escape" || !this.tabDrag.on) return;
         cx.stop_propagation();
@@ -479,7 +509,7 @@ export default class DactylTopbar extends View {
       })
       .children(tabEls));
     // Activity and the palette sit at the right end while the sidebar is closed
-    if (!sidebarShown() && room.tabs) {
+    if (!sideOpen && room.tabs) {
       const states = agentStates(agents()).map((x) => x.state);
       const needs = states.filter((s) => s === "blocked" || s === "failed").length;
       const working = states.includes("working");
@@ -531,19 +561,23 @@ export default class DactylTopbar extends View {
         .child(div().id("tb-zoom").text_size(12).font_semibold().text_color(t.foreground).child(this.zoomNote)));
     }
     // macos draws its window buttons over the window's top left corner
-    const lights = window()?.platform === "macos" && (right || !sidebarShown());
+    const lights = window()?.platform === "macos" && (right || !sideOpen);
     return h_flex().id("dactyl-topbar")
       .on_window_mouse_up("back", (_e, cx) => uncovered(cx, (cx) => this.keys.run("back", cx)))
       .on_window_mouse_up("forward", (_e, cx) => uncovered(cx, (cx) => this.keys.run("forward", cx)))
       .size_full().h(52).pl(lights ? 76 : 12).pr(12).gap(8).items_center().bg(t.chrome)
       .on_size_change((size, cx) => {
         if (size.width === this.barWidth) return;
-        this.barWidth = size.width;
+        this.barWidth = barWidth = size.width;
         this.tabPlace = null;
         this.fold.resized();
         this.news.resized(size.width, cx);
-        cx.notify();
+        if (!sliding()) cx.notify();
       })
-      .children(barHidden() || covered() ? [] : parts);
+      .children(barHidden() || covered() ? [] : parts)
+      // also while the bar is hidden
+      .child(div().id("tb-copies").absolute().size(0)
+        .on_mouse_down_out((e, cx) => this.copies.press(e, cx))
+        .on_window_mouse_up("left", (e) => this.copies.release(e)));
   }
 }

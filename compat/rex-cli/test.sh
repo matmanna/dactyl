@@ -1495,6 +1495,53 @@ eq "swapped block changes window" "$(R block ls -s lay -w two -q)" "$LC"
 R move "$LC" right "$LD"
 eq "moving the last block closes its window" "$(R window ls -s lay -q | wc -l)" "1"
 code "move across sessions" 1 R move "$LD" right "$B1"
+JA="$(R new joins --window base --json -- sleep 600 | J "d['block_ids'][0]")"
+R split -b "$JA" --split=below --focus=false -- sleep 600 >/dev/null
+JB="$(R window new -s joins solo --json -- sleep 600 | J "d['block_ids'][0]")"
+solo() { R block inspect "$JB" --json | J "d['window_id']"; }
+names() { R window ls -s joins --json | J "[w['label'] for w in d['windows']]"; }
+WAS="$(solo)" GROUP="$(tree "$JA")"
+UNDO="$(R window join -s joins solo above "$JA" --json)"
+eq "window join puts it beside a block" "$(solo) $(names)" "$(R block inspect "$JA" --json | J "d['window_id']") ['base']"
+echo "$UNDO" | R window restore
+eq "window restore takes it back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
+R window join -s joins solo above "$JA"
+R block part "$JB" --index 1
+eq "block part --index says where" "$(names)" "['solo', 'base']"
+R window join -s joins solo above "$JA"
+R block part "$JB" --after base
+eq "block part --after goes beside a window" "$(names) $(tree "$JA")" "['base', 'solo'] $GROUP"
+R window join -s joins solo above "$JA"
+R block part "$JB"
+eq "a block that parts gets its window back" "$(solo) $(names) $(tree "$JA")" "$WAS ['base', 'solo'] $GROUP"
+echo "$UNDO" | R window restore 2>/dev/null; eq "window restore refuses a layout that has changed" "$?" "1"
+code "the last block of a window stays" 1 R block part "$JB"
+code "window restore needs its input" 2 R window restore </dev/null
+code "window join needs a direction" 2 R window join -s joins solo sideways "$JA"
+code "window join needs another window" 1 R window join -s joins solo left "$JB"
+code "window join stays in its session" 1 R window join -s joins solo left "$LD"
+UNDO="$(R window join -s joins solo above "$JA" --json)"
+echo "$UNDO" | R window restore
+R window rename -s joins solo later
+JC="$(R split -b "$JB" --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+R block part "$JB"
+eq "an undone join leaves no old name behind" "$(names)" "['base', 'later', 'later']"
+R block close "$JC"
+R window rename "$(solo)" solo
+R window join -s joins solo above "$JA"
+UNDO="$(R block part "$JB" --json)"
+echo "$UNDO" | R window restore
+R block part "$JB" --index 1
+eq "an undone part keeps the name for the next one" "$(names)" "['solo', 'base']"
+R window join -s joins solo above "$JA"
+for BAD in $'\302\262' 0 -1 x; do R block part "$JB" --index="$BAD" 2>&1 | tail -1; done >"$D/bad"
+eq "block part --index takes a number" "$(sort -u "$D/bad")" "rex: --index counts from one"
+R block rename "$JB" twin
+code "block part --after is not the block itself" 3 R block part "$JB" --after twin
+R block part "$JB" --after base
+R window join -s joins base right "$JB"
+eq "window join takes a whole window" "$(tree "$JB")" "row(${JB#block:}@0.5 $GROUP@0.5)"
+R session kill joins
 LE="$(R window new -s lay three --json -- sleep 600 | J "d['block_ids'][0]")"
 R window move -s lay three --index 1
 eq "window move --index without a window" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']]")" "['three', 'one']"
@@ -1508,6 +1555,95 @@ R window move -s other three --to lay --before one
 eq "window move --to and a position" "$(R window ls -s lay --json | J "[w['label'] for w in d['windows']][:2]")" "['three', 'one']"
 R window move -s lay three --to other --after 1
 eq "window move --to after a position" "$(R window ls -s other --json | J "[w['label'] for w in d['windows']]")" "['', 'three']"
+SB="$(R new spare --window solo --json -- sleep 600 | J "d['block_ids'][0]")"
+in_session() { R block inspect "$1" --json | J "d['session_id'][8:]"; }
+in_window() { R block inspect "$1" --json | J "d['window_id'][7:]"; }
+spaces() { doc "[(s['name'], [t['id'] for t in s['tabs']]) for s in d['value']['spaces']]"; }
+SPARE="$(in_session "$SB")" SOLO="$(in_window "$SB")" OTHER="$(R session inspect other --json | J "d['session_id'][8:]")"
+FLOAT="$(R new float --json -- sleep 600 | J "d['block_ids'][0][6:]")"
+DC label "$FLOAT" herdr.space= herdr.tab= "rex.detached=$SPARE" "rex.layer={\"id\":\"ly1\",\"window\":\"$SOLO\",\"bounds\":[0,0,1,1]}" >/dev/null
+over() { R api call terminal.get "{\"terminal\":\"$FLOAT\"}" | J "d['labels']['rex.detached']"; }
+UNDO="$(R window move -s spare solo --to other --json)"
+eq "the last window to leave closes its session" "$(R session ls --json | J "'spare' in [s['label'] for s in d['sessions']]")" "False"
+eq "and its program runs on in the other one" "$(in_session "$SB") $(in_window "$SB")" "$OTHER $SOLO"
+eq "the floating layer goes along" "$(over)" "$OTHER"
+echo "$UNDO" | R window restore
+eq "window restore makes the session again" "$(in_session "$SB") $(R session inspect spare --json | J "d['session_id'][8:]")" "$SPARE $SPARE"
+eq "with its floating layer" "$(over)" "$SPARE"
+SC="$(R split -b "$SB" --split=below --ratio 30 --focus=false --json -- sleep 600 | J "d['block_ids'][0]")"
+BOTH="$(tree "$SB")" ALL="$(spaces)"
+UNDO="$(R block part "$SC" --to other --label later --json)"
+eq "block part --to makes the last window of another session" "$(R window ls -s other --json | J "d['windows'][-1]['label']") $(in_session "$SC")" "later $OTHER"
+echo "$UNDO" | R window restore
+eq "window restore puts it back in its split" "$(tree "$SB") $(spaces)" "$BOTH $ALL"
+code "block part --to needs a session" 3 R block part "$SC" --to nowhere
+eq "window move --json to its own session has nothing to undo" "$(R window move -s spare solo --to spare --json | J "(d['window_id'][7:], d['session_id'][8:], len(d['block_ids']), d['undo'])")" "('$SOLO', '$SPARE', 2, None)"
+eq "nor has one to a position" "$(R window move -s spare solo --index 1 --json | J "(d['window_id'][7:], d['session_id'][8:], d['undo'])")" "('$SOLO', '$SPARE', None)"
+eq "nor one to a position in its own session" "$(R window move -s spare solo --to spare --index 1 --json | J "(d['window_id'][7:], d['undo'])")" "('$SOLO', None)"
+R api call doc.get '{"name":"herdr-app"}' | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+d["value"]["spaces"].append({"id": "sppages", "name": "pages", "folder": "/", "machine": None, "tabs": [{"id": "tbpages", "name": "set", "root": {"id": "tbpages", "type": "row", "children": [{"id": "pm1", "type": "block", "content": {"mod": "dactyl-settings"}}]}}]})
+print(json.dumps({"name": "herdr-app", "value": d["value"], "version": d["version"]}))' >"$D/pages.json"
+R api call doc.set "$(cat "$D/pages.json")" >/dev/null
+UNDO="$(R block part "$SC" --to pages --json)"
+eq "--to finds a session with only pages by its name" "$(in_session "$SC")" "sppages"
+eq "window restore --json names no session while one is left" "$(echo "$UNDO" | R window restore --json)" '{"closed_sessions":[]}'
+UNDO="$(R window move -s spare solo --to pages --json)"
+R api call doc.get '{"name":"herdr-app"}' | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for s in d["value"]["spaces"]:
+    s["tabs"] = [t for t in s["tabs"] if t["id"] != "tbpages"]
+print(json.dumps({"name": "herdr-app", "value": d["value"], "version": d["version"]}))' >"$D/pages.json"
+R api call doc.set "$(cat "$D/pages.json")" >/dev/null
+eq "and names one that closes" "$(echo "$UNDO" | R window restore --json)" '{"closed_sessions":["pages"]}'
+
+# runs a command just before the layout is first read for a change
+cat >"$D/late.py" <<'EOF'
+import os, subprocess, sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+sys.dont_write_bytecode = True
+path = sys.argv[0] = os.environ["LATE_REX"]
+sys.path.insert(0, os.path.dirname(path))
+loader = SourceFileLoader("rexmain", path)
+rex = module_from_spec(spec_from_loader("rexmain", loader))
+loader.exec_module(rex)
+import rexlayout
+real = rexlayout.edit
+def edit(*a):
+    rexlayout.edit = real
+    subprocess.run(["python3", "-B", path, "block", "close", os.environ["LATE_CLOSES"]], check=True)
+    return real(*a)
+rexlayout.edit = edit
+sys.exit(rex.main(sys.argv[1:]))
+EOF
+late() { "${NOAPP[@]}" LATE_REX="$HERE/rex" LATE_CLOSES="$1" python3 -B "$D/late.py" "${@:2}" >/dev/null 2>&1; }
+listed() { R api call doc.get '{"name":"herdr-app"}' | grep -c "\"${1#block:}\""; }
+fresh() { LATE="$(R new "$1" --window w1 --json -- sleep 600 | J "d['block_ids'][0]")"; W2="$(R window new -s "$1" w2 --json -- sleep 600 | J "d['block_ids'][0]")"; W3="$(R window new -s "$1" w3 --json -- sleep 600 | J "d['block_ids'][0]")"; LATE_IN="session:$(in_session "$W3")"; }
+n=0
+while IFS= read -r words; do
+  n=$((n + 1))
+  fresh "late$n"
+  eval "late \"\$LATE\" $words"
+  eq "a block that closed meanwhile does not come back: $words" "$(listed "$LATE")" "0"
+  R session kill "$LATE_IN"
+done <<'EOF'
+window move -s late$n w2 --to spare
+window move -s late$n w2 --index 1
+window join -s late$n w2 right "$W3"
+session move late$n --index 1
+split -b "$W2" --focus=false -- sleep 600
+swap "$W2" "$W3"
+move "$W2" right "$W3"
+move "$LATE" right "$W3"
+api call session.swap_blocks "{\"block_id\":\"$W2\",\"other_block_id\":\"$W3\"}"
+api call -s late$n session.move_window "{\"window_id\":\"$(in_window "$W2" | sed s/^/window:/)\"}"
+api call -s late$n session.transfer_window "{\"window_id\":\"$(in_window "$W2" | sed s/^/window:/)\",\"to_session_id\":\"session:$SPARE\"}"
+EOF
+DC kill "$FLOAT" >/dev/null 2>&1
+R session kill spare
 code "window move takes one position" 2 R window move -s other three --to lay --index 1 --before one
 R window move -s lay 1 --after 1
 eq "a window is moved after itself" "$(R window ls -s lay --json | J "d['windows'][0]['label']")" "one"

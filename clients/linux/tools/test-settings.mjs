@@ -1,15 +1,16 @@
 // run: node clients/linux/tools/test-settings.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeHost } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
 const out = mkdtempSync(join(tmpdir(), "settings-"));
 writeFileSync(join(out, "package.json"), '{"type":"module"}');
-writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile", "window"]
+writeFileSync(join(out, "herdr.js"), ["openOverlay", "closeOverlay", "shared", "keys", "exec", "appHome", "home", "readTextFile", "notify", "playSound", "pickFiles", "setShared", "run", "writeTextFile", "window", "spaces", "panes", "terminals"]
   .map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"));
 const copy = (from, to) => writeFileSync(join(out, to), readFileSync(from, "utf8").replace(/from "herdr";/g, 'from "./herdr.js";'));
-for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js", "dactyl-host.js", "dactyl-paths.js"]) copy(`${here}shared/${f}`, f);
+for (const f of ["dactyl-open-settings.js", "dactyl-shortcut.js", "dactyl-once.js", "dactyl-look.js", "dactyl-command.js", "dactyl-desktop.js", "dactyl-host.js", "dactyl-paths.js"]) copy(`${here}shared/${f}`, f);
 for (const f of ["model.js", "rows-terminal.js", "system.js", "rows-behavior.js"]) copy(`${here}mods/dactyl-settings/${f}`, f);
 
 let bad = 0;
@@ -125,4 +126,39 @@ const main = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const own = main.children[1].children[1].children[1].children[0];
 check("pane fade off, light and strong", ["off", "light", "strong"].map((v) => (specs.pane_fade.set[v]?.[own.id] ?? own).content.pane.veil), [0, 0.15, 0.4]);
 
-if (bad) process.exit(1);
+const world = { shared: {}, closed: 0 };
+const quiet = { reduce_motion: "on" };
+globalThis.H = new Proxy({
+  shared: (k) => world.shared[k], setShared() {}, checking: () => true, settings: () => ({}), layoutOptions: () => quiet, props: () => ({ section: "terminal" }),
+  theme: () => ({ foreground: "#EEEEEE", popover: "#222222", hover: "#333333", selected: "#444444", border: "#555555" }), themes: () => [], layouts: () => [], window: () => ({}),
+  closeOverlay: () => { world.closed++; },
+}, { get: (t, k) => t[k] ?? (() => []) });
+const files = Object.fromEntries(readdirSync(`${here}mods/dactyl-settings`).filter((f) => f.endsWith(".js")).map((f) => [f, `mods/dactyl-settings/${f}`]));
+const { default: Settings } = await fakeHost(files)("main.js");
+const cx = { notify() {}, focus_handle: () => ({ focus() {} }), bind_keys() {}, timer: { after() {}, every() {} }, spawn() {}, stop_propagation() {} };
+const named = (el, id) => (el?.calls?.some((c) => c[0] === "id" && c[1] === id) ? el : el?.kids?.map((k) => named(k, id)).find(Boolean));
+const acting = (el) => el?.calls?.find((c) => c[0] === "on_action" && ["dactyl-step-back", "dactyl-back"].includes(c[1])) ?? el?.kids?.map(acting).find(Boolean);
+// the window closes an overlay on escape unless the page took the key
+const key = (p) => { const own = acting(p.render(cx)); if (own) own[2]({}, cx); else if (p.keys.record) p.key({ key: "escape", keystroke: "escape" }, cx); else world.closed++; };
+const ways = { "the key": key, "a click on Esc": (p) => named(p.render(cx), "set-close").calls.find((c) => c[0] === "on_click")[1]({}, cx) };
+for (const [way, leave] of Object.entries(ways)) {
+  const page = () => { const p = new Settings(); p.init(null, cx); world.closed = 0; return p; };
+  const seen = [];
+  const p = page();
+  p.query = "zoom";
+  leave(p);
+  seen.push([p.query, world.closed]);
+  leave(p);
+  seen.push(world.closed);
+  const k = page();
+  k.section = "keyboard";
+  k.keys.record = { id: "x" };
+  leave(k);
+  seen.push([k.keys.record, world.closed]);
+  k.keys.query = "tab";
+  leave(k);
+  seen.push([k.keys.query, world.closed]);
+  check(`${way} clears a search before it closes`, seen, [["", 0], 1, [null, 0], ["", 0]]);
+}
+
+process.exit(bad ? 1 : 0);

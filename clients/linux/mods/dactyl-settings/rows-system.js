@@ -210,10 +210,14 @@ async function reset(view, cx) {
 
 function aboutRows(view, add) {
   const copy = (id, title, debug, note) => add("about", id, title, {
-    type: "button", label: "Copy",
+    type: "button", label: view.copied === id ? "Copied" : "Copy",
     press: (cx) => cx.spawn(async (cx) => {
       cx.write_to_clipboard(await details(view, debug));
-      notify({ title: "Copied", level: "success" });
+      view.copied = id;
+      cx.notify();
+      await cx.sleep(1500);
+      if (view.copied === id) view.copied = null;
+      cx.notify();
     }),
   }, { note, words: "clipboard bug report support" });
   const link = (id, title, url, words) => add("about", id, title, { type: "button", label: "Open page", press: (cx) => cx.open_url(url) }, { words });

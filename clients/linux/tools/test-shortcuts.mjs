@@ -21,9 +21,10 @@ const stubs = {
 };
 for (const [name, text] of Object.entries(stubs)) writeFileSync(join(out, `${name}.js`), text);
 const copy = (from) => writeFileSync(join(out, from.split("/").pop()), readFileSync(here + from, "utf8").replace(/from "(herdr|gpui-kit|gpui-base)";/g, 'from "./$1.js";'));
-for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-host.js", "shared/dactyl-paths.js", "shared/dactyl-shortcut.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-save.js", "shared/dactyl-tabs.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
+for (const f of ["shared/dactyl-rexkeys.js", "shared/dactyl-close.js", "shared/dactyl-bar.js", "shared/dactyl-rexask.js", "shared/dactyl-repeat.js", "shared/dactyl-desktop.js", "shared/dactyl-host.js", "shared/dactyl-paths.js", "shared/dactyl-shortcut.js", "shared/dactyl-once.js", "shared/dactyl-open-settings.js", "shared/dactyl-arrange.js", "shared/dactyl-motion.js", "shared/dactyl-command.js", "shared/dactyl-save.js", "shared/dactyl-tabs.js", "mods/dactyl-settings/keys-names.js", "mods/dactyl-settings/keys-model.js",
   "mods/dactyl-settings/keys-panel.js"]) copy(f);
 copy("mods/dactyl-palette/catalog.js");
+copy("shared/dactyl-button.js");
 const load = (name) => import(join(out, name));
 const { nameFor, LISTED } = await load("keys-names.js");
 const m = await load("keys-model.js");
@@ -175,8 +176,13 @@ eq("a recorded key is saved", [file.global["ctrl-alt-r"], file["mod:editor"]], [
 p.listen(cx, row(p, "Rename pane"), null);
 p.press(cx, "ctrl-shift-t");
 eq("a used key asks first", [p.clash?.title, await saved().then((f) => f.global["ctrl-shift-t"])], ["New tab", "tab.new"]);
+const asked = p.cells({ row: row(p, "Rename pane") }).map((c) => c.type);
+eq("Cancel is first, as in every dialog, and Enter still moves it", [asked, asked[p.cell]], [["keep", "move"], "move"]);
 p.move(cx);
+binds.length = 0;
 eq("and moves it when told to", await saved().then((f) => f.global["ctrl-shift-t"]), "pane.rename");
+await new Promise((done) => setTimeout(done, 20));
+eq("the page binds tab and escape again after the save", ["tab", "shift-tab", "escape"].map((k) => binds.some((b) => b.keystroke === k)), [true, true, true]);
 p.remove(cx, row(p, "Rename pane"), "ctrl-shift-t");
 eq("a removed key leaves the file", await saved().then((f) => f.global["ctrl-shift-t"]), undefined);
 p.act(cx, { row: row(p, "Rename pane") }, { type: "reset" });

@@ -12,8 +12,11 @@ import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from 
 import { isBrowser } from "./dactyl-bar.js";
 import { blockRows } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
+import { whyNotTab } from "./dactyl-pull.js";
+import { takers } from "./dactyl-into.js";
 import { barHidden, showBar } from "./dactyl-reveal.js";
 import { remotePane } from "./dactyl-transfers.js";
+import { popupCard } from "./dactyl-look.js";
 
 export default class DactylPaneMenu extends View {
   init(_props, cx) {
@@ -45,6 +48,8 @@ export default class DactylPaneMenu extends View {
       item("pm-split-d", "Split down", "pane.split", { direction: "down", pane }),
       item("pm-zoom", "Zoom pane", "pane.zoom", { pane }),
       item("pm-rename", "Rename pane", "pane.rename", { pane, name: "" }),
+      ...(whyNotTab(pane) ? [] : [{ id: "pm-tab", label: "Move pane to new tab", key: shortcut("dactyl-topbar.pane_to_tab"), go: () => run(`dactyl-topbar.pane_to_tab:${pane}`) }]),
+      ...(takers({ pane }).length ? [{ id: "pm-into", label: "Move pane to session...", key: shortcut("dactyl-topbar.pane_to_session"), go: () => run(`dactyl-topbar.pane_to_session:${pane}`) }] : []),
       ...(page ? [{ id: "pm-devtools", label: "Toggle devtools", key: shortcut("dactyl-topbar.page_devtools"), go: () => run(`dactyl-topbar.page_devtools:${pane}`) }] : []),
       ...(remotePane(pane) ? [{ id: "pm-files", label: "Send or download files", go: () => openOverlay({ mod: "dactyl-files", kind: "popup", frame: "none", width: 380, at: "pointer", props: { pane } }) }] : []),
       ...blockRows(blocks(), problem()).map((r, i) => ({
@@ -86,7 +91,7 @@ export default class DactylPaneMenu extends View {
     const list = this.items();
     const on = t.accent_foreground ?? "#FFFFFF";
     const labels = list.map((it) => it.label);
-    const menu = onTab(this.appear.on(v_flex().id("dactyl-pane-menu")), (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; }).track_focus(this.handle).w(220).p(8).rounded(12).bg(t.popover).border(1).border_color(t.border).gap(2)
+    const menu = onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-pane-menu"))), (by) => { this.at = menuMove({ key: by > 0 ? "down" : "up" }, labels, this.at) ?? this.at; }).track_focus(this.handle).w(220).p(8).gap(2)
       .on_key_down((e, cx) => {
         const to = menuMove(e, labels, this.at);
         if (to !== null) this.at = to;

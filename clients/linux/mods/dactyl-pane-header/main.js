@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, terminals, theme, home, openOverlay } from "herdr";
+import { props, run, theme, home, openOverlay } from "herdr";
 import { below } from "./dactyl-status.js";
 import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
@@ -8,10 +8,13 @@ import { asBlock } from "./dactyl-icons.js";
 import { WELCOME } from "./dactyl-welcome.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
+import { whole } from "./dactyl-retry.js";
+import { drawnPanes, drawnTerminals } from "./dactyl-once.js";
 import { wasDismissed } from "./dactyl-popup.js";
-import { headAt } from "./dactyl-drops.js";
+import { headAt, headSized } from "./dactyl-heads.js";
 import { transfers, headLine } from "./dactyl-transfers.js";
 import { resting, during, STEPS } from "./dactyl-motion.js";
+import { pullPane, pullGrip, onGrip } from "./dactyl-pull.js";
 
 // Pane title icons are monochrome (tinted) unlike the colored tab icons.
 function icon(p, size, color) {
@@ -46,16 +49,37 @@ export default class DactylPaneHeader extends View {
       .child(svg(`mods/dactyl-pane-header/${glyph}.svg`).size(14));
   }
 
-  render() {
+  // the window's grip lies over the header and takes its presses, but not from a box of no size
+  grip(pane) {
+    return div().id(`dh-g-${pane}`).absolute().left(0).top(0).right(0).h(0)
+      .on_mouse_down_out((e) => {
+        this.gripped = onGrip(pane, this.box, e.position) ? { x: e.position.x, y: e.position.y, since: Date.now() } : null;
+        this.pulled = false;
+      })
+      .on_window_mouse_move((e) => {
+        this.box = e.bounds;
+        if (e.pressed_button !== "left" || this.held) this.gripped = null;
+        if (this.gripped) this.pulled = pullGrip(pane, this.gripped, this.pulled, e);
+      });
+  }
+
+  render(cx) {
+    return whole(this, cx, () => this.draw());
+  }
+
+  draw() {
     const pane = props()?.pane;
-    const p = asBlock(panes().find((x) => x.pane === pane));
+    const p = asBlock(drawnPanes().find((x) => x.pane === pane));
+    if (!p) return div();
     // a header of no height still paints its content, so draw none
-    if (!p || headersHidden()) return div();
+    const placed = (el) => el.size_full().on_window_mouse_move((e, cx) => headAt(pane, e, cx))
+      .on_mouse_down_out((e, cx) => headAt(pane, e, cx)).on_size_change((size, cx) => headSized(pane, size, cx));
+    if (headersHidden()) return placed(div().id(`dh-none-${pane}`)).child(this.grip(pane));
     const t = theme();
-    if (p.mod === WELCOME && panes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    if (p.mod === WELCOME && drawnPanes().filter((x) => x.tab === p.tab).length === 1) return div().id("dactyl-page-header").size_full().bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
-    const ended = endedWith(terminals().find((x) => x.address === p.terminal));
+    const ended = endedWith(drawnTerminals().find((x) => x.address === p.terminal));
     const st = ended === null ? p.status : null;
     const moving = transfers().filter((x) => x.state === "running" && x.terminal && x.terminal === p.terminal).pop();
     const loc = p.page ? "" : tilde(p.cwd, home());
@@ -67,6 +91,7 @@ export default class DactylPaneHeader extends View {
 
     return h_flex()
       .id(`dh-${pane}`)
+      .relative()
       .size_full()
       .pl(14)
       .pr(10)
@@ -76,7 +101,16 @@ export default class DactylPaneHeader extends View {
       .text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .on_window_mouse_move((e) => headAt(pane, e))
+      .on_mouse_down("left", (e) => { this.held = { x: e.position.x, y: e.position.y }; })
+      .on_window_mouse_up("left", () => { this.held = null; })
+      // an element keeps one listener of a kind
+      .on_window_mouse_move((e, cx) => {
+        headAt(pane, e, cx);
+        if (this.held && (e.pressed_button !== "left" || pullPane(pane, this.held, e))) this.held = this.gripped = null;
+      })
+      .on_mouse_down_out((e, cx) => headAt(pane, e, cx))
+      .on_size_change((size, cx) => headSized(pane, size, cx))
+      .child(this.grip(pane))
       .child(div().flex_none().opacity(p.focused ? 1 : 0.65).child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       .child(div().flex_1().truncate().text_color(t.dim).child(loc ? `${loc}${p.branch ? " · " + p.branch : ""}` : ""))

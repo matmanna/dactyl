@@ -8,7 +8,8 @@ import { titleWithHits } from "./dactyl-hits.js";
 import { Elastic } from "./dactyl-scroll.js";
 import { Appear } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
-import { onPopover } from "./dactyl-look.js";
+import { onPopover, popupCard } from "./dactyl-look.js";
+import { escButton } from "./dactyl-button.js";
 import { ASKED, answerAsk, stillAsked } from "./dactyl-rexask.js";
 import { Ask } from "./ask.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
@@ -131,14 +132,14 @@ export default class DactylRexAsk extends View {
       this.scroll = Math.max(0, Math.min(top, this.maxScroll));
       this.wheel = true;
     };
-    return onTab(this.appear.on(v_flex().id("dactyl-rex-ask")), (by) => { if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    const leave = () => { this.answer(null); closeOverlay(this.overlay); };
+    return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-rex-ask"))), (by) => { if (n) this.sel = (this.sel + by + n) % n; }).w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const step = { down: 1, up: -1, pagedown: 8, pageup: -8 }[e.key];
         if (e.key === "escape") {
           cx.stop_propagation();
-          this.answer(null);
-          closeOverlay(this.overlay);
+          leave();
         } else if (step && n) {
           cx.stop_propagation();
           this.sel = Math.max(0, Math.min(n - 1, this.sel + step));
@@ -147,7 +148,7 @@ export default class DactylRexAsk extends View {
       })
       .child(h_flex().h(34).px(18).pt(8).gap(10).items_center().flex_none()
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground).child(spec.title))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child("Esc")))
+        .child(escButton(t, "ra-close", leave).mr(-8)))
       .child(h_flex().h(40).px(18).items_center().flex_none()
         .child(field(t, this.input, 15)))
       .child(n

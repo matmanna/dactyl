@@ -24,24 +24,43 @@ USED = 10
 BEHIND = 64 << 20
 # a page keeps these open
 LASTING = ("EventSource", "WebSocket")
-# with this chromium's devtools want a place in the page's window, and offer to be moved there
-DOCKS = "&can_dock=true"
+# times to leave an address that docks devtools before they are taken as they are
+UNDOCKS = 3
+# seconds until a way to another address counts as failed
+LANDS = 3
 TOO_OLD = "This browser cannot show its devtools here. A newer version of it can."
 # what the devtools pane may ask of its own pages
-ALLOWED = ("Page.enable", "Page.navigate", "Page.reload", "Page.bringToFront", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck",
+ALLOWED = ("Page.enable", "Page.navigate", "Page.resetNavigationHistory", "Page.reload", "Page.bringToFront", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck",
            "Page.captureScreenshot", "Page.handleJavaScriptDialog", "Runtime.evaluate", "Input.", "Emulation.")
 
-# run once in each devtools page, and true when it is done. its menus and its clipboard are the window's own otherwise, and there is no window
+# run at each load of a devtools page, and true when it is done, or false when they stay docked. its menus and its clipboard are the window's own otherwise, and there is no window.
+# its address when that has can_dock: devtools then keep a place for the page beside them, and cannot go to another address themselves
 SETUP = """(() => {
+  const stays = /[?&]can_dock=/.test(location.search);
   if (window.%(name)s) return;
+  if (%(undock)s && stays) return location.href;
   let last = "";
-  const host = window.InspectorFrontendHost, copy = host.copyText;
+  const host = window.InspectorFrontendHost, copy = host.copyText, dock = host.setIsDocked;
   host.copyText = function (text) { last = String(text ?? ""); return copy.call(this, text); };
   addEventListener("copy", (e) => { last = e.clipboardData?.getData("text/plain") || last; });
   Object.defineProperty(window, "%(name)s", { value: () => { const text = last; last = ""; return text; } });
-  DevToolsAPI.setUseSoftMenu(true);
-  return new Promise((done) => host.setIsDocked(false, () => done(true)));
+  // heard only once the devtools are all there, so it is said before whatever can open a menu
+  for (const kind of ["pointerdown", "keydown", "contextmenu"]) addEventListener(kind, () => DevToolsAPI.setUseSoftMenu(true), true);
+  // docked ones show nothing before they have docked
+  if (!stays) import("./ui/legacy/legacy.js").then((ui) => { ui.DockController.DockController.prototype.setDockSide = () => {}; }).catch(() => {});
+  // for a chromium that names these otherwise: devtools that a key docked load again, and are undocked then
+  host.setIsDocked = function (docked, done) {
+    dock.call(this, false, done);
+    if (docked && !stays && navigator.userActivation.isActive) location.reload();
+  };
+  return new Promise((done) => dock.call(host, false, () => done(!stays)));
 })()"""
+
+
+def undocked(url):
+    """the address of the same devtools without the offer of a place in the page's window"""
+    head, mark, query = url.partition("?")
+    return head + mark + "&".join(part for part in query.split("&") if part.partition("=")[0] != "can_dock")
 
 
 class Refused(Exception):
@@ -181,8 +200,8 @@ class Devtools:
         """a devtools pane came. False when there is one"""
         if self.on:
             return False
-        self.conn, self.out, self.buf, self.told = conn, b"", b"", None
         conn.sendall(b'{"ok": true}\n')
+        self.conn, self.out, self.buf, self.told = conn, b"", b"", None
         conn.setblocking(False)
         self.browser.sel.register(conn, selectors.EVENT_READ, self.ready)
         self.browser.hide(False)
@@ -195,6 +214,7 @@ class Devtools:
         conn, self.conn = self.conn, None
         if not conn:
             return
+        self.out = self.buf = b""
         self.browser.sel.unregister(conn)
         conn.close()
         for session in self.sessions:
@@ -283,6 +303,8 @@ class Devtools:
 
     def flush(self):
         """the page must not wait for the devtools pane, so what does not fit now goes later"""
+        if not self.conn:
+            return
         waited = bool(self.out)
         try:
             while self.out:
@@ -295,7 +317,8 @@ class Devtools:
             self.browser.sel.modify(self.conn, selectors.EVENT_READ | (selectors.EVENT_WRITE if self.out else 0), self.ready)
 
     def ready(self):
-        if self.out:
+        # the pane can be closed between the turn's look at its connection and this
+        if self.conn and self.out:
             self.flush()
         if not self.conn:
             return
@@ -312,7 +335,9 @@ class Devtools:
         try:
             for raw in whole:
                 self.asked(json.loads(raw))
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            self.close()
+        if len(self.buf) > BEHIND:
             self.close()
 
     def asked(self, message):

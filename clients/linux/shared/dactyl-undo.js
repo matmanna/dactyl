@@ -6,13 +6,13 @@ const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !=
 
 export function snapshot(spaceList, paneList, terminalList, machineList = []) {
   const argv = new Map((terminalList ?? []).map((t) => [t.address, Array.isArray(t.argv) ? t.argv : null]));
+  const inTab = Map.groupBy((paneList ?? []).filter((p) => !p.mod && p.terminal), (p) => p.tab);
   const spaces = new Map();
   const tabs = new Map();
   for (const s of spaceList ?? []) {
     const ids = [];
     for (const tab of s.tabs ?? []) {
-      const panes = (paneList ?? [])
-        .filter((p) => p.tab === tab.id && !p.mod && p.terminal)
+      const panes = (inTab.get(tab.id) ?? [])
         .map((p) => ({ pane: p.pane, terminal: p.terminal, cwd: p.cwd ?? null, name: p.name ?? null, shell: Boolean(p.program?.shell), argv: argv.get(p.terminal) ?? null }));
       tabs.set(tab.id, { id: tab.id, space: s.id, name: tab.name, named: Boolean(tab.named), panes });
       ids.push(tab.id);
@@ -31,6 +31,8 @@ export function diffClosed(prev, next) {
   if (!prev || !next || !prev.ready || !next.ready || (prev.spaces.size && !next.spaces.size)) return [];
   const out = [];
   const goneTabs = new Set();
+  // a pane that moved to another tab is still open
+  const moved = new Set([...next.tabs.values()].flatMap((t) => t.panes.map((p) => p.terminal)));
   for (const [id, s] of prev.spaces) {
     if (next.spaces.has(id)) continue;
     const tabs = s.tabs.map((t) => prev.tabs.get(t)).filter((t) => t?.panes.length);
@@ -46,7 +48,7 @@ export function diffClosed(prev, next) {
     }
     for (const p of t.panes) if (!next.paneIds.has(p.pane)) out.push({ kind: "pane", tab: id, space: t.space, ...pick({ ...t, panes: [p] }) });
   }
-  return out;
+  return withoutTerminals(out, moved);
 }
 
 // floating takes a pane away without closing it, so it is not something to reopen
