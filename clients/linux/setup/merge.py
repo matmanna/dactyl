@@ -61,13 +61,16 @@ def kept(herdr):
 
 
 def drop(keys, record):
-    """take away what an earlier install wrote, and not what the person bound since"""
+    """once for each home, as what the person binds after that is theirs: null in the record says it was done"""
     if record is None:
         return
     for (scope, key), value in DROPPED.items():
-        if keys.get(scope, {}).get(key) == value and (not record or key in record.get(scope, {})):
+        done = record.setdefault(scope, {})
+        if key in done and done[key] is None:
+            continue
+        if keys.get(scope, {}).get(key) == value:
             del keys[scope][key]
-        record.get(scope, {}).pop(key, None)
+        done[key] = None
 
 
 def seeds(keys, herdr):

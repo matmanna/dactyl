@@ -2,7 +2,7 @@ import { View, div, image, PathBuilder, Background } from "gpui-kit";
 import { props, closeOverlay, layout, setShared, shared, theme } from "herdr";
 import { areaOf } from "./dactyl-layers.js";
 import { reduced } from "./dactyl-motion.js";
-import { FILM, LAND, HEADER } from "./dactyl-welcome.js";
+import { FILM, LAND, HEADER, filming } from "./dactyl-welcome.js";
 import { T, ART, DEEP, TOP, PICTURES, lift, lid, square, pictureFor } from "./film.js";
 
 const DIR = "mods/dactyl-opening";
@@ -92,7 +92,8 @@ export default class DactylOpening extends View {
   }
 
   gone() {
-    setShared(LAND, null);
+    // another one can have begun since this one ended
+    if (!filming()) setShared(LAND, null);
     closeOverlay(this.overlay);
   }
 

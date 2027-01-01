@@ -3,6 +3,8 @@
 
 usage: build_logo_tile.py   (then clients/linux/tools/build_icons.py, build_decks.py)
 
+build_icons.py also writes icons/marks and programs.json, which have been edited by hand since: restore those two
+
 reads brand/app-icon.svg, writes brand/icons/dactyl.svg and dactyl-wide.svg
 """
 import pathlib

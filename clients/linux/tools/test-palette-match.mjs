@@ -250,6 +250,19 @@ eq("commands with nothing to act on are left out", all.filter((t) => !quiet.incl
 ]);
 Object.assign(world, busy);
 
+// the welcome page beside a terminal
+{
+  const { spaces, panes } = globalThis.H;
+  const tab = (id, active) => ({ id, index: Number(id), name: id, active });
+  Object.assign(globalThis.H, {
+    spaces: () => [{ id: "s", index: 1, name: "website", tabs: [tab("1", false), tab("2", true)] }, { id: "w", index: 2, name: "Welcome", tabs: [tab("3", true)] }],
+    panes: () => [{ pane: "p1", tab: "1", program: { key: "shell", name: "bash" } }, { pane: "p2", tab: "2", mod: "dactyl-welcome" }, { pane: "p3", tab: "3", mod: "dactyl-welcome" }],
+  });
+  const places = (await open()).filter((e) => e.scope === "place" && e.group === "Sessions").map((e) => e.id);
+  eq("the welcome page is no session, and the terminal beside it is in reach", places, ["space:s", "tab:1"]);
+  Object.assign(globalThis.H, { spaces, panes });
+}
+
 // leaving Dactyl by accident
 eq("the window's own layouts are not listed", all.filter((t) => /^Layout: (Main|Terminals|Win98)|Next layout|default screen|Back to/.test(t)), []);
 world.shared.layout = "main";

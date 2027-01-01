@@ -115,6 +115,14 @@ class Keys(Home):
         record["global"]["ctrl-shift-l"] = switch
         shipped.write_text(json.dumps(record))
         self.assertNotIn("ctrl-shift-l", self.install()["global"])
+        # a home from before the record, updated once by a release that had one
+        keys = self.keys()
+        keys["global"]["ctrl-shift-l"] = switch
+        self.write(keys)
+        record = json.loads(shipped.read_text())
+        del record["global"]["ctrl-shift-l"]
+        shipped.write_text(json.dumps(record))
+        self.assertNotIn("ctrl-shift-l", self.install()["global"])
         # bound again by the person, or to something else
         for value in (switch, "pane.zoom"):
             keys = self.keys()

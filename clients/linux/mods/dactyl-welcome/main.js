@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, nextCommand, checking, appHome, home, readTextFile } from "herdr";
+import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, machines, nextCommand, checking, appHome, home, readTextFile } from "herdr";
 import { findSetups, bringOver } from "./dactyl-bring.js";
 import { changeSettings, setOption } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
@@ -47,7 +47,7 @@ export default class DactylWelcome extends View {
     const { overlay } = props() ?? {};
     if (overlay) {
       // a key, the palette or the window's own welcome asked for the page as a dialog
-      if (!reduced()) playOpening();
+      if (!reduced() && machines()[0]?.layout === "ready") playOpening();
       cx.spawn(async (cx) => {
         await openWelcome(cx);
         closeOverlay(overlay);
@@ -303,7 +303,9 @@ export default class DactylWelcome extends View {
   move(by) {
     const list = this.controls ?? [];
     const at = list.findIndex((c) => c.id === this.at);
-    const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
+    // back comes first, but the page starts after it
+    const start = list[0]?.id === "back" ? 1 : 0;
+    const next = list[at < 0 ? (by > 0 ? start : list.length - 1) : (at + by + list.length) % list.length];
     this.keyed = true;
     this.at = next?.id ?? null;
     if (next?.row !== undefined) this.scroll.scroll_to_item(next.row);
@@ -434,6 +436,7 @@ export default class DactylWelcome extends View {
   }
 
   fromPage(t, width, source) {
+    const back = this.backButton(t, 0);
     const w = Math.min(640, width);
     const narrow = w < 560;
     const rows = source.rows.map((r, i) => {
@@ -458,7 +461,6 @@ export default class DactylWelcome extends View {
             .children(more ? [div().truncate().text_size(13).text_color(progress?.state === "failed" ? t.failed : t.dim).child(more)] : [])))
         .children(both && !progress ? [this.segments(t, `way-${r.id}`, WAYS, r.way, (v) => { r.way = v; this.touched = true; }, 1 + i, true)] : []), 8, 0)];
     });
-    const back = this.backButton(t, 0);
     return { back, title: `From ${source.name}`, gap: 28, blocks: rows, foot: 32, buttons: [this.button(t, "chosen", "Done", (cx) => this.go("bring", cx), 1 + rows.length, true)] };
   }
 
@@ -476,6 +478,7 @@ export default class DactylWelcome extends View {
   }
 
   lookPage(t, width) {
+    const back = ready(this.sources) ? this.backButton(t, 0) : null;
     const w = Math.min(716, width);
     const picked = this.themesNow();
     const at = this.cards.findIndex((c) => c.name === picked);
@@ -506,7 +509,6 @@ export default class DactylWelcome extends View {
     ].map(([label, key, list, now], i) => [56, h_flex().w(w).h(56).flex_none().items_center().justify_between().border_t(1).border_color(t.hairline ?? t.border)
       .child(div().text_size(15).font_medium().text_color(t.foreground).child(label))
       .child(this.segments(t, key, list, now, (v, cx) => this.choose(key, v, cx), 2 + i))]);
-    const back = ready(this.sources) ? this.backButton(t, 0) : null;
     const buttons = [this.button(t, "done", "Done", (cx) => this.finish(cx), 5, true)];
     return { back, icon: this.first === "look", title: "Make it yours", gap: 36, blocks: [[124, strip], ...settingsRows], between: 32, foot: 28, buttons };
   }
@@ -572,8 +574,12 @@ export default class DactylWelcome extends View {
     if (shared(ASKED) !== this.asking) {
       this.asking = shared(ASKED);
       this.hold(cx);
-      // the opening lands on the icon, which only the top of the first step has
-      if (filming() && this.first && !this.copying && !this.turning) {
+      this.returns = true;
+    }
+    // the opening lands on the icon, which only the top of the first step has
+    if (this.returns && !(this.copying || this.turning)) {
+      this.returns = false;
+      if (filming() && !filming().shrink && this.first) {
         if (this.step !== this.first) this.enter(this.first);
         this.scroll.scroll_to_item(0);
       }

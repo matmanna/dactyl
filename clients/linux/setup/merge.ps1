@@ -18,7 +18,7 @@ function New-Map { return New-Object "System.Collections.Generic.Dictionary[stri
 $earlier = New-Map
 foreach ($name in "dactyl", "dactyl-glass", "dactyl-frost") { $earlier["layout:$name ctrl-shift-w"] = @("dactyl-topbar.close_tab") }
 
-# DROPPED in merge.py
+# DROPPED in merge.py. null in the record says a key was taken away, which is done once
 $dropped = New-Map
 foreach ($key in "ctrl-shift-l", "cmd-shift-l") { $dropped[$key] = "layout.switch" }
 
@@ -216,9 +216,10 @@ if ($null -eq $record) { Write-Host "could not read $appHome\dactyl\keys-shipped
 foreach ($key in @($dropped.Keys)) {
     if ($herdr.ContainsKey("global")) { [void]$herdr["global"].Remove($key) }
     if ($null -eq $record) { continue }
-    $wrote = $record.Count -eq 0 -or ($record.ContainsKey("global") -and $record["global"].ContainsKey($key))
-    if ($wrote -and $keys.ContainsKey("global") -and $keys["global"].ContainsKey($key) -and (Test-Same $keys["global"][$key] $dropped[$key])) { [void]$keys["global"].Remove($key) }
-    if ($record.ContainsKey("global")) { [void]$record["global"].Remove($key) }
+    if (-not $record.ContainsKey("global")) { $record["global"] = New-Map }
+    if ($record["global"].ContainsKey($key) -and $null -eq $record["global"][$key]) { continue }
+    if ($keys.ContainsKey("global") -and $keys["global"].ContainsKey($key) -and (Test-Same $keys["global"][$key] $dropped[$key])) { [void]$keys["global"].Remove($key) }
+    $record["global"][$key] = $null
 }
 $written = Merge-Keys $keys $ours $herdr $record
 Write-Json "$appHome\keys.json" $keys

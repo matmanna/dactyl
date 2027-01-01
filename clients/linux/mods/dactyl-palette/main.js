@@ -245,7 +245,7 @@ function placeEntries(list) {
     for (const t of tabs) {
       const { mine, pane } = lead(t);
       const go = [["space.select", { id: s.id }], ["tab.select", { id: t.id }]];
-      if (tabs.length > 1) {
+      if (s.tabs.length > 1) {
         list.push({
           id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${t.name || "tab"}`,
           where: "Tabs", topics: [], words: describe(mine),

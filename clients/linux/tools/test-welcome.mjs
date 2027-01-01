@@ -432,6 +432,14 @@ check("an opening that ends before the page is drawn hands over the keyboard", t
   await pass(100);
   eq("every opening hears where the icon is", [world.shared["dactyl.opening"].at > first, world.shared["dactyl.welcome.icon"]?.size > 0], [true, true]);
 
+  reset([herdr]);
+  page = await start();
+  page.go("look", cx);
+  await ask();
+  await pass(300);
+  page.render(cx);
+  eq("asked while the page turns, it goes back after", page.step, "bring");
+
   reset([], { options: { reduce_motion: "on" } });
   newSpace("site");
   await ask();
