@@ -12,7 +12,7 @@
     },
     {
       "title": "Git worktrees in a session's menu",
-      "text": "Right-click a session and pick Worktrees... to open, create, rename or delete a git worktree. Deleting one takes a new press, so a held key or a double click does not answer for you, and one with another worktree inside it is refused.",
+      "text": "Right-click a session in a git repository and pick Worktrees... to open, create, rename or delete a git worktree. Deleting one takes a new press, so a held key or a double click does not answer for you, and one with another worktree inside it is refused.",
       "clip": "worktrees.webp",
       "still": "worktrees-still.webp",
       "alt": "Worktrees in a session's menu makes a worktree called gift-cards, which opens as its own session, and that session's menu offers to rename it",
@@ -20,7 +20,7 @@
     },
     {
       "title": "A new first start",
-      "text": "A short opening, then a Welcome tab that brings your sessions, theme and shortcuts over from Herdr, Rex or Ghostty and lets you pick a look. Welcome in the command palette opens it again, Settings > About can copy your sessions, theme, font and shortcuts later, and Rex sessions can keep running.",
+      "text": "A short opening, then a Welcome tab that brings your sessions, theme and shortcuts over from Herdr, Rex or Ghostty and lets you pick a look. Welcome in the command palette opens it again. Settings > About can copy your sessions, theme, font and shortcuts later, and can show running Rex sessions in Dactyl.",
       "clip": "opening.webp",
       "still": "opening-still.webp",
       "alt": "Dactyl's mascot rises, the picture shrinks into the app's icon, and the Welcome tab lists a Herdr and a Rex setup to bring over",
@@ -37,11 +37,11 @@
   ],
   "also": [
     "Dragging tabs and panes also works within another machine and within a Rex server.",
-    "A pane is dragged by its header or its dots, and becomes a tab at the place that shows. Move tab to session and Move pane to session in the menus and the command palette move one without dragging.",
+    "Drag a pane by its header or its dots. On the top bar or the sidebar it becomes a tab at the place that shows. Move tab to session and Move pane to session in the menus and the command palette move one without dragging.",
     "Buttons, text fields and popups look and behave the same everywhere. Tab and Shift+Tab move through dialogs, menus and the command palette, and a click on Esc in the corner of a popup does what the key does.",
     "Right-click the sidebar's + to start a new session with a terminal or a block.",
     "Settings and other long lists have a scrollbar, and icon buttons show their name and shortcut.",
-    "After a reboot, browser panes come back with the tabs that were open, and blocks from Lua files and plugins, such as a board, come back in their pane instead of as a plain shell. Addresses are saved without what looks like a login or a key.",
+    "After a reboot, browser panes come back with the tabs that were open. Their addresses are saved without what looks like a login or a key. Blocks from Lua files and plugins, such as a board, come back in their pane instead of as a plain shell.",
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",
     "Middle-click a tab to close it, double-click to rename it. The mouse's back and forward buttons work too.",
     "A short Copied shows when you select text with the mouse. Settings > Terminal turns it off.",
@@ -54,7 +54,7 @@
     "Dactyl no longer shows \"No sessions yet\" or another layout for a moment at start.",
     "Drop a big file or a folder on a terminal of another machine: it is copied there and its path typed in. Send or download files, in the pane's menu, also brings files back.",
     "Full screen no longer needs a tool for each desktop, and the window buttons follow GNOME's and KDE's settings.",
-    "The opening of Welcome fills the window at any zoom, and the mascot starts to rise sooner. Welcome's page, the field menu, scrolling in the palette and closing tabs are right at any zoom too.",
+    "Scrolling in the command palette and closing tabs are right at any zoom.",
     "Plugins made for Rex that draw pictures through shared memory, such as a Markdown viewer, show them.",
     "Settings > About has a link to star Dactyl on GitHub, and the window asks for one once, on a later day."
   ]
