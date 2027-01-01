@@ -19,7 +19,7 @@ import { Layers } from "./dactyl-layers.js";
 import { watchBlocks, restartAndOpen } from "./dactyl-blockopen.js";
 import { KeyCommands } from "./dactyl-keys.js";
 import { openLink } from "./dactyl-web.js";
-import { holdSizes } from "./dactyl-command.js";
+import { holdSizes, letSizes } from "./dactyl-command.js";
 import { SelectionWatch } from "./dactyl-selection.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
@@ -58,7 +58,7 @@ function toggleSidebar(cx) {
   cx.spawn(async (cx) => {
     const held = !reduced() && allHere() && await holdSizes();
     const side = sideNow();
-    if (!side) return;
+    if (!side) return held && letSizes();
     const zoom = Number(settings()?.zoom) || 1;
     toggleSide(cx, barWidth / zoom, side.hidden ? widthToOpen(side.px) : side.px, zoom, held);
   });

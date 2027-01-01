@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { layoutOptions, shared, setShared, exec, checking, layout, run } from "herdr";
 import { onWindows } from "./dactyl-host.js";
+import { letSizes } from "./dactyl-command.js";
 import { hidden, behind, repeat } from "./dactyl-repeat.js";
 
 export { hidden };
@@ -291,7 +292,7 @@ function setLoose(weight) {
 }
 
 // asked: it was shown when the slide began, so if it is hidden now someone else did that, and it stays
-function endSide({ out, px, total }, asked = false) {
+function endSide({ out, px, total, held }, asked = false) {
   const whole = () => run("layout.resize", { id: "sidebar", px });
   if (!out) whole();
   if (!asked) run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
@@ -300,6 +301,7 @@ function endSide({ out, px, total }, asked = false) {
   if (out) whole();
   ended = { out, px, total, layout: shared("layout"), at: Date.now() };
   setShared(SIDE, null);
+  if (held) letSizes();
 }
 
 // for a mod that starts while a slide runs: true when there was one to end
@@ -376,6 +378,7 @@ export function toggleSide(cx, bar, open, zoom = 1, held = false) {
     if (was) return endSide({ ...was, out, px });
     if (!out && px !== now.px) run("layout.resize", { id: "sidebar", px });
     run(out ? "layout.hide" : "layout.show", { id: "sidebar" });
+    if (held) letSizes();
     return;
   }
   const at = Date.now();

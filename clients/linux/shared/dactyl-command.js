@@ -56,18 +56,33 @@ export async function corePath() {
   return (await exec("sh", ["-c", CORE, "sh"], { timeout: 5000 })).stdout.trim().split("\n").pop() || "hc";
 }
 
-// a slide of the sidebar takes its last column about 200 ms after this is asked, and a busy computer is later
-const HOLD_MS = "300";
+// a slide is over in less. this is for a window that is gone before it can end the hold
+const HOLD_MS = 600;
+// the window asks for its last size a frame or two after the last step, on a busy computer about as late as the core answers
+const LAST_MS = [30, 200];
+let took = 0;
+const findCore = () => corePath().catch(() => null);
 let core = null;
+let asked = Promise.resolve();
 
-// programs keep their size for a moment, then get the last one. false with a core that cannot do this
-export async function holdSizes() {
+// one at a time, as a later hold replaces the time that is left
+const hold = (ms) => asked = asked.then(async () => {
+  const from = Date.now();
   try {
-    return (await exec(core ??= await corePath(), ["hold-size", "--ms", HOLD_MS], { timeout: 200 })).code === 0;
+    const r = await exec(await (core ??= findCore()), ["hold-size", "--ms", String(ms)], { timeout: 200 });
+    if (ms === HOLD_MS) took = Date.now() - from;
+    if (r.code === 0) return true;
   } catch {
-    return false;
+    // it may have been heard all the same
+    if (ms === HOLD_MS) letSizes();
   }
-}
+  core = findCore();
+  return false;
+});
+
+// programs keep their size until letSizes(), then get the last one. false with a core that cannot do this
+export const holdSizes = () => hold(HOLD_MS);
+export const letSizes = () => hold(Math.min(Math.max(took, LAST_MS[0]), LAST_MS[1]));
 
 // for the command to ask that core instead of its own
 export const withCore = (core) => (command, args) => ["env", [`REX_DCORE=${core}`, command, ...args]];

@@ -618,6 +618,7 @@ impl Core {
 
     /// Planned restart: the holder keeps programs; we save every screen exactly.
     pub async fn handover(&self) -> io::Result<()> {
+        self.end_holds();
         self.wait_for_sweeps();
         self.goodbye(Goodbye::Handover);
         self.wait_for_sweeps(); // a holder that died during goodbye left one
@@ -656,6 +657,7 @@ impl Core {
 
     /// Server stop: end every program, then let the holder exit.
     pub async fn shutdown(&self) -> Result<(), crate::rpc::RpcError> {
+        self.end_holds();
         let live: Vec<u32> = {
             let mut st = self.lock();
             st.stopping = true;

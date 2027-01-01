@@ -141,6 +141,70 @@ printf '\\033]8;;https://ok.example/?a=\"><b>\\033\\\\web\\033]8;;\\033\\\\\\n';
     assert!(vt.contains("\x1b[") && vt.contains("<script>"), "{vt:?}");
 }
 
+/// Asks for a size, and returns once the core has read it.
+fn asks(viewer: &mut Viewer, t: &str, cols: u16) {
+    let [lo, hi] = cols.to_le_bytes();
+    viewer.conn.send(viewer.channel, wire::RESIZE, &[lo, hi, 24, 0]);
+    viewer.conn.call("terminal.get", json!({"terminal": t}));
+}
+
+#[test]
+fn a_held_size_is_not_lost_when_the_core_or_the_leader_goes() {
+    let s = Session::new();
+    let t = run(&s, &["sh", "-c", "printf ready; sleep 100"]);
+    let viewer = |cols, resumed| {
+        let mut v = Viewer::attach(&s, &t, cols, 24, json!({"size_control": true, "resumed": resumed}));
+        v.shows("ready");
+        v
+    };
+    let (mut window, other) = (viewer(80, false), viewer(60, false));
+    asks(&mut window, &t, 80);
+    for (cols, how) in [(99, "restart"), (101, "sigterm")] {
+        s.json(&["hold-size", "--ms", "1000"]);
+        asks(&mut window, &t, cols);
+        assert_ne!(get(&s, &t)["cols"], cols);
+        if how == "restart" {
+            s.json(&["server", "restart"]);
+        } else {
+            let pid = s.json(&["server", "status"])["pid"].as_i64().unwrap();
+            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+            wait_until("the core is gone", || unsafe { libc::kill(pid as i32, 0) } != 0);
+        }
+        // the grid alone says which of two viewers the next core follows
+        assert_eq!(get(&s, &t)["cols"], cols, "{how}");
+        window = viewer(cols, true);
+        asks(&mut window, &t, cols);
+    }
+    drop(other);
+    s.json(&["hold-size", "--ms", "1000"]);
+    asks(&mut window, &t, 95);
+    drop(window);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(get(&s, &t)["cols"], 95, "the leader left");
+}
+
+#[test]
+fn a_hold_reports_no_cell_size_early_and_starts_no_core() {
+    let s = Session::new();
+    assert!(!s.hc(&["hold-size", "--ms", "100"]).status.success());
+    assert!(!s.socket().exists(), "a hold started a core");
+
+    let log = s.root.join("input");
+    let t =
+        run(&s, &["sh", "-c", &format!("stty raw -echo; printf '\\033[?2048h'; printf ready; cat >{}", log.display())]);
+    let mut viewer = Viewer::attach(&s, &t, 80, 24, json!({"size_control": true, "cell": [10, 20]}));
+    viewer.shows("ready");
+    std::thread::sleep(Duration::from_millis(200));
+    let reports = || std::fs::read_to_string(&log).unwrap_or_default();
+    let before = reports();
+    s.json(&["hold-size", "--ms", "300"]);
+    let facts = json!({"cell": [5, 10], "size": {"cols": 160, "rows": 48}}).to_string();
+    viewer.conn.send(viewer.channel, wire::FACTS, facts.as_bytes());
+    wait_until("the last size", || get(&s, &t)["cols"] == 160);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(reports().strip_prefix(&before), Some("\x1b[48;48;160;480;800t"));
+}
+
 #[test]
 fn held_sizes_reach_the_program_once_as_the_last_one() {
     let s = Session::new();

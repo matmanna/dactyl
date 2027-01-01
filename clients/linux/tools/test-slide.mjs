@@ -9,7 +9,7 @@ const shipped = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
 const LATE = 3;
 let size = { width: 1200, height: 700 };
 let zoom = 1;
-let layouts, sent, sheets, drawn, answer, live = 0, holds = null, held;
+let layouts, sent, sheets, drawn, answer, live = 0, holds = null, held, cores, core = null, slow = 0;
 globalThis.window = { viewport_size: () => size };
 const seek = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => seek(c, id)).find(Boolean));
 const tree = () => layouts[world.shared.layout];
@@ -34,9 +34,13 @@ function command(name, args) {
   });
 }
 Object.assign(globalThis.H, {
-  exec: async (_, args) => {
+  readTextFile: async (path) => (path.endsWith("settings.json") && core ? JSON.stringify({ core }) : null),
+  exec: async (command, args) => {
     if (args[0] !== "hold-size" || holds === null) return { code: 1, stdout: "", stderr: "" };
-    held++;
+    held.push(args[2]);
+    cores.push(command);
+    if (slow) await new Promise((done) => clock.after(slow, done));
+    if (command === "/gone") throw new Error("no such file");
     return { code: holds, stdout: "", stderr: "" };
   },
   layout: () => tree(), settings: () => ({ zoom }), run: command,
@@ -80,7 +84,8 @@ const fresh = async ({ width = 1200, px = 272, hidden = false, change } = {}) =>
   sent = [];
   sheets = [];
   drawn = [];
-  held = 0;
+  held = [];
+  cores = [];
   world.options = { reduce_motion: "off", sidebar: "left", bar: "top" };
   world.window = {};
   world.shared = { layout: "dactyl", "dactyl.sidebar.option": "left", "dactyl.welcomed": true };
@@ -135,29 +140,55 @@ for (const z of [0.8, 1, 1.25]) {
     check(`zoom ${z}, held, ${what}: the terminal always ends at the window's edge`, drawn.length > 5 && drawn.every((d) => Math.abs(d.right - 1200 / z + 8) < 0.01), drawn);
     check("its left edge goes one way", lefts.every((x, i) => !i || (x - lefts[i - 1]) * back <= 0.01), lefts);
   }
-  check("sizes were held once for each, and the sheet was left alone", held === 2 && clean() && !side().hidden && side().size.px === 300 && !sent.some(([, a]) => a.id === "sheet"), sent);
+  check("sizes were held at each start and let go at each end, and the sheet was left alone", held.join() === "600,30,600,30" && clean() && !side().hidden && side().size.px === 300 && !sent.some(([, a]) => a.id === "sheet"), sent);
   await press(60);
   await press();
-  check("turned back in the middle it opens again, held anew", held === 4 && !side().hidden && side().size.px === 300 && clean());
+  check("turned back in the middle it opens again, held anew", held.slice(4).join() === "600,600,30" && !side().hidden && side().size.px === 300 && clean());
 }
 zoom = 1;
 holds = 2;
 await fresh({ px: 300 });
 await press();
-check("an older core gets the slide with one new width", held === 1 && side().hidden && sheets.length === 2, sheets);
+check("an older core gets the slide with one new width", held.join() === "600" && side().hidden && sheets.length === 2, sheets);
 holds = 0;
 const { panes } = world;
 for (const [tab, asked] of [["one", 0], ["three", 1]]) {
   world.panes = panes.map((p) => (p.tab === tab ? { ...p, terminal: "studio/t1" } : p));
   await fresh({ px: 300 });
   await press();
-  check(asked ? "one in another tab does not matter" : "so does a tab with a terminal on another machine", held === asked && side().hidden && (sheets.length === 2) === !asked, sheets);
+  check(asked ? "one in another tab does not matter" : "so does a tab with a terminal on another machine", held.length === asked * 2 && side().hidden && (sheets.length === 2) === !asked, sheets);
 }
 world.panes = panes;
 await fresh({ px: 300 });
 world.options = { ...world.options, reduce_motion: "on" };
 await press();
-check("without motion nothing is held", held === 0 && side().hidden);
+check("without motion nothing is held", held.length === 0 && side().hidden);
+await fresh({ px: 300, change: (l) => { l.gap = 6; } });
+await press();
+check("a plain hide lets the sizes go at once", side().hidden && held.join() === "600,30");
+await fresh({ px: 300 });
+await press(60);
+await start();
+await wait(20);
+check("so does a mod that starts in the middle of a slide", side().hidden && held.join() === "600,30");
+slow = 80;
+await fresh({ px: 300 });
+await press(800);
+check("a core that answers late lets go later", side().hidden && held.join() === "600,80", held);
+slow = 0;
+core = "/gone";
+holds = 2;
+await fresh({ px: 300 });
+await press();
+holds = 0;
+await press();
+check("a core that is gone gets today's slide, and a hold it may have heard is ended", !side().hidden && clean() && cores.at(-1) === "/gone" && held.at(-1) === "30", [cores, held]);
+core = "/new";
+await press();
+cores = [];
+await press();
+check("its path is looked up again", cores.length === 2 && cores.every((c) => c === "/new"), cores);
+core = null;
 holds = null;
 
 await fresh({ px: 300, hidden: true });

@@ -604,7 +604,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             return Ok(None);
         }
         Cmd::HoldSize(p) => {
-            let r = call("viewer.hold_size", to(&p))?;
+            let r = client::call(&client::require_existing(&paths)?, "viewer.hold_size", to(&p))?;
             let human = format!("{} held", r["held"]);
             Out { json: r, human }
         }
