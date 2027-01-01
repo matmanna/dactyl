@@ -594,7 +594,7 @@ export default class DactylPalette extends View {
     this.maxScroll = 0;
     this.pick = start?.into && Date.now() - Number(start.at) < 3000 && takers(start.into).length ? sessionPick(start.into) : null;
     // used up, or the next opening would show it too
-    if (this.pick) setShared("dactyl.palette.start", null);
+    if (this.pick || this.where) setShared("dactyl.palette.start", null);
     this.rowsFor = null;
     this.index = buildIndex(this.where);
     this.input = newField(cx, { placeholder: this.pick ? "Search sessions" : "Search commands, sessions and settings", value: this.query });

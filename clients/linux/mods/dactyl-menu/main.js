@@ -18,7 +18,7 @@ import { dialogButton } from "./dactyl-button.js";
 import { Stops, bindTabs, onTab } from "./dactyl-tabs.js";
 import { blocks, problem, loadBlocks, openBlock, askOptions, openProblem } from "./dactyl-blockopen.js";
 import { isBrowser } from "./dactyl-bar.js";
-import { blockRows } from "./dactyl-blocks.js";
+import { blockRows, keyIsHere } from "./dactyl-blocks.js";
 import { openSettings } from "./dactyl-open-settings.js";
 import { whyNotServer, whyNotTab } from "./dactyl-pull.js";
 import { takers } from "./dactyl-into.js";
@@ -224,7 +224,7 @@ export default class DactylMenu extends View {
     const away = machine || server;
     // without a machine the window uses the one in view
     const open = () => run("space.new", { machine: machine ?? "" });
-    const terminal = { label: "Terminal", key: away ? null : shortcut("space.new"),
+    const terminal = { label: "Terminal", key: away || !keyIsHere(spaces()) ? null : shortcut("space.new"),
       ...(server ? { work: () => rex("new-session", server).catch(() => {}) } : { go: open }) };
     return away ? [terminal] : [terminal, ...this.blockItems({ place: "session" }, "Blocks")];
   }
