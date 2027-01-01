@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """a machine's layout changed over a connection that drops, stalls or is shared with another writer"""
+import json
 import os
 import sys
+import tempfile
+import threading
+import time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +68,9 @@ def change(core):
         rexlayout.edit(there.call, lambda doc: doc.update(n=doc["n"] + 1))
     except Main.Fail as e:
         return f"exit {e.code}"
+    finally:
+        if there.turn:
+            there.turn.close()
     return core.value["n"]
 
 
@@ -90,5 +97,26 @@ try:
 except Main.Fail as e:
     said = str(e)
 check("an older core there is named", said == "rex: box needs a newer Dactyl for this", said)
+
+
+class Slow(Core):
+    """a line with a round trip, on which two commands that start together stay together"""
+    gate = threading.Lock()
+
+    def call(self, method, params, limit=None):
+        time.sleep(0.02)
+        with self.gate:
+            got = json.loads(json.dumps(super().call(method, params, limit)))
+        time.sleep(0.02)
+        return got
+
+
+with tempfile.TemporaryDirectory() as run:
+    os.environ["XDG_RUNTIME_DIR"] = run
+    core, got = Slow(), []
+    each = [threading.Thread(target=lambda: got.append(change(core))) for _ in range(12)]
+    [t.start() for t in each]
+    [t.join() for t in each]
+    check("twelve at once over a slow line all land", core.value["n"] == 12 and not [g for g in got if isinstance(g, str)], (core.value, got))
 print(f"passed: {passed}, failed: {failed}")
 sys.exit(1 if failed else 0)

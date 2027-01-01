@@ -4,6 +4,9 @@ that core keeps its windows, and ours carries doc.get and doc.set to it, so noth
 ids and addresses are the machine's own, without its name in front
 """
 import copy
+import fcntl
+import hashlib
+import os
 import random
 import re
 import time
@@ -28,7 +31,7 @@ class There:
     """calls to dactyl-core as the machine itself would make them"""
 
     def __init__(self, main, core, name):
-        self.main, self.core, self.name = main, core, name
+        self.main, self.core, self.name, self.turn = main, core, name, None
 
     def call(self, method, params=None, **how):
         params = dict(params or {})
@@ -56,7 +59,7 @@ class There:
             except self.main.Fail as e:
                 kind = getattr(e, "kind", "")
                 if kind == "conflict" and end is None:
-                    # writers that take turns get ahead of each other
+                    self.take_turn()
                     time.sleep(random.random() * 0.2)
                     raise
                 # a repeated write meets its own first one as a conflict
@@ -74,6 +77,22 @@ class There:
             # another writer had that version, so this one was not taken
             raise self.main.Fail(self.main.FAILED, "rex: the layout changed meanwhile")
 
+    def take_turn(self):
+        """after a conflict, one command of this computer at a time. a slow line makes them meet each other every time"""
+        folder = os.environ.get("XDG_RUNTIME_DIR")
+        if self.turn or not folder:
+            return
+        try:
+            self.turn = open(os.path.join(folder, "dactyl-layout-" + hashlib.sha256(self.name.encode()).hexdigest()[:16]), "a")
+        except OSError:
+            return
+        end = time.monotonic() + FOLLOW
+        while time.monotonic() < end:
+            try:
+                return fcntl.flock(self.turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                time.sleep(0.05)
+
     def look(self, name, end):
         while time.monotonic() < end:
             try:
@@ -88,6 +107,8 @@ class There:
         return e
 
     def close(self):
+        if self.turn:
+            self.turn.close()
         self.core.close()
 
 

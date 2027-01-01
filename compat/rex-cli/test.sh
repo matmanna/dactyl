@@ -1260,7 +1260,7 @@ eq "cp with machines leaves no hidden folder" "$(hidden)" ""
 there() { "${NOAPP[@]}" DC_SESSION=peer "$REX" "$@"; }
 rooms() { there ls --json | python3 -c 'import json, sys; print([s["label"] for s in json.load(sys.stdin)["sessions"] if s["label"] in ("mill", "barn")])'; }
 tabs_of() { there window ls -s "$1" --json | J "[w['label'] for w in d['windows']]"; }
-runs() { "${BASE[@]}" DC_SESSION=peer dcore ls --json | J "sorted(t['pid'] for t in d['terminals'] if t['pid'])"; }
+runs() { there api call terminal.list '{"all":true}' | J "sorted((t['address'], t.get('pid')) for t in d['terminals'] if t['address'] in ('$MA', '$MB', '$MC'))"; }
 MA="$(there new mill --window one --json -- sleep 600 | J "d['block_ids'][0][6:]")"
 MB="$(there window new -s mill two --json -- sleep 600 | J "d['block_ids'][0][6:]")"
 MC="$(there new barn --window three --json -- sleep 600 | J "d['block_ids'][0][6:]")"
@@ -1272,7 +1272,7 @@ echo "$UNDO" | R -S box window restore
 eq "window restore on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one', 'two'] ['three']"
 UNDO="$(R -S box window join two -s mill right "block:box/$MA" --json)"
 eq "window join on a machine" "$(tabs_of mill) $(R -S box window inspect one -s mill --json | J "d['block_ids']")" "['one'] ['block:box/$MA', 'block:box/$MB']"
-has "the block remembers its window there" "$("${BASE[@]}" DC_SESSION=peer dcore ls --json | J "[t['labels'].get('dactyl.was_tab') for t in d['terminals'] if t['address'] == '$MB']")" "\"beside\": \"$MA\""
+has "the block remembers its window there" "$(there api call terminal.list '{"all":true}' | J "[t['labels'].get('dactyl.was_tab') for t in d['terminals'] if t['address'] == '$MB']")" "\"beside\": \"$MA\""
 R -S box block part "block:box/$MB" --to barn --label later
 eq "block part --to on a machine" "$(tabs_of mill) $(tabs_of barn)" "['one'] ['three', 'later']"
 R -S box window move later -s barn --index 1

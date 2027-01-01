@@ -922,7 +922,7 @@ def main():
                        ("reconnect", "connect a remembered server again, now"),
                        ("forget", "disconnect and stop remembering"),
                        ("new-session", "make a session on a connected server"),
-                       ("arrange", argparse.SUPPRESS),
+                       ("arrange", "make one move of a tab or a pane, given as json on stdin"),
                        ("status", "the remembered servers"), ("resume", "start what should be running"),
                        ("stop-all", "stop the background processes, keeping what to resume"),
                        ("hosts", "host names from ~/.ssh/config"), ("state-dir", "where the servers are remembered"),
