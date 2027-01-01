@@ -65,6 +65,31 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# the devtools pane's program, whose first tries to leave the address that docks devtools do not work
+STUCK = """import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, %r)
+import devtools, runpy
+right, tries = devtools.undocked, [1] * (devtools.UNDOCKS - 1)
+devtools.undocked = lambda url: url if tries and tries.pop() else right(url)
+runpy.run_path(%r, run_name="__main__")
+"""
+
+
+def fills(pane):
+    """whether devtools begin in the corner of their pane. docked ones leave it empty"""
+    if not pane.pictures:
+        return False
+    rows, step = real.rows_of(pane.last)
+    return len({bytes(row[x:x + step]) for row in rows[:len(rows) // 12] for x in range(0, len(row) // 5 // step * step, step)}) > 8
+
+
+def corner(pane):
+    """the end of the devtools' own toolbar, where docked ones have a button to close them"""
+    rows, step = real.rows_of(pane.last)
+    return [bytes(row[-40 * step:]) for row in rows[2:24]]
+
+
 def both(*panes):
     """reads the terminals of all the panes, or the one that is not read would stop"""
     for pane in panes:
@@ -204,7 +229,12 @@ def main():
             check("no port is open but the one these pages come from", [f"{site[7:]} " in line for line in ports], [True])
         check("the socket is for this user only", os.stat(f"{env['XDG_RUNTIME_DIR']}/dactyl-browser/{page.pid}.sock").st_mode & 0o777, 0o600)
         check("a second pane is refused", ask(env, page, {"do": "devtools-pane"}, tools)["ok"], False)
+        until("they fill it from its corner", lambda: fills(tools), page, tools)
         wait(2, page, tools)
+        before = corner(tools)
+        tools.keys(b"\x1b[27;6;68~")
+        wait(2, page, tools)
+        check("the key that docks them gives them no button to close", corner(tools) == before, True)
         tools.keys(b"\x1b[27;6;80~")
         wait(1, page, tools)
         tools.keys(b"Show Console")
@@ -242,10 +272,22 @@ def main():
 
         tools = real.Pane(env, ["devtools", str(page.pid)])
         until("they open again", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
+        until("in all of the pane", lambda: fills(tools), page, tools)
         tools.keys(b"\x1b[24~")
         until("f12 in the devtools closes them too", lambda: tools.code is not None, page, tools)
         tools = real.Pane(env, ["devtools", str(page.pid)])
         until("and again", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
+        tools.keys(b"\x1b[24~")
+        until("and close", lambda: tools.code is not None, page, tools)
+        whole, real.BROWSER = real.BROWSER, scratch + "/stuck.py"
+        with open(real.BROWSER, "w") as f:
+            f.write(STUCK % (HERE, whole))
+        tools = real.Pane(env, ["devtools", str(page.pid)])
+        real.BROWSER = whole
+        until("devtools that stay docked at first", lambda: tools.title == "DevTools - a" and tools.pictures, page, tools)
+        until("fill their pane all the same", lambda: fills(tools), page, tools)
+        wait(2, page, tools)
+        check("and go on to", fills(tools), True)
         page.keys(b"\x11")
         until("they go with the page's pane", lambda: tools.code is not None and page.code is not None, page, tools)
         tools = real.Pane(env, ["devtools", str(page.pid)])

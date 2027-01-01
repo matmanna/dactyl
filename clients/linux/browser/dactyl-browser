@@ -220,6 +220,8 @@ class Tab:
         self.parsed = False
         # the frames of other sites in it, by their session, and which sessions have a video that plays
         self.inside, self.plays = {}, set()
+        # for devtools: how often they were sent from an address that docks them, and whether they are on their way
+        self.undocks, self.leaving = 0, False
 
 
 class PageState:
@@ -1792,14 +1794,8 @@ class DevtoolsPane(Browser):
                 self.show(p["front"])
         elif method in ("Page.domContentEventFired", "Page.loadEventFired"):
             tab = next((t for t in self.tabs if t.session == e.get("sessionId")), None)
-
-            def alone(result, error):
-                if ((result or {}).get("result") or {}).get("value") is True:
-                    # chromium opened a window for them, which has a size of its own
-                    tab.sized = None
-                    self.fit(tab)
-
-            self.send("Runtime.evaluate", {"expression": devtools.SETUP % {"name": self.secret}, "awaitPromise": True, "returnByValue": True}, tab, alone)
+            if tab:
+                self.set_up(tab)
         elif method in ("Page.screencastFrame", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed"):
             super().event(e)
 
@@ -1810,11 +1806,26 @@ class DevtoolsPane(Browser):
         self.send("Page.enable", tab=tab)
         self.dress(tab)
         self.fit(tab)
+        self.set_up(tab)
+
+    def set_up(self, tab):
+        def landed(result, error):
+            tab.leaving = False
 
         def got(result, error):
-            url = ((result or {}).get("result") or {}).get("value") or ""
-            self.send("Page.navigate", {"url": url.replace(devtools.DOCKS, "")}, tab)
-        self.send("Runtime.evaluate", {"expression": "location.href", "returnByValue": True}, tab, got)
+            value = ((result or {}).get("result") or {}).get("value")
+            if value is True:
+                tab.undocks = 0
+                # the docked address is one step back otherwise
+                self.send("Page.resetNavigationHistory", tab=tab)
+                # chromium opened a window for them, which has a size of its own
+                tab.sized = None
+                self.fit(tab)
+            elif isinstance(value, str) and not tab.leaving:
+                tab.leaving, tab.undocks = True, tab.undocks + 1
+                self.send("Page.navigate", {"url": devtools.undocked(value)}, tab, landed)
+        setup = devtools.SETUP % {"name": self.secret, "undock": json.dumps(tab.undocks < devtools.UNDOCKS)}
+        self.send("Runtime.evaluate", {"expression": setup, "awaitPromise": True, "returnByValue": True}, tab, got)
 
     def name(self, tab):
         if time.monotonic() - self.pressed < 5:

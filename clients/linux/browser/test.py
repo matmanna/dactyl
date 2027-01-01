@@ -745,6 +745,42 @@ waits["Runtime.evaluate"]({"result": {"type": "undefined"}}, None)
 again = list(fitted)
 waits["Runtime.evaluate"]({"result": {"type": "boolean", "value": True}}, None)
 check("devtools get their size once they have a window of their own", (again, fitted), ([], [None]))
+DOCKED = "devtools://devtools/bundled/devtools_app.html?remoteBase=https://x/@1/&targetType=tab&can_dock=true"
+check("an address that docks devtools, wherever it says so", [devtools.undocked(u) for u in (DOCKED, "devtools://d/a.html?can_dock=true&targetType=tab", "devtools://d/a.html?can_dock=true", "devtools://d/a.html?a=1&can_dock=&b=can_dock", "devtools://d/a.html")],
+      [DOCKED[:-len("&can_dock=true")], "devtools://d/a.html?targetType=tab", "devtools://d/a.html?", "devtools://d/a.html?a=1&b=can_dock", "devtools://d/a.html"])
+orders = []
+
+
+def answers_to(method, params=None, tab=None, then=None):
+    orders.append((method, (params or {}).get("url")))
+    waits[method] = then
+    if method == "Runtime.evaluate":
+        orders[-1] = (method, "if (true &&" in params["expression"])
+
+
+def loaded(value):
+    beside.event({"method": "Page.loadEventFired", "sessionId": "S", "params": {}})
+    waits["Runtime.evaluate"]({"result": {"value": value}}, None)
+
+
+beside.send, beside.fit = answers_to, lambda tab: None
+loaded(DOCKED)
+loaded(DOCKED)
+check("devtools on it are sent away, once at a time", orders, [("Runtime.evaluate", True), ("Page.navigate", DOCKED[:-len("&can_dock=true")]), ("Runtime.evaluate", True)])
+for _ in range(devtools.UNDOCKS - 1):
+    waits["Page.navigate"](None, {"message": "not now"})
+    loaded(DOCKED)
+waits["Page.navigate"]({}, None)
+orders.clear()
+loaded(True)
+check("after a few times they are taken as they are", orders[0], ("Runtime.evaluate", False))
+check("and there is no way back to an address they left", orders[1:], [("Page.resetNavigationHistory", None)])
+orders.clear()
+loaded(DOCKED)
+check("one they get back to later is left again", orders, [("Runtime.evaluate", True), ("Page.navigate", DOCKED[:-len("&can_dock=true")])])
+orders.clear()
+beside.event({"method": "Page.loadEventFired", "sessionId": "GONE", "params": {}})
+check("devtools that are gone are not asked", orders, [])
 check("and the text goes when devtools show again", (failing, beside.why, beside.at, "cleared" in sent), ((devtools.TOO_OLD, None), None, "FRONT2", True))
 answers = []
 host.send = lambda method, params=None, *a, then=None, **k: method == "Target.openDevTools" and answers.append(then)
