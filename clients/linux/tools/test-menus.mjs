@@ -36,6 +36,7 @@ const herdr = {
   themes: () => [{ name: "dactyl-light", light: true, colors: {} }],
   layout: () => null,
   keys: () => [],
+  window: () => null,
   settings: () => app.settings ?? {},
   layoutOptions: () => app.options ?? {},
   checking: () => false,
@@ -66,18 +67,19 @@ function load(path) {
   return file;
 }
 
-const cx = { spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
+const cx = { bind_keys: () => {}, stop_propagation: () => {}, spawn: (fn) => { fn(cx); }, notify: () => {}, sleep: () => later(() => null), focus_handle: () => chain(), timer: { after: () => {} } };
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((done) => setImmediate(done)); };
 const json = (p) => JSON.parse(app.files[p] ?? "null");
 const GROUPS = "/app/dactyl/groups.json";
 const SETTINGS = "/app/settings.json";
 const session = [{ id: "s1", name: "web", machine: null, tabs: [{ id: "tb1", active: true }] }];
 
+const { FromPointer, lift, menuMove } = await import(load("shared/dactyl-menus.js"));
 const { default: Menu } = await import(load("mods/dactyl-menu/main.js"));
 const menu = (props, files = {}, more = {}) => {
   reset({ props, files, spaces: session, ...more });
   const view = new Menu();
-  Object.assign(view, { at: 0, mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
+  Object.assign(view, { at: 0, spot: new FromPointer(true), mode: "menu", groups: JSON.parse(files[GROUPS] ?? "{}").list ?? [], of: JSON.parse(files[GROUPS] ?? "{}").of ?? {}, handle: chain() });
   return view;
 };
 const pick = async (view, label) => {
@@ -108,7 +110,7 @@ await settle();
 eq("renaming a group is saved", json(GROUPS)?.list[0].name, "office");
 
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
-view.mode = "delete";
+view.choose(view.items().findIndex((i) => i.label === "Delete group"), cx);
 view.appear = { on: (el) => el };
 view.render(cx);
 app.keyed({ key: "enter" }, cx);
@@ -279,5 +281,32 @@ eq("and its right edge meets the button's", [0.5, 1, 1.5].map((z) => at(z, () =>
 eq("one too wide for that stays in the window", at(1.5, () => below(button, 500, "right")).x, 8);
 eq("a menu from the keyboard keeps clear of the bar", at(1.5, () => placeAt(60, 60)), { x: 90, y: 90 });
 app.settings = {};
+
+eq("a menu with room under the pointer stays there", lift(270, 600, 900), 0);
+eq("one without ends at the pointer", [lift(270, 700, 900), lift(270, 892, 900)], [192, 0]);
+eq("and never leaves the window", [lift(270, 150, 300), lift(400, 150, 300)], [14, 0]);
+const pointer = { x: 50, y: 860 };
+globalThis.window = { mouse_position: () => ({ ...pointer }), viewport_size: () => ({ width: 1400, height: 900 }) };
+const mouse = new FromPointer();
+eq("a menu from the mouse starts on no item, one from the keyboard on the first", [mouse.first, new FromPointer(true).first], [-1, 0]);
+eq("a second click where the menu opened is no choice", mouse.still(), true);
+pointer.y -= 30;
+eq("one after the pointer moved is", mouse.still(), false);
+mouse.turn();
+eq("until the menu asks its next question there", mouse.still(), true);
+const { now } = Date;
+Date.now = () => now() + 600;
+eq("a click there well after it opened is a choice", mouse.still(), false);
+Date.now = now;
+const startsAt = (props) => { reset({ props }); const view = new PaneMenu(); view.init({}, cx); return view.at; };
+eq("a pane's menu starts on its first item from the keyboard, on none from its button", [startsAt({ overlay: "o1" }), startsAt({ overlay: "o1", pane: "p1" })], [0, -1]);
+delete globalThis.window;
+
+const labels = ["Rename pane", "Split right", "Split down", "Close pane"];
+const press = (key, at, more = {}) => menuMove({ key, ...more }, labels, at);
+eq("down and up from no item take the first and the last", [press("down", -1), press("up", -1)], [0, 3]);
+eq("home and end take the ends", [press("home", 2), press("end", 0)], [0, 3]);
+eq("a letter takes the next item it starts", [press("s", 0, { key_char: "s" }), press("s", 1, { key_char: "S" }), press("s", 2, { key_char: "s" })], [1, 2, 1]);
+eq("and leaves a shortcut or a letter of no item alone", [press("s", 0, { key_char: "s", modifiers: { control: true } }), press("z", 0, { key_char: "z" }), press("enter", 0)], [null, null, null]);
 rmSync(dir, { recursive: true, force: true });
 finish();

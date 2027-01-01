@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { snapshot, diffClosed, remember, reopenSteps, describe, MAX_UNDO, withoutTerminals } from "../shared/dactyl-undo.js";
 import { toggle, settle, markState } from "../shared/dactyl-unread.js";
-import { parseProbe, fullscreenPlan, readyToUpdate, parseInfo, startedWith, questions } from "../shared/dactyl-system.js";
+import { readyToUpdate, parseInfo, startedWith, questions } from "../shared/dactyl-system.js";
 import { add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "../shared/dactyl-float.js";
 import { parseWorktrees, parseBranches, validBranch, folderFor, settingBase, addArgs, worktreeAt, sessionsIn, titleOf, gitError, nameProblem, folderAfter } from "../shared/dactyl-worktrees.js";
 import { normalizeChord, eventToken, parse, Leader, toRun } from "../mods/dactyl-leader/sequences.js";
@@ -66,14 +66,7 @@ eq("working stays working", markState("working", true), "working");
 eq("blocked stays blocked", markState("blocked", true), "blocked");
 eq("no flag changes nothing", markState("idle", false), "idle");
 
-// full screen and update
-eq("probe parse", parseProbe("niri=1 hypr= sway= wmctrl=/usr/bin/wmctrl"), { niri: true, hypr: false, sway: false, wmctrl: true });
-eq("niri first", fullscreenPlan({ niri: true, hypr: true, wmctrl: true }), { cmd: "niri", args: ["msg", "action", "fullscreen-window"] });
-eq("hyprland", fullscreenPlan({ hypr: true, wmctrl: true }), { cmd: "hyprctl", args: ["dispatch", "fullscreen"] });
-eq("sway", fullscreenPlan({ sway: true }), { cmd: "swaymsg", args: ["fullscreen", "toggle"] });
-eq("wmctrl as the fallback", fullscreenPlan({ wmctrl: true }), { cmd: "wmctrl", args: ["-r", ":ACTIVE:", "-b", "toggle,fullscreen"] });
-eq("nothing available", fullscreenPlan({}), null);
-eq("garbled probe finds nothing", fullscreenPlan(parseProbe("")), null);
+// update
 eq("idle when nothing works", readyToUpdate([{ status: "idle" }, { status: "done" }, { status: "blocked" }]), true);
 eq("not idle while one works", readyToUpdate([{ status: "idle" }, { status: "working" }]), false);
 

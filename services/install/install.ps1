@@ -281,6 +281,7 @@ set "DC_TERMINAL_SOCKET="
 set "REX_BLOCK="
 "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" status >nul 2>&1
 if not errorlevel 1 (
+  "%LOCALAPPDATA%\Programs\dactyl\app\herdr-app.exe" do mod.open --name dactyl-raise >nul 2>&1
   echo Dactyl is already running
   exit /b 0
 )

@@ -10,6 +10,7 @@ import { tilde, folderName } from "./dactyl-bar.js";
 import { samePath } from "./dactyl-paths.js";
 import { onWindows } from "./dactyl-host.js";
 import { Appear } from "./dactyl-motion.js";
+import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { onPopover } from "./dactyl-look.js";
 
 const WIDTH = 620;
@@ -43,6 +44,7 @@ export default class DactylWorktrees extends View {
     this.start = start && Date.now() - start.at < 3000 ? start.verb : "";
     this.ask(this.start === "new");
     this.handle = cx.focus_handle();
+    bindTabs(cx);
     if (checking()) return;
     cx.timer.after(300, () => (this.act?.input ?? this.input).focus());
     cx.spawn(async (cx) => {
@@ -446,9 +448,9 @@ export default class DactylWorktrees extends View {
     const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
     const short = tilde(path, this.home);
     const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
-    return this.appear.on(v_flex().id("dactyl-worktrees")).w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
+    return onTab(this.appear.on(v_flex().id("dactyl-worktrees")), (by) => { if (!n || this.busy || this.act?.input) return; this.sel = (this.sel + by + n) % n; this.act = null; this.problem = ""; }, this.inner() ? INNER : "").w(WIDTH).rounded(12).bg(t.popover).border(1).border_color(t.border).pb(10)
       .track_focus(this.handle)
-      .when(this.inner(), (x) => x.key_context(INNER).on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); }))
+      .when(this.inner(), (x) => x.on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); }))
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") {

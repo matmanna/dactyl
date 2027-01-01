@@ -31,17 +31,5 @@ rm -f "$f.$$"
 [ "$clicked" = default ] || exit 0
 export HERDR_APP_HOME="$home"
 # the window first, so opening the overlay does not take the keyboard from the pane
-"$app" do mod.open --name dactyl-raise
-# wayland compositors can refuse the window's own request, these three take one from outside
-pid=$DACTYL_WINDOW_PID
-if [ -n "$pid" ]; then
-  if [ -n "$SWAYSOCK" ]; then
-    swaymsg "[pid=$pid] focus"
-  elif [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
-    hyprctl dispatch focuswindow "pid:$pid"
-  elif [ -n "$NIRI_SOCKET" ]; then
-    id=$(niri msg --json windows | python3 -I -c 'import json, sys; print(next((w["id"] for w in json.load(sys.stdin) if w["pid"] == int(sys.argv[1])), ""))' "$pid")
-    [ -z "$id" ] || niri msg action focus-window --id "$id"
-  fi >/dev/null 2>&1
-fi
+sh "$home/mods/dactyl-raise/raise.sh" "$app" "$DACTYL_WINDOW_PID"
 "$app" do "$name" "$args"

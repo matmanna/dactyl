@@ -40,7 +40,7 @@ curl -fsSL https://get.dactyl.fly | sh
    - when the change fails for another reason, the program is used as it came too, and the next install or update takes it again
    - on macos `Dactyl.app` is made in both cases, with its own name and icon around that program. when the app itself cannot be written or signed the installer stops, and the installed one stays
 5. runs `clients/linux/setup/install.sh --no-switch` from there, which fills `~/.herdr-app-dactyl`
-6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none
+6. writes `~/.local/bin/dactyl-app`, `~/.local/share/dactyl/uninstall.sh`, and `dactyl.desktop` when there is none or it is unchanged from an earlier version
 7. warns when no vulkan driver is installed
 
 - all downloads are checked before anything installed is replaced

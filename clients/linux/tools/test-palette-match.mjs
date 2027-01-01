@@ -60,7 +60,7 @@ world.names = [...new Set([...COMMANDS.map((c) => c[0]), ...HIDDEN, "layout.togg
 
 async function open() {
   const jobs = [];
-  const cx = { notify() {}, focus_handle: () => ({ focus() {} }), timer: { after() {} }, sleep: () => new Promise(() => {}), spawn: (fn) => { jobs.push(fn(cx)); } };
+  const cx = { notify() {}, bind_keys() {}, focus_handle: () => ({ focus() {} }), timer: { after() {} }, sleep: () => new Promise(() => {}), spawn: (fn) => { jobs.push(fn(cx)); } };
   const view = new Palette();
   view.init({}, cx);
   await Promise.race([Promise.all(jobs), new Promise((done) => setTimeout(done, 300))]);
