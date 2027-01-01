@@ -30,19 +30,24 @@ globalThis.H = {
   window: () => ({ visible: true, active: true, platform: "linux" }), updates: () => null, nextCommand: () => new Promise(() => {}), fetch: async () => null, setWindowTitle() {},
 };
 const load = fakeHost({ "pull.js": "mods/dactyl-pull/main.js", "screen.js": "mods/dactyl-pull/screen.js", "sidebar.js": "mods/dactyl-studio-sidebar/main.js", "names.js": "mods/dactyl-topbar/names.js", "topbar.js": "mods/dactyl-topbar/main.js", "palette.js": "mods/dactyl-palette/main.js", "catalog.js": "mods/dactyl-palette/catalog.js" });
-const { whyNotInto, takers, whyNowhere, heldInto, holdInto, aimInto } = await load("dactyl-into.js");
+const { whyNotInto, takers, whyNowhere, heldInto, holdInto, dropInto, seenInto, aimInto } = await load("dactyl-into.js");
 const { pullPane } = await load("dactyl-pull.js");
 const { Moves } = await load("dactyl-moves.js");
 const ev = (x, y, button = "left") => ({ position: { x, y }, pressed_button: button });
 const later = [];
-const cx = { bind_keys() {}, new: (View, props) => ({ View, props }), focus_handle: () => ({ focus() { app.keys = true; } }), notify() {}, spawn() {}, sleep: async () => {}, timer: { after: (_ms, f) => later.push(f), every() {} }, stop_propagation() {} };
+const cx = { bind_keys() {}, new: (View, props) => ({ View, props }), focus_handle: () => ({ focus() { app.ran.push(["sidebar.keys"]); } }), notify() {}, spawn() {}, sleep: async () => {}, timer: { after: (_ms, f) => later.push(f), every() {} }, stop_propagation() {} };
 const live = { ...cx, spawn: (f) => f(live) };
 const jobs = () => app.ran.filter(([c]) => c.startsWith("dactyl-topbar.move_go:")).map(([c]) => JSON.parse(c.slice(22)));
 
 eq("a tab can go into another session here", whyNotInto({ tab: "b" }, "o"), null);
 eq("so can a pane of a split, and one alone in its tab", [whyNotInto({ pane: "p9" }, "o"), whyNotInto({ pane: "p2" }, "o")], [null, null]);
-const far = "Only sessions on this computer can give and take tabs";
-eq("another machine and a rex server neither give nor take", [["b", "far"], ["b", "rx01234567-1"], ["f", "o"], ["r", "o"], ["f", "rx01234567-1"], ["r", "far"], ["f", "far"]].map(([t, to]) => whyNotInto({ tab: t }, to)), Array(7).fill(far));
+const MACHINES = "Programs cannot move between machines", REX = "Programs cannot move between Rex and Dactyl";
+const NOT_YET = "This does not work on another machine yet", REX_YET = "This does not work in Rex sessions yet";
+app.spaces.push({ id: "far2", name: "far too", machine: "studio", tabs: [tab("f2")] }, { id: "rx01234567-2", name: "rex too", tabs: [tab("r2")] }, { id: "rx89abcdef-1", name: "other rex", tabs: [tab("r3")] });
+eq("programs stay on their machine and their server", [["b", "far"], ["f", "o"], ["f", "rx01234567-1"], ["r", "far"], ["b", "rx01234567-1"], ["r", "o"], ["r", "rx89abcdef-1"]].map(([t, to]) => whyNotInto({ tab: t }, to)), [MACHINES, MACHINES, MACHINES, MACHINES, REX, REX, "Programs cannot move between Rex servers"]);
+eq("between two sessions of one other place it is only missing", [whyNotInto({ tab: "f" }, "far2"), whyNotInto({ tab: "r" }, "rx01234567-2")], [NOT_YET, REX_YET]);
+eq("and that is what the menu command says there", [whyNowhere({ tab: "f" }), whyNowhere({ tab: "r" })], [NOT_YET, REX_YET]);
+reset();
 eq("what has closed is told", [whyNotInto({ tab: "gone" }, "o"), whyNotInto({ pane: "gone" }, "o"), whyNotInto({ tab: "b" }, "gone")], ["That tab is closed", "That pane is closed", "That session is closed"]);
 check("a page of the window stays", /terminal/.test(whyNotInto({ tab: "page" }, "o")));
 app.panes[0].zoomed = true;
@@ -50,7 +55,7 @@ check("a pane beside a zoomed one waits, its whole tab does not", /Unzoom/.test(
 reset();
 eq("the menus offer the sessions that can take it", [takers({ tab: "b" }).map((s) => s.id), takers({ tab: "f" }), takers({ pane: null })], [["o"], [], []]);
 app.spaces.splice(1, 1);
-eq("without one they say why", whyNowhere({ tab: "b" }), far);
+eq("without one they say why", whyNowhere({ tab: "b" }), MACHINES);
 app.spaces.splice(1);
 eq("or that there is none", whyNowhere({ tab: "b" }), "There is no other session");
 
@@ -63,6 +68,17 @@ eq("nothing held, nothing aimed at", heldInto(), null);
 holdInto({ tab: "b", home: "s", over: null });
 aim("o", 10);
 eq("a session under the pointer is the target", heldInto().over, "o");
+eq("one that is not drawn yet does not take a tab that hardly moved", [dropInto(13), heldInto(), seenInto("o")], [null, null, null]);
+holdInto({ tab: "b", home: "s", over: null });
+aim("o", 10);
+eq("one that came further waits for the draw", [dropInto(60), heldInto(), seenInto("s"), seenInto("o"), seenInto("o")], [null, null, null, { tab: "b", into: "o" }, null]);
+holdInto({ tab: "b", home: "s", over: null });
+aim("o", 10);
+seenInto("o");
+aim("o", 12);
+eq("a drawn one takes it at once", dropInto(13), { tab: "b", into: "o" });
+holdInto({ pane: "p9", home: "s", over: null });
+aim("o", 10);
 aim("far", 90);
 eq("the others do not take it away", heldInto().over, "o");
 aim("o", 40);
@@ -74,6 +90,9 @@ eq("nor is a row scrolled out of sight", heldInto().over, null);
 aim("o", 10, undefined, null);
 eq("a button found up ends it", heldInto(), null);
 
+// the sidebar has drawn what it is told to
+const seen = () => seenInto(heldInto().over);
+
 // the sidebar's own drag
 const all = (node) => [node, ...(node?.kids ?? []).flatMap((k) => (k?.calls ? all(k) : []))];
 const calls = (node, name) => node.calls.filter(([n]) => n === name).map((c) => c.at(-1));
@@ -84,25 +103,34 @@ const side = new Sidebar();
 side.init(undefined, cx);
 H.checking = () => false;
 let body;
-const draw = () => { body = side.render(cx); };
+const paint = () => { body = side.render(cx); };
+const draw = () => { paint(); later.splice(0).forEach((f) => f(cx)); };
 const press = (id) => { draw(); calls(by(body, id), "on_mouse_down").forEach((f) => f(ev(100, 123), cx)); };
 // rows are measured where they would be drawn
 const at = { "session-s": [40, 126], "session-o": [166, 36], "session-far": [250, 36], "session-rx01234567-1": [290, 36] };
-const go = (x, y, button) => {
+const go = (x, y, button, show = draw) => {
+  where = [x, y];
   for (const n of all(body)) {
     const [top, height] = at[calls(n, "id")[0]] ?? [0, 900];
     for (const f of calls(n, "on_window_mouse_move")) f({ ...ev(x, y, button), local_position: { x, y: y - top }, bounds: { x: 0, y: top, width: 250, height } }, cx);
   }
-  draw();
+  show();
 };
-const up = () => { for (const n of all(body)) for (const f of calls(n, "on_window_mouse_up")) f(ev(0, 0, null), cx); later.splice(0).forEach((f) => f(cx)); draw(); };
+let where;
+const up = () => { for (const n of all(body)) for (const f of calls(n, "on_window_mouse_up")) f(ev(...where, null), cx); later.splice(0).forEach((f) => f(cx)); draw(); };
 const marked = () => all(body).filter((n) => String(calls(n, "id")[0]).startsWith("space-")).filter((n) => by(n, "into-here")).map((n) => calls(n, "id")[0]);
 press("tab-b");
 go(102, 124);
 eq("a click that shakes holds nothing", heldInto(), null);
 go(100, 140);
+app.ran = [];
+go(100, 150);
+eq("a tab dragged in its own list leaves the keyboard to the terminal", app.ran, []);
 go(100, 180);
-eq("the session under a held tab is marked", marked(), ["space-o"]);
+eq("the session under a held tab is marked, and the sidebar has the keyboard for escape", [marked(), app.ran], [["space-o"], [["sidebar.keys"]]]);
+go(100, 150);
+eq("it is given back when the pointer leaves", [marked(), app.ran.at(-1)], [[], ["pane.focus", { pane: "p1" }]]);
+go(100, 180);
 app.ran = [];
 up();
 eq("a release moves the tab there", [jobs(), heldInto(), marked(), side.pressed], [[{ tab: "b", into: "o" }], null, [], null]);
@@ -115,6 +143,24 @@ for (const [name, end] of [["escape", () => { calls(by(body, "studio-presses"), 
   end();
   eq(`${name} moves nothing`, [jobs(), heldInto(), app.ran], [[], null, [["pane.focus", { pane: "p1" }]]]);
 }
+press("tab-b");
+go(100, 140);
+app.ran = [];
+at["session-o"] = [136, 66];
+go(100, 137, "left", () => {});
+up();
+eq("a release 13 px on, before the session was marked, moves nothing", [jobs(), heldInto()], [[], null]);
+press("tab-b");
+go(100, 140);
+go(100, 180, "left", () => {});
+for (const n of all(body)) for (const f of calls(n, "on_window_mouse_up")) f(ev(...where, null), cx);
+eq("a quick drop further on waits", jobs(), []);
+paint();
+eq("until the session is marked", [marked(), jobs()], [["space-o"], []]);
+later.splice(0).forEach((f) => f(cx));
+draw();
+eq("and is one move", [jobs(), marked()], [[{ tab: "b", into: "o" }], []]);
+at["session-o"] = [166, 36];
 press("tab-b");
 go(100, 140);
 app.ran = [];
@@ -136,9 +182,14 @@ const view = (props) => {
 app.answer = () => ({ code: 1, stdout: "", stderr: "no" });
 for (const it of [{ tab: "b" }, { pane: "p9" }]) {
   app.ran = [];
-  const v = view({ ...it, title: "it", at: { x: 100, y: 180 } });
+  let v = view({ ...it, title: "it", at: { x: 100, y: 180 } });
   eq("what is held is told to the sidebar", heldInto(), { ...it, home: "s", over: null });
   aim("o", 10);
+  v.drop(cx);
+  eq("a release before the session was marked waits for it", [jobs(), heldInto(), seenInto("o")], [[], null, { ...it, into: "o" }]);
+  v = view({ ...it, title: "it", at: { x: 100, y: 180 } });
+  aim("o", 10);
+  seen();
   check("the card names the session", JSON.stringify(v.render(cx), (k, x) => (typeof x === "function" ? undefined : x)).includes("Move to docs"));
   v.drop(cx);
   eq("a release there moves it", [jobs(), heldInto(), app.shared["dactyl.pull"]], [[{ ...it, into: "o" }], null, null]);
@@ -146,6 +197,7 @@ for (const it of [{ tab: "b" }, { pane: "p9" }]) {
 app.ran = [];
 let v = view({ tab: "b", title: "it", at: { x: 100, y: 180 } });
 aim("o", 10);
+seen();
 v.key({ key: "escape" }, cx);
 v.drop(cx);
 eq("escape over a session moves nothing", [jobs(), heldInto()], [[], null]);
@@ -162,7 +214,10 @@ bar.init(undefined, cx);
 H.checking = () => false;
 bar.render(cx);
 const overSide = { ...ev(100, 180), local_position: { x: -300, y: 180 }, bounds: { x: 400, y: 0, width: 900, height: 52 } };
-const hold = () => { bar.tabDrag.press("a", "s", { x: 500, y: 26 }); bar.dragTab(overSide, cx); aim("o", 10); app.ran = []; };
+const hold = (show = seen) => { bar.tabDrag.press("a", "s", { x: 500, y: 26 }); bar.dragTab(overSide, cx); aim("o", 10); show(); app.ran = []; };
+hold(() => {});
+bar.dropTab(cx);
+eq("one from the bar waits for the mark too", [jobs(), heldInto(), seenInto("o")], [[], null, { tab: "a", into: "o" }]);
 hold();
 bar.dropTab(cx);
 eq("a tab let go from the bar on a session goes there", [jobs(), heldInto()], [[{ tab: "a", into: "o" }], null]);
@@ -179,7 +234,7 @@ const moving = (args) => {
   if (verb === "restore") {
     const { sent } = JSON.parse(app.files["/run/x/text"]);
     if (sent) put(sent.tab, sent.space);
-    return { code: 0, stdout: "", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ closed_sessions: app.left ?? [] }), stderr: "" };
   }
   const into = rest.find((a) => a.startsWith("--to=")).slice(13);
   const id = noun === "window" ? what.slice(7) : "new";
@@ -206,7 +261,20 @@ eq("the layout is told of a tab", command(app.calls[0]), ["window", "move", "win
 eq("the notice says where it went, and the view stays", [app.notes.map((n) => [n.title, n.body]), homes(), views()], [[["b moved to docs", undefined]], ["a page", "x b"], []]);
 moves.run("undo_move", live);
 await moves.line;
-eq("undo brings it back, the view stays", [homes(), views()], [["a page b", "x"], []]);
+eq("undo brings it back, the view stays", [homes(), views(), app.notes.length], [["a page b", "x"], [], 1]);
+moves = fresh();
+await moves.add({ tab: "b", into: "o" }, live);
+app.left = ["docs"];
+moves.run("undo_move", live);
+await moves.line;
+app.left = null;
+eq("an undo that closes the session it came back from says so", [app.notes.at(-1).title, app.notes.at(-1).body], ["Move undone", "docs had no other tab and closed"]);
+moves = fresh();
+await moves.add({ tab: "b", into: "o" }, live);
+app.answer = () => ({ code: 1, stdout: "", stderr: "rex: the session is closed\n" });
+moves.run("undo_move", live);
+await moves.line;
+eq("an undo with no session to go back to says so", [app.notes.at(-1).title, app.notes.at(-1).body], ["Not undone", "The session it came from is closed"]);
 moves = fresh();
 app.panes[1].name = "queue";
 await moves.add({ pane: "p9", into: "o" }, live);
@@ -224,7 +292,7 @@ await moves.line;
 eq("and back with undo", views(), [["space.select", { id: "o" }], ["tab.select", { id: "x" }]]);
 moves = fresh();
 for (const job of [{ tab: "b", into: "far" }, { tab: "r", into: "o" }, { pane: "p9", into: "gone" }]) await moves.add(job, live);
-eq("what cannot work is told, and the layout is not asked", [app.calls.length, app.notes.map((n) => [n.title, n.body, n.level])], [0, [["Tab not moved", far, "warning"], ["Tab not moved", far, "warning"], ["Pane not moved", "That session is closed", "warning"]]]);
+eq("what cannot work is told, and the layout is not asked", [app.calls.length, app.notes.map((n) => [n.title, n.body, n.level])], [0, [["Tab not moved", MACHINES, "warning"], ["Tab not moved", REX, "warning"], ["Pane not moved", "That session is closed", "warning"]]]);
 moves = fresh();
 moves.add({ tab: "b", into: "o" }, live);
 await moves.add({ tab: "a", into: "o" }, live);
@@ -242,7 +310,14 @@ moves.run("pane_to_session", live);
 eq("without an id it is the pane in view", app.shared["dactyl.palette.start"].into, { pane: "p1" });
 app.ran = [];
 moves.run("tab_to_session:f", live);
-eq("where it cannot go it says so", [app.ran, app.notes.at(-1).body], [[], far]);
+eq("where it cannot go it says so", [app.ran, app.notes.at(-1).body], [[], MACHINES]);
+app.focused = null;
+moves.run("tab_to_session", live);
+eq("with no pane in view it is the tab in view", app.shared["dactyl.palette.start"].into, { tab: "a" });
+app.spaces[0].tabs[0].active = false;
+moves.run("tab_to_session", live);
+moves.run("pane_to_session", live);
+eq("and without one each has its own words", app.notes.slice(-2).map((n) => [n.title, n.body]), [["Tab not moved", "No tab is open"], ["Pane not moved", "No pane is in view"]]);
 // the palette as a list of sessions
 const { default: Palette } = await load("palette.js");
 const open = (start) => { app.shared["dactyl.palette.start"] = start; app.props = { overlay: "o2" }; const p = new Palette(); p.init(undefined, cx); return p; };

@@ -312,7 +312,7 @@ eq("the notice can take it back", [note.title, note.action.name, noticeOf(note, 
 moves.run(`undo_move:${n1}`, cx);
 await moves.line;
 eq("its notice hears of it", app.shared["dactyl.move.undone"], n1);
-eq("undo hands the layout its old tabs", [last().slice(-2), JSON.parse(app.files["/run/x/text"]).of, app.notes.length], [["window", "restore"], "b", 1]);
+eq("undo hands the layout its old tabs", [last().slice(-3), JSON.parse(app.files["/run/x/text"]).of, app.notes.length], [["window", "restore", "--json"], "b", 1]);
 moves.run(`undo_move:${n1}`, cx);
 await moves.line;
 eq("only once", app.notes.at(-1).body, "That move is too long ago");

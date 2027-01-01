@@ -5,7 +5,7 @@ import { props, theme, run, spaces, panes, closeOverlay, checking, appHome, read
 import { room, boxesOf, aimAt, halfOf, closedUp, wasTab, inside, floating, holdPane, heldPane, placeBack, nameOf, homeOf, escaped, still } from "./dactyl-pull.js";
 import { pictureOf, treeOf, seenIn } from "./dactyl-picture.js";
 import { move } from "./dactyl-moves.js";
-import { heldInto, holdInto, whyNotInto } from "./dactyl-into.js";
+import { heldInto, holdInto, dropInto, whyNotInto } from "./dactyl-into.js";
 import { onPopover } from "./dactyl-look.js";
 import { paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
@@ -187,16 +187,17 @@ export default class DactylPull extends View {
       this.late = true;
       return;
     }
-    if (to.into && to.why) {
+    const into = to.into && dropInto();
+    if (to.into && (to.why || !into)) {
       this.end(cx);
-      return move({ ...this.held(), into: to.into });
+      return into && move(into);
     }
     const target = to.swap && panes().find((p) => p.terminal === to.over)?.pane;
     if (to.why || !(to.box || to.list) || (to.swap && !target)) return this.end(cx);
-    const job = to.into ? { ...this.held(), into: to.into } : to.swap ? { pane: this.pane, target } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
+    const job = into ? into : to.swap ? { pane: this.pane, target } : to.box ? { tab: this.tab, way: to.way, beside: to.over, shown: this.shown } : { pane: this.pane, shown: this.shown, back: this.back, after: (heldPane() ?? { after: placeBack(this.pane) }).after };
     if (this.full) {
       this.phase = "drop";
-      if (to.into) holdPane(null);
+      if (into) holdPane(null);
       holdInto(null);
       this.ticket = job.key = Date.now();
       this.fixed = to;
