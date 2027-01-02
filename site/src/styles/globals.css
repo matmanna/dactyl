@@ -641,12 +641,13 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
   z-index: 20;
   bottom: env(safe-area-inset-bottom);
   left: 0;
-  padding: 0 12px 46px 42px;
+  padding: 0 12px 66px 68px;
   pointer-events: none;
 }
 .dx-say .dx-star {
-  width: 244px;
+  width: min(290px, 100vw - 80px);
   margin: 0;
+  border-radius: 16px;
   pointer-events: auto;
   transform-origin: 4px calc(100% + 15px);
   animation: dx-say-in 380ms 160ms var(--dx-spring) backwards;
@@ -654,6 +655,26 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
 .dx-say .dx-star[data-phase='leaving'] {
   pointer-events: none;
   animation: dx-drop 150ms ease-in forwards;
+}
+.dx-say .dx-star a {
+  padding: 15px 40px 16px 50px;
+}
+.dx-say .dx-star a svg {
+  top: 24px;
+  left: 16px;
+}
+.dx-say strong {
+  font-size: 14.5px;
+  line-height: 20px;
+}
+.dx-say span {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dx-say button {
+  top: 10px;
+  right: 10px;
 }
 .dx-say button::after {
   content: '';
@@ -663,23 +684,34 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
 .dx-say-tail {
   position: absolute;
   top: calc(100% - 1px);
-  left: 6px;
+  left: 18px;
   overflow: visible;
   fill: var(--color-fd-popover);
   stroke: var(--color-fd-border);
 }
-.dx-snout {
+.dx-peek {
   position: absolute;
   bottom: 0;
   left: 0;
-  animation: dx-snout-in 420ms var(--dx-spring);
+  overflow: visible;
+  filter: drop-shadow(0 0 1px rgb(27 42 140 / 0.45)) drop-shadow(0 3px 8px rgb(27 42 140 / 0.3));
+  animation: dx-peek-in 420ms var(--dx-spring);
 }
-.dx-say[data-phase='leaving'] .dx-snout {
-  animation: dx-snout-out 150ms ease-in forwards;
+.dx-say[data-phase='leaving'] .dx-peek {
+  animation: dx-peek-out 150ms ease-in forwards;
+}
+@media (max-width: 359px) {
+  .dx-say .dx-star a {
+    padding-right: 10px;
+    padding-left: 42px;
+  }
+  .dx-say .dx-star a svg {
+    left: 12px;
+  }
 }
 /* the last links of a page can be scrolled clear of it */
 body:has(.dx-say) #nd-page {
-  padding-bottom: 130px;
+  padding-bottom: 168px;
 }
 @keyframes dx-say-in {
   from {
@@ -687,12 +719,12 @@ body:has(.dx-say) #nd-page {
     transform: scale(0.7);
   }
 }
-@keyframes dx-snout-in {
+@keyframes dx-peek-in {
   from {
     transform: translate(-100%, 40%) rotate(-20deg);
   }
 }
-@keyframes dx-snout-out {
+@keyframes dx-peek-out {
   to {
     transform: translate(-100%, 40%);
   }

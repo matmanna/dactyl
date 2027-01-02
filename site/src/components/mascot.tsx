@@ -170,21 +170,27 @@ export function Mascot({ size = 160, label = 'Dactyl, a small pterodactyl' }: { 
   );
 }
 
-// the beak alone, for an edge it can look out from
-export function Snout() {
+// the head alone, for an edge it can look out from
+export function Peek() {
   const id = useId();
   return (
-    <svg className="dx-snout" viewBox="40 20 24 36" width="46" height="69" aria-hidden="true">
+    <svg className="dx-peek" viewBox="22 10 42 50" width="84" height="100" aria-hidden="true">
       <defs>
-        <linearGradient id={id} x1="60" y1="24" x2="40" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#6C93FF" />
-          <stop offset=".6" stopColor="#B7A8FF" />
-          <stop offset="1" stopColor="#FFB3A1" />
+        <linearGradient id={`${id}w`} x1="54" y1="10" x2="18" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset=".5" stopColor="#FBFAFF" />
+          <stop offset=".8" stopColor="#E6DEFF" />
+          <stop offset="1" stopColor="#FFD9CC" />
+        </linearGradient>
+        <linearGradient id={`${id}e`} x1="34" y1="29" x2="32" y2="37.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#1A2478" />
+          <stop offset="1" stopColor="#4A5BD6" />
         </linearGradient>
       </defs>
-      <g transform="rotate(-14 40 56)">
-        <path d="M45 38L57 38.2Q54.6 40.4 55.8 43.2L45 43Z" fill="#1A2478" />
-        <path d={BODY} fill={`url(#${id})`} />
+      <g transform="rotate(-8 22 60)">
+        <path d="M45 38L57 38.2Q54.6 40.4 55.8 43.2L45 43Z" fill="#4A5BD6" />
+        <path d={BODY} fill={`url(#${id}w)`} />
+        <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
       </g>
     </svg>
   );

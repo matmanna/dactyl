@@ -5,7 +5,7 @@ import { usePathname } from 'fumadocs-core/framework';
 import { useSidebar } from 'fumadocs-ui/components/sidebar/base';
 import { track } from '@/lib/analytics';
 import { repo, xProfile } from '@/lib/shared';
-import { Mascot, Snout } from './mascot';
+import { Mascot, Peek } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
@@ -139,7 +139,7 @@ export function StarBubble() {
   if (phase === 'off' || mode !== 'drawer') return null;
   return (
     <div className="dx-say" data-phase={phase}>
-      <Snout />
+      <Peek />
       <div className="dx-star" {...motion}>
         <StarLink from="bubble" />
         <Dismiss />
