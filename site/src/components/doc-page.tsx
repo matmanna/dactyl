@@ -3,7 +3,6 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layo
 import { unstable_notFound } from 'waku/router/server';
 import { source } from '@/lib/source';
 import { getMDXComponents } from '@/components/mdx';
-import { PageEnd } from '@/components/star-prompts';
 
 export async function DocPage({ slugs }: { slugs: string[] }) {
   const page = source.getPage(slugs);
@@ -12,7 +11,7 @@ export async function DocPage({ slugs }: { slugs: string[] }) {
   const { body: MDX, toc } = await page.data.load();
   const title = slugs.length === 0 ? 'Dactyl' : `${page.data.title} | Dactyl`;
   return (
-    <DocsPage toc={toc} slots={{ footer: PageEnd }}>
+    <DocsPage toc={toc}>
       <title>{title}</title>
       {page.data.title && slugs.length > 0 ? <DocsTitle>{page.data.title}</DocsTitle> : null}
       {page.data.description ? <DocsDescription>{page.data.description}</DocsDescription> : null}

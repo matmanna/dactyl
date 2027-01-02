@@ -169,3 +169,23 @@ export function Mascot({ size = 160, label = 'Dactyl, a small pterodactyl' }: { 
     </svg>
   );
 }
+
+// the beak alone, for an edge it can look out from
+export function Snout() {
+  const id = useId();
+  return (
+    <svg className="dx-snout" viewBox="40 20 24 36" width="46" height="69" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="60" y1="24" x2="40" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#6C93FF" />
+          <stop offset=".6" stopColor="#B7A8FF" />
+          <stop offset="1" stopColor="#FFB3A1" />
+        </linearGradient>
+      </defs>
+      <g transform="rotate(-14 40 56)">
+        <path d="M45 38L57 38.2Q54.6 40.4 55.8 43.2L45 43Z" fill="#1A2478" />
+        <path d={BODY} fill={`url(#${id})`} />
+      </g>
+    </svg>
+  );
+}

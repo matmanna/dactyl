@@ -486,12 +486,6 @@ button[data-theme-toggle] {
   transform-origin: 18px calc(100% + 5px);
   animation: dx-star-in 320ms var(--dx-spring);
 }
-.dx-star-page {
-  order: 0;
-  margin: 0;
-  box-shadow: none;
-  animation: none;
-}
 .dx-star a {
   display: block;
   padding: 10px 30px 10px 36px;
@@ -638,6 +632,69 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
 @keyframes dx-nudge {
   40% {
     transform: translateY(2px) scale(0.92);
+  }
+}
+
+/* the same note on a phone, said from the corner */
+.dx-say {
+  position: fixed;
+  z-index: 20;
+  bottom: env(safe-area-inset-bottom);
+  left: 0;
+  padding: 0 12px 46px 42px;
+  pointer-events: none;
+}
+.dx-say .dx-star {
+  width: 244px;
+  margin: 0;
+  pointer-events: auto;
+  transform-origin: 4px calc(100% + 15px);
+  animation: dx-say-in 380ms 160ms var(--dx-spring) backwards;
+}
+.dx-say .dx-star[data-phase='leaving'] {
+  pointer-events: none;
+  animation: dx-drop 150ms ease-in forwards;
+}
+.dx-say button::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+.dx-say-tail {
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 6px;
+  overflow: visible;
+  fill: var(--color-fd-popover);
+  stroke: var(--color-fd-border);
+}
+.dx-snout {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  animation: dx-snout-in 420ms var(--dx-spring);
+}
+.dx-say[data-phase='leaving'] .dx-snout {
+  animation: dx-snout-out 150ms ease-in forwards;
+}
+/* the last links of a page can be scrolled clear of it */
+body:has(.dx-say) #nd-page {
+  padding-bottom: 130px;
+}
+@keyframes dx-say-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes dx-snout-in {
+  from {
+    transform: translate(-100%, 40%) rotate(-20deg);
+  }
+}
+@keyframes dx-snout-out {
+  to {
+    transform: translate(-100%, 40%);
   }
 }
 
