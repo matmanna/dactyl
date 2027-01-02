@@ -635,6 +635,131 @@ div:has(+ .dx-star[data-phase='on']) > a[aria-label='GitHub'] svg {
   }
 }
 
+/* the same note on a phone, said from the corner */
+.dx-say {
+  position: fixed;
+  z-index: 20;
+  bottom: env(safe-area-inset-bottom);
+  left: 0;
+  padding: 0 12px 58px 54px;
+  pointer-events: none;
+}
+.dx-say .dx-star {
+  width: min(290px, 100vw - 66px);
+  margin: 0;
+  border-radius: 16px;
+  pointer-events: auto;
+  transform-origin: 4px calc(100% + 15px);
+  animation: dx-say-in 380ms 160ms var(--dx-spring) backwards;
+}
+.dx-say .dx-star[data-phase='leaving'] {
+  pointer-events: none;
+  animation: dx-drop 150ms ease-in forwards;
+}
+.dx-say .dx-star a {
+  padding: 15px 40px 16px 50px;
+}
+.dx-say .dx-star a svg {
+  top: 24px;
+  left: 16px;
+}
+.dx-say strong {
+  font-size: 14.5px;
+  line-height: 20px;
+}
+.dx-say span {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dx-say button {
+  top: 10px;
+  right: 10px;
+}
+.dx-say button::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+.dx-say-tail {
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 27px;
+  overflow: visible;
+  fill: var(--color-fd-popover);
+  stroke: var(--color-fd-border);
+}
+.dx-peek {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  overflow: visible;
+  filter: drop-shadow(0 0 1px rgb(27 42 140 / 0.45)) drop-shadow(0 3px 8px rgb(27 42 140 / 0.3));
+  animation: dx-peek-in 420ms var(--dx-spring);
+}
+.dx-say[data-phase='leaving'] .dx-peek {
+  animation: dx-peek-out 150ms ease-in forwards;
+}
+@media (max-width: 359px) {
+  .dx-say .dx-star a {
+    padding-right: 10px;
+    padding-left: 42px;
+  }
+  .dx-say .dx-star a svg {
+    left: 12px;
+  }
+}
+/* the last links of a page can be scrolled clear of it */
+body:has(.dx-say) #nd-page {
+  padding-bottom: 160px;
+}
+.dx-peek-heart,
+.dx-peek-arm,
+.dx-peek-far {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dx-squeeze 700ms 620ms ease-in-out 2;
+}
+.dx-peek-arm {
+  transform-origin: 0 20%;
+  animation-name: dx-hug;
+}
+.dx-peek-far {
+  transform-origin: 100% 0;
+  animation-name: dx-hold;
+}
+@keyframes dx-squeeze {
+  50% {
+    transform: scale(0.9, 1.06);
+  }
+}
+@keyframes dx-hug {
+  50% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes dx-hold {
+  50% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes dx-say-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes dx-peek-in {
+  from {
+    transform: translate(-100%, 40%) rotate(-20deg);
+  }
+}
+@keyframes dx-peek-out {
+  to {
+    transform: translate(-100%, 40%);
+  }
+}
+
 /* after the install command is copied */
 .dx-copied {
   position: fixed;

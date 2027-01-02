@@ -5,7 +5,7 @@ import { usePathname } from 'fumadocs-core/framework';
 import { useSidebar } from 'fumadocs-ui/components/sidebar/base';
 import { track } from '@/lib/analytics';
 import { repo, xProfile } from '@/lib/shared';
-import { Mascot } from './mascot';
+import { Mascot, Peek } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
 
@@ -37,7 +37,7 @@ function endNote() {
   document.dispatchEvent(new Event(END_NOTE));
 }
 
-function starred(from: 'card' | 'note' | 'icon') {
+function starred(from: 'card' | 'note' | 'icon' | 'bubble') {
   track('star link clicked', { from });
   endNote();
 }
@@ -62,13 +62,24 @@ function usePhase() {
   return { phase, show: () => setPhase('on'), leave, motion };
 }
 
-export function StarNote() {
-  const { mode, collapsed } = useSidebar();
+function StarLink({ from }: { from: 'note' | 'bubble' }) {
+  return (
+    <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred(from)}>
+      <Star size={20} />
+      <strong>
+        Star <u>Dactyl on GitHub</u>
+      </strong>
+      <span>Any support is appreciated :)</span>
+    </a>
+  );
+}
+
+function useNote(ready: boolean) {
   const pathname = usePathname();
   const { phase, show, leave, motion } = usePhase();
 
   useEffect(() => {
-    if (mode !== 'full' || collapsed) return;
+    if (!ready) return;
 
     const timer = setTimeout(() => {
       if (answered) return;
@@ -79,36 +90,63 @@ export function StarNote() {
       show();
     }, WAIT);
     return () => clearTimeout(timer);
-  }, [pathname, mode, collapsed]);
+  }, [pathname, ready]);
 
   useEffect(() => {
     document.addEventListener(END_NOTE, leave);
     return () => document.removeEventListener(END_NOTE, leave);
   }, []);
 
+  return { phase, motion };
+}
+
+function Dismiss() {
+  return (
+    <button
+      type="button"
+      aria-label="dismiss"
+      onClick={() => {
+        track('star note dismissed');
+        endNote();
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
+    </button>
+  );
+}
+
+export function StarNote() {
+  const { mode, collapsed } = useSidebar();
+  const { phase, motion } = useNote(mode === 'full' && !collapsed);
+
   if (phase === 'off' || mode !== 'full') return null;
   return (
     <div className="dx-star" {...motion}>
-      <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
-        <Star size={20} />
-        <strong>
-          Star <u>Dactyl on GitHub</u>
-        </strong>
-        <span>Any support is appreciated :)</span>
-      </a>
-      <button
-        type="button"
-        aria-label="dismiss"
-        onClick={() => {
-          track('star note dismissed');
-          endNote();
-        }}
-      >
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </svg>
-      </button>
+      <StarLink from="note" />
+      <Dismiss />
       <i className="dx-star-caret" />
+    </div>
+  );
+}
+
+// a phone has no sidebar to put the note in
+export function StarBubble() {
+  const { mode } = useSidebar();
+  const { phase, motion } = useNote(mode === 'drawer');
+
+  if (phase === 'off' || mode !== 'drawer') return null;
+  return (
+    <div className="dx-say" data-phase={phase}>
+      <Peek />
+      <div className="dx-star" {...motion}>
+        <StarLink from="bubble" />
+        <Dismiss />
+        <svg className="dx-say-tail" viewBox="0 0 26 17" width="26" height="17" aria-hidden="true">
+          <path d="M8 0C8 7 5 12 1 15.5C10 15.5 18 10 22 0" />
+        </svg>
+      </div>
     </div>
   );
 }
