@@ -5,6 +5,8 @@ import { usePathname } from 'fumadocs-core/framework';
 import { useSidebar } from 'fumadocs-ui/components/sidebar/base';
 import { track } from '@/lib/analytics';
 import { repo, xProfile } from '@/lib/shared';
+import { t } from '@/lib/i18n';
+import { useLang } from '@/lib/use-lang';
 import { Mascot, Peek } from './mascot';
 
 type Phase = 'off' | 'on' | 'leaving';
@@ -63,13 +65,20 @@ function usePhase() {
 }
 
 function StarLink({ from }: { from: 'note' | 'bubble' }) {
+  const lang = useLang();
   return (
     <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred(from)}>
       <Star size={20} />
       <strong>
-        Star <u>Dactyl on GitHub</u>
+        {lang === 'en' ? (
+          <>
+            Star <u>Dactyl on GitHub</u>
+          </>
+        ) : (
+          <u>{t(lang, 'star.title')}</u>
+        )}
       </strong>
-      <span>Any support is appreciated :)</span>
+      <span>{t(lang, 'star.note')}</span>
     </a>
   );
 }
@@ -152,6 +161,7 @@ export function StarBubble() {
 }
 
 export function CopyCard() {
+  const lang = useLang();
   const { phase, show, leave, motion } = usePhase();
   const card = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLElement | null>(null);
@@ -208,22 +218,22 @@ export function CopyCard() {
             <Mascot size={64} />
           </div>
           <div className="dx-copied-text">
-            <strong>Copied. Paste it in a terminal.</strong>
+            <strong>{t(lang, 'copied.title')}</strong>
             <p>
-              If the install gives you trouble, message{' '}
+              {t(lang, 'copied.trouble')}{' '}
               <a href={xProfile} target="_blank" rel="noreferrer noopener" onClick={() => track('help link clicked', { to: 'x' })}>
-                @matmanna on X
+                {t(lang, 'copied.x')}
               </a>{' '}
-              or{' '}
+              {t(lang, 'copied.or')}{' '}
               <a href={`${repo}/issues/new`} target="_blank" rel="noreferrer noopener" onClick={() => track('help link clicked', { to: 'issue' })}>
-                open an issue
+                {t(lang, 'copied.issue')}
               </a>
-              . A star on GitHub is appreciated.
+              {t(lang, 'copied.after')}
             </p>
           </div>
           <div className="dx-copied-actions">
             <button type="button" onClick={dismiss}>
-              Dismiss
+              {t(lang, 'copied.dismiss')}
             </button>
             <a
               href={repo}
@@ -235,7 +245,7 @@ export function CopyCard() {
               }}
             >
               <Star size={14} />
-              Star on GitHub
+              {t(lang, 'copied.star')}
             </a>
           </div>
         </div>

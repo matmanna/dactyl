@@ -1,0 +1,98 @@
+---
+title: はじめに
+description: Dactyl に必要なもの、初回の起動、ターミナルとエージェントの開き方、困ったときとアンインストール
+---
+
+## 必要なもの [#what-you-need]
+
+- x86_64 または 64 ビット ARM（aarch64）の Linux。Raspberry Pi では 64 ビット版のシステムが必要です
+  - ウィンドウには：glibc 2.35 以降、Wayland か x11、Vulkan ドライバー。ほかのレンダラーはありません
+    - gpu がない場合は、mesa のソフトウェアドライバー（lavapipe）が描画します。軽快さは期待しないでください
+    - すりガラスのぼかしはコンポジター次第です。niri ではウィンドウルールが必要です
+  - サーバーに gpu は要りません
+  - 一行コマンドでのインストールには：`curl`、`tar`、`xz`、`bash`、`python3`、`ssh-keygen`
+- macOS：Apple シリコン、macOS 12 以降、Rosetta 上で動いていないターミナル
+  - Apple のコマンドラインツール（`xcode-select --install` で入ります）。python 3 も含まれます
+- Windows：x86_64。`ssh-keygen` のために OpenSSH クライアント
+- NixOS：flake は `github:matmanna/dactyl` で、x86_64 と aarch64 向けです
+  - `nix run github:matmanna/dactyl` でインストールせずに試せます。[モジュール](https://github.com/matmanna/dactyl#install)で構成に組み込めます。パッケージ `dactyl.packages.${system}.default` でも同じです
+  - ほかの Linux で Nix を使うと、ウィンドウがグラフィックドライバーを見つけられません。そのシステム用のパッケージか、一行コマンドのインストールを使ってください
+
+[macOS と Windows にないもの](/compare#feature-by-feature)
+
+## 1. 自分の居場所にする [#1-make-yourself-at-home]
+
+![テーマとレイアウトを選べるようこそ画面](/img/welcome.webp)
+
+- [インストール](/#install)して、アプリメニューかスタートメニューから Dactyl を開きます。macOS では `Dactyl.app` はホームフォルダーの Applications フォルダーにあり、Spotlight からも開けます
+- Herdr や Rex からの移行ですか？ セッション、テーマ、ショートカットを引き継げます。Dactyl がこのコンピューターで Herdr、Rex、Ghostty を見つけると、最初のページは `bring your setup`（設定を持ち込む）になります
+  - 見つけたものを一覧にします：セッション、テーマとフォント、ショートカット、マシン、プラグイン。`choose`（選ぶ）でその中から選べます
+  - Rex で動いているセッションは `live`（ライブ）のままにして、向こうで動かしながらここに表示するか、`new shells`（新しいシェル）としてコピーできます
+  - `start fresh`（新しく始める）で飛ばせます。あとから設定で取り込めます
+  - [それぞれから引き継がれるもの](/setups#bring-your-herdr-or-rex-setup-over)
+- `make it yours`（自分好みにする）：マウスでテーマを選ぶか、`tab` でカードに移動して `left` と `right` を使います。操作に合わせてウィンドウが変わります
+  - `add your own`（自分のを追加）では、Ghostty のテーマや自分の配色を取り込めます
+  - サイドバーは最初は隠れています。常に表示するなら左か右を選び、タブバーは上か下に置きます。同じ項目は設定にもあります
+- `done`（完了）を押すと、最初のターミナル、または持ち込んだセッションが開きます
+- 動きを減らすには：コマンドパレットを開いて `reduce motion`（視差効果を減らす）を実行し、`on`（オン）を選びます。settings > appearance（設定 > 外観）にもあります。初期値は `follow system`（システムに合わせる）です
+
+## 2. ターミナルを開いてエージェントを起動する [#2-open-terminals-and-start-an-agent]
+
+- `ctrl-shift-d` で右に分割、`ctrl-alt-d` で下に分割します
+- 一方のペインでコーディングエージェントを起動し、もう一方はシェルのままにします
+- Linux と macOS では、`dactyl browser localhost:3000` で、作業中のページが隣の[ブラウザーペイン](/browser)に表示されます
+- `ctrl-shift-n` で別のセッションを始めます。`ctrl-shift-b` でサイドバーを表示します。各セッションは一行で、中で動いているもののアイコンが付きます
+
+## 3. ウィンドウを閉じる [#3-close-the-window]
+
+- `ctrl-alt-shift-w` で、確認のうえ閉じます
+- もう一度 Dactyl を開きます。ターミナルはそのままで、実行中だったものは動き続けています
+
+## 4. 対応が必要なエージェントを確認する [#4-see-which-agent-needs-you]
+
+- `ctrl-shift-.` で activity（アクティビティ）を表示します：対応が必要、作業中、または終わったばかりのエージェントです。[そこから返事できます](/agents#activity)
+- ブロックされたエージェントは、画面の隅にも通知を出します
+
+## 5. コマンドを探す [#5-find-a-command]
+
+- `ctrl-shift-p` でコマンドパレットを開きます。すべてのコマンドがショートカット付きで並びます
+- パレットで `:` を入力すると、テーマと見た目の設定が並びます
+- ようこそ画面もここから開けます：`welcome` と入力します
+
+Dactyl を二回目に開くと、[匿名のテレメトリー](/settings#telemetry)を共有するかどうかを一度だけ尋ねます。同意しない限り、何も送信されません。
+
+次は：[すべてのショートカット](/keys)、[エージェント](/agents)、[設定](/settings)。
+
+## 質問する [#ask-a-question]
+
+- 質問、バグ、アイデアは [issue を作成](https://github.com/matmanna/dactyl/issues)してください。バグの場合は、settings > about（設定 > このアプリについて）の `Debug details`（デバッグ情報）でバージョン情報をコピーして貼り付けられます
+- セキュリティの問題は[非公開の報告](https://github.com/matmanna/dactyl/security/advisories/new)で送ってください
+
+## アンインストール [#uninstall]
+
+先にウィンドウを閉じます。一行コマンドでインストールした Linux と macOS では：
+
+```sh
+sh ~/.local/share/dactyl/uninstall.sh
+```
+
+- ウィンドウ、Dactyl のファイル、メニュー項目、作成した `dactyl` と `rex` のコマンドのリンク、再開サービス、Claude Code と Bob の設定に入れたフックを削除します
+  - 追加した[プラグイン](/plugins)も削除されます。`~/.config/dactyl` は、`init.lua` とプラグインの一覧を含めて残ります
+  - あなたが変更したフックやサービスのファイルは残し、その旨を表示します
+- 実行中のターミナルを持つ dactyl-core と、`~/.herdr-app-dactyl` のウィンドウ設定は残ります
+- `--all` はその二つも削除します。サーバーを停止するため中のターミナルはすべて終了します。実行前に確認します。`~/.config/dactyl-core` にある dactyl-core 自体の設定は残ります
+
+Windows では次を実行します。末尾の `-All` は上の `--all` と同じ働きで、こちらも先に確認します：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"
+```
+
+パッケージは入れた方法で削除します。削除してもホームフォルダーには触れないので、先に settings > agents（設定 > エージェント）のスイッチをオフにしてください。フックが削除され、再開サービスが止まります。
+
+| インストール方法 | 削除方法 |
+| --- | --- |
+| apt | `sudo apt remove dactyl dactyl-window` |
+| dnf | `sudo dnf remove dactyl dactyl-window` |
+| `nix profile` | `nix profile remove dactyl`、または `nix profile list` に表示される名前 |
+| NixOS または Home Manager のモジュール | 構成から `programs.dactyl.enable = true` を削除して再ビルド |

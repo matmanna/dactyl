@@ -1907,3 +1907,13 @@ body:has(.dx-say) #nd-page {
     min-width: 34rem;
   }
 }
+
+.dx-notice {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+}
+.dx-notice a {
+  color: var(--color-fd-foreground);
+  text-decoration: underline;
+}

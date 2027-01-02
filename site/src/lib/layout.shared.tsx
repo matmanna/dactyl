@@ -1,4 +1,5 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
+import { urlIn } from './i18n';
 import { appName, repo, xProfile } from './shared';
 
 const github = (
@@ -19,7 +20,7 @@ const bluesky = (
   </svg>
 );
 
-export function baseOptions(): BaseLayoutProps {
+export function baseOptions(lang = 'en'): BaseLayoutProps {
   return {
     nav: {
       title: (
@@ -28,7 +29,7 @@ export function baseOptions(): BaseLayoutProps {
           <span>{appName}</span>
         </span>
       ),
-      url: '/',
+      url: urlIn(lang, '/'),
     },
     links: [
       { type: 'icon', label: 'GitHub', text: 'GitHub', url: repo, icon: github, external: true },

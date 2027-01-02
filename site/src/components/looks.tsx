@@ -1,6 +1,8 @@
 'use client';
 
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { t } from '@/lib/i18n';
+import { useLang } from '@/lib/use-lang';
 import { Deck, type Program } from './program-deck';
 import { PROGRAMS, drawn } from './program-icons';
 import { type Divider, type Rect, type Side, type Tree, insert, leaves, move, place, remove, setRatio, zoneAt, zoneRect } from './window-layout';
@@ -311,6 +313,7 @@ function Palette({ commands, close }: { commands: [string, () => void][]; close:
 const wide = () => !matchMedia('(max-width: 640px)').matches;
 
 export function Looks() {
+  const lang = useLang();
   const [look, setLook] = useState('dark');
   const [glass, setGlass] = useState(false);
   const [state, setState] = useState(START);
@@ -1015,7 +1018,7 @@ export function Looks() {
         </label>
       </fieldset>
       <figcaption>
-        drag a pane by its header, pull the gap between two, or press the eye to find the agent that is waiting
+        {t(lang, 'looks.hint')}
         {changed && (
           <button
             type="button"
@@ -1029,7 +1032,7 @@ export function Looks() {
               setMenu(null);
             }}
           >
-            reset simulation
+            {t(lang, 'looks.reset')}
           </button>
         )}
       </figcaption>

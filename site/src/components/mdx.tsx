@@ -8,13 +8,14 @@ import { Faq } from './faq';
 import { InstallBlock } from './install-block';
 import { Keys } from './keys';
 import { Looks } from './looks';
+import { t } from '@/lib/i18n';
 
-export function getMDXComponents(components?: MDXComponents) {
+export function getMDXComponents(components?: MDXComponents, lang = 'en') {
   return {
     ...defaultMdxComponents,
     ResumeDiagram,
     Keys,
-    Hero,
+    Hero: () => <Hero tagline={t(lang, 'hero.tagline')} />,
     S,
     Released,
     Clip,

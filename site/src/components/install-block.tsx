@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { track } from '@/lib/analytics';
+import { t } from '@/lib/i18n';
+import { useLang } from '@/lib/use-lang';
 
 // add a target here when https://get.dactyl.fly/releases/core/latest.json lists it
 const PUBLISHED: string[] = ['linux-x86_64', 'linux-aarch64', 'macos-aarch64', 'windows-x86_64'];
@@ -41,6 +43,7 @@ const MISSING = BUILDS.filter((b) => !PUBLISHED.includes(`${b.system}-${b.arch}`
 export function InstallBlock() {
   const [system, setSystem] = useState('linux');
   const [copied, setCopied] = useState(false);
+  const lang = useLang();
 
   useEffect(() => {
     const found = /windows/i.test(navigator.userAgent) ? 'windows' : /macintosh/i.test(navigator.userAgent) ? 'macos' : '';
@@ -61,7 +64,7 @@ export function InstallBlock() {
   return (
     <figure className="dx-install not-prose">
       <div className="dx-install-bar">
-        <span className="dx-install-title">install the beta:</span>
+        <span className="dx-install-title">{t(lang, 'install.title')}</span>
         <div className="dx-install-tabs" role="tablist" aria-label="system">
           {WAYS.map(({ id, label }) => (
             <button key={id} type="button" role="tab" aria-selected={id === system} onClick={() => setSystem(id)}>

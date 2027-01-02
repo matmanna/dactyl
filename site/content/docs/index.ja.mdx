@@ -1,0 +1,207 @@
+---
+title: ホーム
+---
+
+<Hero />
+
+<Looks />
+
+## インストール [#install]
+
+<InstallBlock />
+
+次は[はじめに](/start)へ。Herdr や Rex からの移行ですか？[いまの設定は引き継げます](#bring-over)。
+
+## できること [#what-it-does]
+
+- ウィンドウを閉じても、サーバーを再起動しても、ターミナルは動き続けます
+- [activity（アクティビティ）](/agents#activity)（<Keys>ctrl-shift-.</Keys>）は、対応が必要、作業中、または終わったばかりのエージェントを一覧にします（エージェントが状態を報告する場合）。ペインを開かずに、そこで返事できるものもあります
+- 一つのサイドバーに、このコンピューターと [ssh で接続するマシン](/setups#another-computer-over-ssh)のセッションがまとまります
+- 再起動などでプログラムが失われても、再開方法を報告していたか、[再起動ルール](/agents#relaunch-rules)があれば、もう一度起動します。Linux と macOS では、Claude Code は[フック](/agents#claude-code-hook)で報告します
+- Rex のショートカット、コマンドライン、Lua スクリプトは[一部が使えます](/compare#feature-by-feature)
+
+ベータ版です。足りないものは[ロードマップ](/roadmap)にまとめています。
+
+## よくある質問 [#frequently-asked-questions]
+
+### 大事なこと [#the-important-stuff]
+
+<Accordions>
+
+<Accordion id="free" title="本当に無料の無料ですか？">
+
+はい！ タダのビールは最高です
+
+MIT ライセンスで、`core/` は Apache-2.0 です。
+
+</Accordion>
+
+<Accordion id="herdr-paint" title="翼竜の着ぐるみを着た Herdr にすぎないのでは？">
+
+一部はそうです。Herdr はオープンソースの土台で、Dactyl はそのウィンドウアプリと、サーバーのフォークの上で動きます。その上に、再起動ルール、レイアウトと mod、Rex のコマンドラインと Lua スクリプトが加わります。単独で使える部分は[構成例](/setups)にあります。
+
+</Accordion>
+
+<Accordion id="ready" title="ふだん使う唯一のターミナルにできますか？">
+
+できます。タブ、分割、検索、テーマ、ssh 経由のマシンがあり、ウィンドウを閉じても実行中のものは動き続けます。
+
+まだベータ版です。システムごとの機能は[比較](/compare)に、今後の予定は[ロードマップ](/roadmap)にあります。
+
+</Accordion>
+
+<Accordion id="no-agents" title="エージェントを持たない人間です。使ってもいいですか？">
+
+いいです。分割、タブ、生き続けるセッションを備えたターミナルです。エージェントの状態を示す点が静かなだけです。
+
+</Accordion>
+
+</Accordions>
+
+### インストールについて [#installing]
+
+<Accordions>
+
+<Accordion id="systems" title="自分のコンピューターで動きますか？">
+
+Linux、macOS、Windows で動きます：[各システムに必要なもの](/start#what-you-need)。macOS と Windows には[ない部分があります](/compare#feature-by-feature)。
+
+</Accordion>
+
+<Accordion id="bring-over" title="Herdr か Rex を使っています。いまの環境は持っていけますか？">
+
+Linux と macOS なら持っていけます。初回の起動でそれらを見つけ、選んだものをコピーします：
+
+- Herdr のウィンドウ版から：セッション、タブ、分割（新しいシェルとして）、サイドバーのグループ、テーマ、フォント、変更したショートカット、ssh のマシン
+- ターミナルで使う Herdr から：セッション、タブ、分割（新しいシェルとして）、一部のテーマ、ssh のマシン
+- Rex から：セッション（動いたまま、または新しいシェルとして）、ターミナルの配色、プラグイン、ssh のマシン。`init.lua` はそのまま使われます
+
+Herdr と Rex のファイルは読み取るだけです。スキップしましたか？ settings > about（設定 > このアプリについて）に `Copy from Herdr`（Herdr からコピー）と `Copy from Rex`（Rex からコピー）があり、コピーを戻すこともできます。[引き継がれるもの、引き継がれないもの](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="update" title="どうやって更新しますか？">
+
+一行コマンドでインストールした場合は `dactyl update`。パッケージは apt、dnf、nix が更新します。
+
+</Accordion>
+
+<Accordion id="everyone" title="コンピューターの全ユーザーにインストールされますか？">
+
+一行コマンドのインストールは一人のユーザー向けです。apt と dnf のパッケージはシステム全体向けです。
+
+</Accordion>
+
+<Accordion id="remove" title="どうやって削除しますか？">
+
+インストール方法ごとのコマンドは[アンインストール](/start#uninstall)にあります。
+
+</Accordion>
+
+</Accordions>
+
+### Rex を使っている方へ [#rex-people]
+
+<Accordions>
+
+<Accordion id="rex-server" title="Dactyl から Rex サーバーに接続できますか？">
+
+ssh 経由でできます。そのセッションはサイドバーのサーバー名の下に表示され、分割と名前は双方向に反映されます。[方法と、足りないもの](/setups#a-rex-server)
+
+</Accordion>
+
+<Accordion id="rex-clients" title="Rex のアプリから Dactyl に接続できますか？ スマートフォンからでも？">
+
+実験的ですが、できます。ssh 経由で Linux か macOS のコンピューターに接続します。初期状態はオフです。ブリッジが、あなたの Dactyl のターミナルを使って Rex のサーバー api に応答します。[方法と、足りないもの](/setups#with-rexs-app)
+
+</Accordion>
+
+<Accordion id="rex-integrations" title="Rex のスクリプト、skill、mcp サーバーはそのまま使えますか？">
+
+一部は使えます。
+
+- スクリプト：`dactyl` は Rex のコマンドを受け付け、ほとんどは完全に対応しています
+- lua：Rex の api の大部分が、完全または部分的に動きます。`luajit` か `lua5.1` が必要です
+- skill：`dactyl skill setup` で Dactyl 版を入れます。Rex の skill ファイルはそのまま残り、それらは `rex` を呼びます
+- mcp：Rex のドキュメントには[コミュニティの mcp サーバー](https://www.superlogical.com/rex/docs/community/community-mcp.md)が一つ載っています。ドキュメントと discord を検索するもので、ターミナルには一切触れません。Dactyl 自身の mcp サーバーはまだ初期段階です。dactyl-core を操作するため、接続したアプリはターミナルを読み書きできます
+- 件数は[比較](/compare)にあります
+
+Linux と macOS では、`PATH` にほかの `rex` がなければ、インストーラーがすでに `dactyl` を `rex` としてリンクしています。両方入っている場合は、[小さな `rex` スクリプト](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/README.md#as-rex-beside-a-real-rex)で、`rex` を呼ぶものを Dactyl に回せます。
+
+</Accordion>
+
+<Accordion id="rex-blocks" title="Rex のブロックも一緒に引っ越せますか？">
+
+できます（実験的）。Lua で書いたカスタムブロックは Dactyl のターミナルで動き、git リポジトリのプラグインも動きます。多少の修正は必要になるでしょう。[方法と、足りないもの](/plugins#coming-from-rex)
+
+</Accordion>
+
+<Accordion id="rex-keys" title="指を鍛え直す必要はありますか？">
+
+一部は必要です。Rex の標準ショートカットの大半は割り当て済みです。違いは[キーボードショートカット](/keys#different-from-rex)にあります。
+
+</Accordion>
+
+<Accordion id="faster" title="Rex より速いですか？">
+
+一部はそうです。[私たちのベンチマーク](/benchmarks)では、サーバーの起動が 17 ms（Rex は 92）、50 個のターミナルの準備が 224 ms（Rex は 1344）、開いた状態のメモリが 23 MB（Rex は 83）でした。
+
+すべてが速いわけではありません。生の出力速度はそこでは同等で、GitHub の runner では下回りました（19 MB/s、Rex は 22）。コマンドラインから一行を送る処理も遅く、これは `send` が意図的に待つことが一因です。
+
+</Accordion>
+
+</Accordions>
+
+### Herdr の信者へ [#herdr-sheeple]
+
+<Accordions>
+
+<Accordion id="herdr-beside" title="いま入れている Herdr と衝突しませんか？">
+
+しません。Dactyl は専用のウィンドウフォルダー（`~/.herdr-app-dactyl`）、サーバー、ソケット、設定を持ちます。herdr-app と herdr-core はそのままです。
+
+Linux と macOS では、インストーラーが Claude Code と Bob の設定（存在する場合）に再開フックを追加し、エージェントの復帰を助けるユーザーサービスを起動します。
+
+</Accordion>
+
+<Accordion id="drop-in" title="自分の Herdr ウィンドウの裏で、Dactyl を Rex のようなサーバーにできますか？">
+
+できます。ウィンドウは Herdr のまま、dactyl-core がターミナルを動かし、再起動ルール、`rex` コマンド、Lua が使えます。[方法](/setups#dactyl-core-behind-herdr)
+
+</Accordion>
+
+<Accordion id="herdr-mods" title="Herdr のテーマ、レイアウト、mod は使えますか？">
+
+使えます。同じウィンドウアプリです。`~/.herdr-app-dactyl` の下の `themes`、`layouts`、`mods` フォルダーに入れてください。
+
+Herdr のレイアウトは、Dactyl のサイドバーとバーを独自のものに置き換えます。mod はあなたの権限で動くコードなので、入れる前に中身を読んでください。
+
+</Accordion>
+
+<Accordion id="herdr-sessions" title="Herdr の space は持っていけますか？">
+
+一部は持っていけます。同じ名前、タブ、分割で、空のシェルとして作り直します。実行中のプログラムは元の場所に残ります。[方法](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="herdr-changes" title="Herdr が何かを変えたらどうなりますか？">
+
+一部はあなたの問題で、大部分は私たちの問題です。Dactyl は更新をオフにした独自のウィンドウアプリを同梱し、サーバーは特定のコミットに固定したフォークです。そのため Herdr がリリースしても、Dactyl のリリースが取り込むまで何も変わりません。
+
+自分の Herdr ウィンドウを dactyl-core の上で使っている場合は、Herdr の更新で、サーバーに期待する動作が変わることがあります。
+
+</Accordion>
+
+</Accordions>
+
+### 外に出る派の方へ [#grass-touchers]
+
+<Accordions>
+
+<Accordion id="mobile" title="スマートフォンから Dactyl を使うには？">
+
+[Herdr の公式アプリ](https://herdr.dev/mobile/)なら、ssh 経由で使えます。Rex のやり方がお好みですか？ Rex のアプリも接続できます。実験的ですが、できます。Dactyl のスマートフォンアプリは計画中です。[両方の方法](/setups#a-phone)
+
+</Accordion>
+
+</Accordions>
