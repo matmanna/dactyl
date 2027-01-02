@@ -40,6 +40,34 @@ a layout says which parts the window has and where they are. Dactyl brings three
 - layouts, themes and mods made for Herdr work too: put them in the `layouts`, `themes` or `mods` folder under `~/.herdr-app-dactyl`
 - a Herdr layout replaces Dactyl's sidebar and bars with its own. mods are code with your permissions, so read one before you install it
 
+## change the window with your agent
+
+the window reloads layouts and mods as their files change, so an agent in a Dactyl terminal can change it for you. tell it to read `~/.herdr-app-dactyl/AGENTS.md`, and these rules:
+
+| what it changes | after a restart or an update |
+| --- | --- |
+| a setting in `settings.json`, a shortcut in `keys.json`, an entry in `programs.json` | kept |
+| a mod of its own, in a new folder under `mods/` | kept |
+| a theme of its own, in a new file under `themes/` | kept |
+| a copy of the `dactyl` layout with a name that starts with `dactyl-` | kept |
+| a layout with any other name | the file is kept, and the window goes back to `dactyl` at the next start |
+| Dactyl's own `mods/dactyl-*`, `layouts/dactyl*.json` and `themes/dactyl*.json` | replaced at the next start, without a copy of the change |
+
+- `AGENTS.md` says that an edited shipped file is kept under another name. that holds for Herdr's own files, not for Dactyl's
+- put these rules in `~/.herdr-app-dactyl/AGENTS.local.md`, which is never written over, so the agent reads them every time
+- to change the sidebar or another part of Dactyl:
+
+```sh
+export HERDR_APP_HOME=~/.herdr-app-dactyl
+herdr-app do layout.clone --name dactyl --as dactyl-mine
+herdr-app do mod.clone --name dactyl-studio-sidebar --as my-sidebar
+```
+
+- then set the `spaces` block in `layouts/dactyl-mine.json` to the mod `my-sidebar`, and check it with `herdr-app check ~/.herdr-app-dactyl/mods/my-sidebar`
+- a copy does not get later changes. remove it, or switch back with `herdr-app do layout.switch --name dactyl`, to get Dactyl's own again
+- in a copied layout, the sidebar position and tab bar settings do not move anything, and there is no glass switch
+- mods run with your permissions, so read what the agent wrote
+
 ## glass
 
 `Glass window` and `Blur behind the glass` are in settings > appearance.

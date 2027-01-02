@@ -34,13 +34,36 @@ start any of them in a terminal, as you would elsewhere. what Dactyl adds depend
 - those are the default look's colors. on icons, done takes the look's accent, and a theme can change the others
 - a session's icons form a stack in the sidebar and a deck in its tab. the program that needs you, failed or finished moves to the front
 - a session or tab with several agents shows the most urgent one: needs you, failed, done, then working
-- a row in the sidebar also says what is wanted, such as `Needs permission` or `Has a question`
+- a row in the sidebar also says what is wanted, such as `Needs permission` or `Has a question`, unless the [list below them](#agents-in-the-sidebar) already says it
 - a blocked or finished agent can also raise [a notification](/settings#notifications) and [a hop of its icon](/settings#motion)
+
+## agents in the sidebar
+
+right-click the eye, in the sidebar or the top bar, to choose how activity shows in the sidebar. settings > layout > `Sidebar activity` is the same choice.
+
+| choice | what the eye and <Keys>ctrl-shift-.</Keys> do |
+| --- | --- |
+| `Below sessions` (the default) | the eye opens and closes a list of agents under your sessions. the key opens the [activity list](#activity) as a popup, where you can answer |
+| `In place of sessions` | both swap the sessions for the activity list, and back |
+
+the list below the sessions has one row per agent: its state, its name and what it wants. a click goes to its pane.
+
+- it shows by itself only while an agent reports its state. close it with the eye and it stays closed, and the eye keeps a dot when an agent needs you
+- in order: needs you, failed, done, working, idle, then agents with no status
+- `idle` is an agent that said its turn is over and that you have looked at
+- `no status` (a hollow dot) is an agent that has not said anything, such as Codex. it may be working or waiting
+- a plain terminal is not listed
+- its size is automatic: at most eight rows, fewer in a low window. `N more` opens the [activity list](#activity)
+- drag the line above `Agents` to choose the height. every agent is then in the list, which scrolls, and the line stays where you put it
+  - the sessions keep their room in a low window, and the chosen height comes back in a taller one
+  - drag it far down to close the list, up to open it. a double click goes back to automatic
 
 ## activity
 
-<Keys>ctrl-shift-.</Keys> lists the agents that report their state, in groups: `Needs you`, `Failed`, `Working` and `Done`. it opens in the sidebar, or as a popup when the sidebar is hidden.
+<Keys>ctrl-shift-.</Keys> lists your agents in groups: `Needs you`, `Failed`, `Working`, `Done`, `Idle` and `No status`. it opens as a popup, or in the sidebar when activity shows [in place of sessions](#agents-in-the-sidebar).
 
+- with more than five agents, `Idle` and `No status` start folded. click the heading, or select it and press <Keys>enter</Keys>
+- the count on the eye and notifications are only for agents that need you or finished
 - the selected card shows the keys that work on it
 - a click on an option or on `Reply` does the same as its key
 

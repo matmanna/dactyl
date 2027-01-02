@@ -1,5 +1,6 @@
 {
   "also": [
+    "Your agents are listed under the sessions, the ones that need you first. Drag the line above them to size the list, and right-click the eye to have activity take the place of the sessions instead. Idle agents now show too. Suggested by ansidev on GitHub.",
     {
       "text": "Tabs can be named after their worktree's folder or git branch, and follow cd and git switch. A name you give a tab still wins. Suggested by ansidev on GitHub.",
       "setting": {

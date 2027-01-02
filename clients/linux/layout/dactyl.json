@@ -436,6 +436,21 @@
       "label": "Icons on tabs",
       "default": true
     },
+    "activity_view": {
+      "kind": "choice",
+      "label": "Sidebar activity",
+      "default": "below",
+      "choices": [
+        {
+          "value": "below",
+          "label": "Below sessions"
+        },
+        {
+          "value": "replace",
+          "label": "In place of sessions"
+        }
+      ]
+    },
     "tabs_fill": {
       "kind": "switch",
       "label": "Tabs fill the bar",
