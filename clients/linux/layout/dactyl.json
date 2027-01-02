@@ -436,6 +436,11 @@
       "label": "Icons on tabs",
       "default": true
     },
+    "agents_list": {
+      "kind": "switch",
+      "label": "Agents in the sidebar",
+      "default": true
+    },
     "tabs_fill": {
       "kind": "switch",
       "label": "Tabs fill the bar",

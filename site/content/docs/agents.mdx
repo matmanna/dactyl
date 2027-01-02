@@ -34,13 +34,28 @@ start any of them in a terminal, as you would elsewhere. what Dactyl adds depend
 - those are the default look's colors. on icons, done takes the look's accent, and a theme can change the others
 - a session's icons form a stack in the sidebar and a deck in its tab. the program that needs you, failed or finished moves to the front
 - a session or tab with several agents shows the most urgent one: needs you, failed, done, then working
-- a row in the sidebar also says what is wanted, such as `Needs permission` or `Has a question`
+- a row in the sidebar also says what is wanted, such as `Needs permission` or `Has a question`, unless the [agents list](#agents-in-the-sidebar) already says it
 - a blocked or finished agent can also raise [a notification](/settings#notifications) and [a hop of its icon](/settings#motion)
+
+## agents in the sidebar
+
+while an agent reports its state, the sidebar lists the agents under your sessions: one row each, with its state, its name and what it wants. a click goes to its pane.
+
+- in order: needs you, failed, done, working, idle, then agents with no status
+- `idle` is an agent that said its turn is over and that you have looked at
+- `no status` (a hollow dot) is an agent that has not said anything, such as Codex. it may be working or waiting
+- a plain terminal is not listed
+- at most eight rows, fewer in a low window. `N more` opens the [activity list](#activity)
+- click `Agents` to fold the list. folded, it shows the most urgent mark
+- settings > layout > `Agents in the sidebar` turns it off
+- with no agent that reports, there is no list
 
 ## activity
 
-<Keys>ctrl-shift-.</Keys> lists the agents that report their state, in groups: `Needs you`, `Failed`, `Working` and `Done`. it opens in the sidebar, or as a popup when the sidebar is hidden.
+<Keys>ctrl-shift-.</Keys> lists your agents in groups: `Needs you`, `Failed`, `Working`, `Done`, `Idle` and `No status`. it opens in the sidebar, or as a popup when the sidebar is hidden.
 
+- with more than five agents, `Idle` and `No status` start folded. click the heading, or select it and press <Keys>enter</Keys>
+- the count on the eye and notifications are only for agents that need you or finished
 - the selected card shows the keys that work on it
 - a click on an option or on `Reply` does the same as its key
 

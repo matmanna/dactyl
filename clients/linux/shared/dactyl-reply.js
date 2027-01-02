@@ -12,6 +12,7 @@ const FIELD = `${CONTEXT} > Input`;
 const SEND = "dactyl-reply-send";
 const CANCEL = "dactyl-reply-cancel";
 const FRESH = 3000;
+const WAITS = ["blocked", "failed", "done"];
 const SAID = 6000;
 // a key that meant something else, such as words meant for a terminal, holds answers back this long
 const STRAY = 1000;
@@ -81,13 +82,17 @@ export class Replies {
     if (went) this.after = null;
     if (now(this.sel) && went !== this.sel) return;
     // the next one down that waits for the person, else the first that does
-    const next = [...old.slice(at + 1), ...old.slice(0, Math.max(at, 0))].map((c) => now(c.address)).find((c) => c && c.state !== "working")
+    const next = [...old.slice(at + 1), ...old.slice(0, Math.max(at, 0))].map((c) => now(c.address)).find((c) => c && WAITS.includes(c.state))
       ?? now(this.sel) ?? cards[Math.max(at, 0)] ?? cards.at(-1);
     if (next?.address === this.sel) return;
     this.sel = next?.address ?? null;
     // a second press of the same key is not an answer to this one
     this.strayAt = Date.now();
     if (next && at >= 0) cx?.timer.after(0, (cx) => { this.scroll(next.row); cx.notify(); });
+  }
+
+  card() {
+    return this.order.find((c) => c.address === this.sel);
   }
 
   move(by) {
@@ -226,6 +231,8 @@ export class Replies {
     else if (k === "down" || k === "j") this.move(1);
     else if (k === "up" || k === "k") this.move(-1);
     else if (!address) return;
+    else if (address.startsWith("group:")) { if (k === "enter" || k === "space") this.card()?.fold(); }
+    else if (k === "enter" && this.card()?.go) { this.card().go(); this.leave(cx, true); }
     else if (k === "enter" && !e.modifiers?.shift) { this.jump(address); this.leave(cx, true); }
     else {
       const read = /^([adr1-9]|space)$/.test(k) ? promptOf(address) : null;

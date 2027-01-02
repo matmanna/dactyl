@@ -29,6 +29,7 @@ import { wake } from "./dactyl-repeat.js";
 import { whole } from "./dactyl-retry.js";
 import { drawnSpaces, drawnPanes } from "./dactyl-once.js";
 import { windowButtons } from "./dactyl-winbuttons.js";
+import { agentsList } from "./dactyl-agents-list.js";
 import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
@@ -239,7 +240,8 @@ export default class DactylStudioSidebar extends View {
     const p = pathLabel(space, allPanes);
     const name = space.name ?? p ?? "session";
     const state = status?.state ?? null;
-    const line = lineOf(state, status?.report);
+    // the agents list below says it already
+    const line = this.listed?.has(status?.agent.address) ? "" : lineOf(state, status?.report);
     const hovered = !leaving && !this.pressed && this.hover === space.id;
     const urgent = state === "blocked" || state === "failed";
     // a loop in a zero-height row still repaints the window every frame
@@ -707,6 +709,8 @@ export default class DactylStudioSidebar extends View {
       const now = sum?.state ?? null;
       this.hops.see(s.id, now, cx, reduced() || hidden());
     }
+    const section = activity ? null : agentsList(t);
+    this.listed = section?.listed;
     const byMachine = new Map();
     for (const s of list) {
       const key = machineOf(s);
@@ -820,7 +824,7 @@ export default class DactylStudioSidebar extends View {
         .child(footBtn("f-settings", "settings", tip("Settings", "mod.open", { name: "dactyl-settings" }), () => run("mod.open", { name: "dactyl-settings" }), false))
         .child(div().flex_1())
         .child(footBtn("f-search", window()?.platform === "macos" ? "command" : "search", tip("Command palette", "mod.open", { name: "dactyl-palette" }), () => run("mod.open", { name: "dactyl-palette" }), false))
-        .child(footBtn("f-activity", "eye", tip("Activity", "dactyl-topbar.activity"), () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0, activity))
+        .child(footBtn("f-activity", "eye", tip("Activity", "dactyl-topbar.activity"), () => setShared("dactyl.sidebar.mode", activity ? "studio" : "activity"), blocked > 0 && !section, activity))
     );
     this.recency.schedule(cx);
     // the layout pads the sidebar by 10, so a 32 px header centres on the 52 px top bar
@@ -863,6 +867,7 @@ export default class DactylStudioSidebar extends View {
         .on_window_mouse_move((e) => { this.listAt = e.bounds; })
         .when(activity, (e) => this.replies.attach(e))
         .child(scrollbar("studio-list", this.elastic.attach(v_flex().id("studio-list").flex_1().min_h(0).overflow_y_scroll()).children(this.elastic.rows(rows)), true, 8).size_full()))
+      .when(Boolean(section), (e) => e.child(section.el))
       .child(footer);
     return div().relative().size_full().overflow_hidden().bg(t.chrome).child(onSide(panel));
   }

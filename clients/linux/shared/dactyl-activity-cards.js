@@ -1,13 +1,17 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea } from "gpui-base";
-import { agents, panes, run, spaces } from "herdr";
+import { agents, panes, run, spaces, shared, setShared } from "herdr";
+import { silentAgents, goToSilent, mark } from "./dactyl-agents-list.js";
 import { field } from "./dactyl-field.js";
 import { deck, paneProgram, tabLabel } from "./dactyl-icons.js";
 import { promptIn, forgetPrompt, wasRefused } from "./dactyl-prompt.js";
 import { long, SHORT } from "./dactyl-reply.js";
 import { agentStates, lineOf, deckMark, workingDots, asleep } from "./dactyl-status.js";
 
-const GROUPS = [["blocked", "Needs you"], ["failed", "Failed"], ["working", "Working"], ["done", "Done"]];
+const GROUPS = [["blocked", "Needs you"], ["failed", "Failed"], ["working", "Working"], ["done", "Done"], ["idle", "Idle"], ["unknown", "No status"]];
+// idle and unknown start folded beyond this many, so a long tail stays out of the way
+const OPEN = 5;
+const OPENED = "dactyl.activity.open";
 
 function age(since) {
   if (!since) return "";
@@ -71,15 +75,31 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
   const tabs = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((x) => [x.id, x])));
   const replies = view.replies;
   const keyed = replies.has();
+  const agentList = agents();
   // a reply being written keeps its card after the agent was looked at
-  const items = agentStates(agents()).map((x) => (x.state === "idle" && x.agent.address === replies.open ? { ...x, state: "done" } : x));
+  const items = agentStates(agentList).map((x) => (x.state === "idle" && x.agent.address === replies.open ? { ...x, state: "done" } : x));
+  items.push(...silentAgents(agentList, allPanes, spaces()).map((agent) => ({ state: "unknown", report: null, agent })));
   const cards = [];
   const rows = [];
   for (const [key, title] of GROUPS) {
     const group = items.filter((x) => x.state === key).sort((a, b) => (b.agent.since ?? 0) - (a.agent.since ?? 0));
     if (!group.length) continue;
-    rows.push(h_flex().id(`act-group-${key}`).w_full().h(32).px(8).items_center().flex_none()
-      .child(div().text_size(12).font_medium().text_color(t.muted).child(title)));
+    const tail = key === "idle" || key === "unknown";
+    const open = !tail || (shared(OPENED)?.[key] ?? group.length <= OPEN);
+    const fold = () => setShared(OPENED, { ...(shared(OPENED) ?? {}), [key]: !open });
+    // with the keyboard, a folded group is a stop of its own
+    const stop = tail && group.length > OPEN;
+    const picksHead = stop && keyed && replies.sel === `group:${key}`;
+    if (stop) cards.push({ address: `group:${key}`, state: key, row: rows.length, fold });
+    rows.push(h_flex().id(`act-group-${key}`).w_full().h(32).px(8).gap(6).items_center().flex_none().rounded(12)
+      .border(1).border_color(picksHead ? t.select ?? t.accent : "#00000000")
+      .when(tail, (e) => e.on_click((_e, cx) => { fold(); cx.notify(); })
+        .child(div().text_size(12).font_medium().text_color(t.dim).child(title))
+        .child(svg(`mods/dactyl-studio-sidebar/${open ? "chevron-down" : "chevron-right"}.svg`).size(10).flex_none().text_color(t.dim))
+        .child(div().flex_1())
+        .when(!open, (x) => x.child(div().text_size(11).text_color(t.dim).child(String(group.length)))))
+      .when(!tail, (e) => e.child(div().text_size(12).font_medium().text_color(t.muted).child(title))));
+    if (!open) continue;
     for (const { agent: a, report } of group) {
       const pane = allPanes.find((p) => p.pane === a.pane) ?? allPanes.find((p) => p.terminal === a.address);
       const said = lineOf(key, report);
@@ -90,13 +110,14 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
       // a tab nobody named has its number for a name
       const title2 = report?.title || (tab && pane && !tab.named ? tabLabel(tab, pane) : a.tab_name) || a.space_name || "session";
       const chip = urgent ? (t.needs ?? t.blocked) : t.muted;
+      const silent = key === "unknown";
       const id = `agent-${a.address}`;
       const open = replies.open === a.address;
-      const takes = key !== "working" && replies.takes(a.address);
+      const takes = key !== "working" && !silent && replies.takes(a.address);
       const chosen = keyed && replies.sel === a.address;
       const ground = ring === t.chrome ? t.popover ?? t.raised : t.chrome;
       const sent = replies.sentTo(a.address, key);
-      cards.push({ address: a.address, state: key, row: rows.length });
+      cards.push({ address: a.address, state: key, row: rows.length, ...(silent ? { go: () => goToSilent(a) } : {}) });
       rows.push(
         h_flex().id(`agent-${a.address}`).w_full().flex_none().px(10).pt(9).pb(10).gap(10).items_start().rounded(16)
           .border(1).border_color(chosen ? t.select ?? t.accent : pane?.focused ? t.border : "#00000000")
@@ -104,11 +125,12 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
           .when(key === "done" && !chosen && !open, (e) => e.opacity(0.7))
           .hover((s) => s.bg(t.hover))
           .on_hover((h, cx) => { view.hover = h ? `agent-${a.address}` : view.hover === `agent-${a.address}` ? null : view.hover; cx.notify(); })
-          .on_click(() => { run("agent.focus", { terminal: a.address }); picked(a); })
+          .on_click(() => { if (silent) goToSilent(a); else run("agent.focus", { terminal: a.address }); picked(a); })
           .child(div().pt(2).flex_none().child(deck([pane ? paneProgram(pane) : null], 24, { id: `act-deck-${a.address}`, ring: view.hover === `agent-${a.address}` ? t.hover : pane?.focused ? t.current ?? t.raised : ring, ...deckMark(key, t) })))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(h_flex().gap(8).items_center()
-              .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.foreground).child(title2))
+              .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(tail ? t.muted : t.foreground).child(title2))
+              .when(tail, (x) => x.child(mark(key, t)))
               .when(key === "working", (x) => x.child(workingDots(t, 2))))
             .child(h_flex().gap(8).items_center()
               .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted).child(a.space_name || "session"))
@@ -125,6 +147,6 @@ export function activityCards(t, view, picked = () => {}, ring = t.chrome, cx = 
     }
   }
   replies.see(cards, cx);
-  if (!rows.length) rows.push(asleep(t, "Nothing needs you. Idle agents are not listed."));
+  if (!rows.length) rows.push(asleep(t, "No agents"));
   return rows;
 }
