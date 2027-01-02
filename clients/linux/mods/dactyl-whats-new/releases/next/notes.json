@@ -1,0 +1,5 @@
+{
+  "also": [
+    "Opening a second tab in a session shows the first tab coming out of the session's row before the new one appears, so it no longer looks like two new tabs."
+  ]
+}

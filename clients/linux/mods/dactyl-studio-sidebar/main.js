@@ -40,6 +40,8 @@ const INDENT = 18;
 const HEAD_H = 30;
 
 const MOTION = 160;
+// how long a first tab stands alone under its session before the new one joins it
+const ALONE = MOTION + 80;
 
 const pathLabel = (space, allPanes) => tilde(folderNow(space, panesByTab(allPanes)), userHome());
 
@@ -100,6 +102,8 @@ export default class DactylStudioSidebar extends View {
     this.hops = new Hops();
     this.folds = new Folds();
     this.lists = new Map();
+    this.lone = new Map();
+    this.alone = new Map();
     this.pressed = null;
     this.over = null;
     this.drag = new DragHold();
@@ -409,10 +413,32 @@ export default class DactylStudioSidebar extends View {
     });
   }
 
-  blockHeight(space) {
+  blockHeight(space, cx) {
     const all = space.tabs ?? [];
+    const first = this.firstAlone(space, cx);
     if (!this.listsTabs(space) || this.isFolded(space)) return ROW_H;
-    return ROW_H + (all.length + (this.heldIn(space) ? 1 : 0)) * TAB_H;
+    return ROW_H + (first ? 1 : all.length + (this.heldIn(space) ? 1 : 0)) * TAB_H;
+  }
+
+  // two rows that appear at once read as two new tabs, so the one that was there comes out of the session's row first
+  firstAlone(space, cx) {
+    const tabs = space.tabs ?? [];
+    if (!this.listsTabs(space)) {
+      this.alone.delete(space.id);
+      this.lone.set(space.id, tabs[0]?.id);
+      return null;
+    }
+    const was = this.lone.get(space.id);
+    this.lone.delete(space.id);
+    if (tabs.length > 1 && tabs.some((t) => t.id === was) && !this.isFolded(space) && !reduced() && !hidden()) {
+      const step = { id: was };
+      this.alone.set(space.id, step);
+      cx.timer.after(ALONE, (cx2) => {
+        if (this.alone.get(space.id) === step) this.alone.delete(space.id);
+        cx2.notify();
+      });
+    }
+    return this.alone.get(space.id)?.id ?? null;
   }
 
   // a lone tab is its session's row, unless it was put away
@@ -558,7 +584,9 @@ export default class DactylStudioSidebar extends View {
   tabRows(space, allPanes, t, cx, closing = false, tucked = false, unseen = false, indent = 0) {
     const tabs = space.tabs ?? [];
     const mine = this.byTab ?? new Map();
-    const shownTabs = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
+    const first = this.firstAlone(space, cx);
+    const listed = this.listsTabs(space) ? [...tabs.filter((x) => !x.settled), ...tabs.filter((x) => x.settled)] : [];
+    const shownTabs = first ? listed.filter((x) => x.id === first) : listed;
     const { tab_numbers: numbered, tab_icons: icons = true } = layoutOptions();
     const folded = this.isFolded(space);
     const clipped = this.folds.clips(space.id, folded, cx);
@@ -575,7 +603,8 @@ export default class DactylStudioSidebar extends View {
       const line = lineOf(state, summary?.report);
       const order = this.recency.order(tab.id, tabPanes);
       const away = tab.settled;
-      const shown = space.active && tab.active && !away;
+      // alone, it still wears the selection it had as the session's row
+      const shown = space.active && (tab.active || Boolean(first)) && !away;
       const hovered = this.hover === tab.id;
       const ring = hovered ? t.hover : shown ? t.raised : t.chrome;
       // built per draw: a closing row is drawn again, and an element is taken only once
@@ -625,8 +654,9 @@ export default class DactylStudioSidebar extends View {
     const held = this.heldIn(space);
     const open = shownTabs.filter((x) => !x.settled).map((x) => x.id);
     if (held) items.splice(open.indexOf(held.after) + 1, 0, { id: "held", data: () => this.heldRow(held, t, indent), size: TAB_H });
-    const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing || unseen, skip);
-    return [div().id(`tabs-${space.id}`).w_full().flex_none().when(clipped, (e) => e.overflow_hidden())
+    // the first row is not faded in: the opening height uncovers it from under the session's row
+    const rows = this.slotted(`tabs-${space.id}`, "", items, cx, folded || closing || unseen || Boolean(first), skip);
+    return [div().id(`tabs-${space.id}`).w_full().flex_none().when(clipped || Boolean(first), (e) => e.overflow_hidden())
       .h(folded ? 0 : items.length * TAB_H)
       .when(Boolean(held) && !folded, (e) => e.on_window_mouse_move((ev) => aimRows(open, TAB_H * (Number(settings()?.zoom) || 1), ev))).when(!reduced(), (e) => e.transition("height", { duration: MOTION, easing: "ease-out" })).children(rows)];
   }
@@ -785,7 +815,7 @@ export default class DactylStudioSidebar extends View {
           const { space, at } = entry;
           return {
             id: space.id,
-            size: this.blockHeight(space),
+            size: this.blockHeight(space, cx),
             data: (leaving) => {
               const el = div().id(`session-${space.id}`).relative().w_full()
                 .when(Boolean(this.into) && !leaving && !folded, (e) => e.on_window_mouse_move((ev) => aimInto(space.id, ev, this.listAt)))
