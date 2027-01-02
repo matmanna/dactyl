@@ -1,5 +1,5 @@
 {
   "also": [
-    "On Linux and macOS, the desktop notice about an agent's question is taken back once the question is answered, times out or its program ends."
+    "A question that is over stops looking open. On Linux and macOS its desktop notice is taken back once it is answered, times out or its program ends. There, a program that ends while another takes its place in the pane no longer leaves the pane waiting for you."
   ]
 }

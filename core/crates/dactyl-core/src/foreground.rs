@@ -250,7 +250,8 @@ impl Core {
                 let clears = |t: &crate::terminals::Terminal| {
                     t.pid == Some(pgid as u32) && (t.status.is_some() || !t.records.is_empty())
                 };
-                if self.lock().reg.terminals.get(&id).is_some_and(clears) {
+                let asked = matches!(self.lock().asked_by.get(&id), Some(None));
+                if asked || self.lock().reg.terminals.get(&id).is_some_and(clears) {
                     pgid = self.foreground(id).await;
                 }
                 let now = (pgid > 0).then_some(pgid).and_then(|pid| {
@@ -265,7 +266,21 @@ impl Core {
                         _ => None,
                     }
                 });
+                let groups = asked.then(|| {
+                    let root = self.lock().reg.terminals.get(&id).and_then(|t| t.pid)?;
+                    let at_root = about(root as i32, || None);
+                    let front = u32::try_from(pgid).ok().filter(|p| *p > 0)?;
+                    Some(crate::platform::reporter_groups(front, root, at_root.as_ref().is_some_and(shell_root)))
+                });
                 let mut st = self.lock();
+                // a report that came in meanwhile asks again next time round
+                if let Some(found) = groups.flatten()
+                    && let Some(kept @ None) = st.asked_by.get_mut(&id)
+                {
+                    *kept = Some(found);
+                }
+                let gone = matches!(st.asked_by.get(&id), Some(Some(groups))
+                    if !groups.is_empty() && groups.iter().all(|g| crate::platform::group_gone(*g)));
                 self.fill_vacant(&mut st, id);
                 let Some(t) = st.reg.terminals.get_mut(&id).filter(|t| t.is_live()) else {
                     continue;
@@ -279,7 +294,8 @@ impl Core {
                 };
                 let at_shell = crate::platform::foreground_tracks_jobs()
                     && now.as_ref().is_some_and(|n| Some(n.pid as u32) == t.pid && shell_root(n));
-                let change = (at_shell && (t.status.is_some() || !t.records.is_empty())).then(|| {
+                let gone = gone && crate::status::state(t) == Some("blocked");
+                let change = ((at_shell || gone) && (t.status.is_some() || !t.records.is_empty())).then(|| {
                     t.first_task_turn = None;
                     crate::status::reset(t)
                 });
@@ -292,6 +308,7 @@ impl Core {
                     self.save_soon();
                 }
                 if let Some(change) = change {
+                    st.asked_by.remove(&id);
                     self.status_changed(&mut st, id, change);
                 }
                 if foreground_changed {

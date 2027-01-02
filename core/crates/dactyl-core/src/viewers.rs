@@ -337,6 +337,11 @@ impl Core {
             let was = word(st);
             let t = st.reg.terminals.get_mut(&id).expect("live terminal");
             let change = crate::status::apply(t, r);
+            if crate::status::state(t) != Some("blocked") {
+                st.asked_by.remove(&id);
+            } else if r.state == "blocked" {
+                st.asked_by.insert(id, None);
+            }
             self.status_changed(st, id, change);
             word_changed |= word(st) != was;
         }

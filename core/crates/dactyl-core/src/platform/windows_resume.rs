@@ -206,6 +206,15 @@ pub(crate) fn resume_fallback(shell: &[String]) -> i32 {
         .unwrap_or(1)
 }
 
+/// A pseudo console has no process groups, so a report is not tied to one.
+pub(crate) fn reporter_groups(_front: u32, _root: u32, _root_is_shell: bool) -> Vec<i32> {
+    Vec::new()
+}
+
+pub(crate) fn group_gone(_group: i32) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -270,6 +270,10 @@ impl Core {
                 link.input(id, &replies);
             }
             let reports = screen.take_status_reports();
+            // who wrote a replayed report can no longer be told
+            if !reports.is_empty() {
+                st.asked_by.remove(&id);
+            }
             let rec = st.reg.terminals.get_mut(&id).expect("live id");
             rec.title = screen.title();
             rec.win32_input = relay.win32_input;
