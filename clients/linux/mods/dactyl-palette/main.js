@@ -8,7 +8,7 @@ import {
 import { WELCOME } from "./dactyl-welcome.js";
 import { newField, field } from "./dactyl-field.js";
 import { ListBar } from "./dactyl-scrollbar.js";
-import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
+import { tile, paneProgram, asBlock, watchUserPrograms, placedLabel, tabTip } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
 import { eachOnce, folderName, folderNow, paneLabel, pageState } from "./dactyl-bar.js";
 import { onWindows, listFolder } from "./dactyl-host.js";
@@ -258,8 +258,8 @@ function placeEntries(list) {
       const go = [["space.select", { id: s.id }], ["tab.select", { id: t.id }]];
       if (s.tabs.length > 1) {
         list.push({
-          id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${t.name || "tab"}`,
-          where: "Tabs", topics: [], words: describe(mine),
+          id: `tab:${t.id}`, scope: "place", group: "Sessions", title: `${s.name || "session"} / ${placedLabel(t, pane) ?? (t.name || "tab")}`,
+          where: "Tabs", value: tabTip(t, pane) ?? "", topics: [], words: [...describe(mine), placedLabel(t, pane)],
           program: pane ? paneProgram(pane) : null, icon: true, steps: go,
         });
       }

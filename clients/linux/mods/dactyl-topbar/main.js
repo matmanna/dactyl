@@ -4,7 +4,7 @@ import { spaces, panes, agents, machines, theme, run, openOverlay, window, setSh
 import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
-import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, asBlock } from "./dactyl-icons.js";
+import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, tabTip, asBlock } from "./dactyl-icons.js";
 import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
@@ -27,6 +27,7 @@ import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tip, loadPreset } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
+import { TabPlaces } from "./dactyl-tabwatch.js";
 import { folderName, listComing, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
@@ -102,6 +103,7 @@ export default class DactylTopbar extends View {
     forgetPopups();
     if (!checking()) { holdPane(null); clearInto(); }
     this.fold = new SideFold();
+    this.places = new TabPlaces();
     repeat(cx, 450, (cx) => {
       if (!checking()) mendSide();
       this.fold.resized();
@@ -295,6 +297,7 @@ export default class DactylTopbar extends View {
     const list = drawnSpaces();
     const active = list.find((s) => s.active);
     const allPanes = drawnPanes();
+    if (!checking()) this.places.follow(drawnSpaces(), allPanes, cx);
     const sideOpen = sideShown();
     const tabs = active?.tabs ?? [];
     const activeTab = tabs.find((tb) => tb.active) ?? tabs[0];
@@ -387,12 +390,13 @@ export default class DactylTopbar extends View {
       const tabPanes = allPanes.filter((x) => x.tab === tab.id);
       const p = tabPanes[0];
       const label = tabLabel(tab, p);
+      const tip = tabTip(tab, p);
       const order = this.recency.order(tab.id, tabPanes);
       const ring = tab.active ? t.raised : this.hoverTab === tab.id ? t.hover : t.chrome;
       const progs = order.programs.length ? order.programs : [null];
       const state = markState(mostUrgent(agentStates(agentList.filter((a) => a.tab === tab.id)))?.state ?? tab.status ?? null, Boolean(shared("dactyl.unread")?.[tab.id]));
       this.hops.see(tab.id, state, cx, still);
-      return { id: tab.id, data: { tab, label, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
+      return { id: tab.id, data: { tab, label, tip, progs, ring, state, loading: tabPanes.some((x) => asBlock(x)?.page === "loading"), at } };
     });
     const held = inBar && heldPane()?.space === active?.id ? heldPane() : null;
     const open = shownTabs.map((x) => x.id);
@@ -421,7 +425,7 @@ export default class DactylTopbar extends View {
           .child(div().truncate().text_size(13).text_color(t.foreground).child(name))));
         continue;
       }
-      const { tab, label, progs, ring, state, loading, at } = entry.data;
+      const { tab, label, tip: own, progs, ring, state, loading, at } = entry.data;
       const leaving = gone(entry);
       const mark = state && state !== "idle" ? indicator(state, t, 6) : loading ? indicator("working", t, 6) : null;
       const icon = div().relative().w(deckWidth(progs.length, DECK_H)).h(DECK_H).flex_none()
@@ -440,7 +444,7 @@ export default class DactylTopbar extends View {
           .when(!fill, (e) => e.max_w(160)).child(label))
         .when(Boolean(mark), (e) => e.child(mark))
         // no width of the text is known, so this goes by its length
-        .when(!leaving && label.length > (fill ? 10 : 20), (e) => e.tooltip(label));
+        .when(!leaving && (Boolean(own) || label.length > (fill ? 10 : 20)), (e) => e.tooltip(own ? `${label}\n${own}` : label));
       // a closing tab is only a picture of itself, so it takes no hover or clicks
       const close = soft(div().id(`tb-tab-x-${tab.id}`).size(20).flex_none().flex().items_center().justify_center()).text_color(t.dim)
         .when(!showX, (e) => e.invisible())

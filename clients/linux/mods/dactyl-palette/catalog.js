@@ -185,6 +185,7 @@ export const SETTING_ROWS = [
   ["terminal", "relaunch", "Start programs again after a restart", "restore, resume, relaunch"],
   ["terminal", "shell", "Default shell", "bash, zsh, fish"],
   ["terminal", "worktrees", "Folder for new worktrees", "directory, path, git"],
+  ["terminal", "tab_names", "Tab names", "worktree, git branch, folder, title, rename"],
   ["terminal", "task_titles", "Name agent tabs after their task", "tab title, rename"],
   ["terminal", "links_open", "Links that open in a browser pane", "web, url, click, localhost"],
   ["terminal", "links_new", "Open a new pane when the tab has none", "web links, browser"],

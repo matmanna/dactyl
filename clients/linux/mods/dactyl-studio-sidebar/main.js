@@ -7,7 +7,7 @@ import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, wind
 import { askRename } from "./dactyl-rename.js";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
-import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
+import { stack, stackSize, Recency, watchUserPrograms, tabLabel, tabTip } from "./dactyl-icons.js";
 import { activityCards } from "./dactyl-activity-cards.js";
 import { Replies } from "./dactyl-reply.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -573,6 +573,8 @@ export default class DactylStudioSidebar extends View {
       const summary = mostUrgent(agentStates(mine.get(tab.id) ?? []));
       const state = markState(summary?.state ?? (tab.status ?? null), Boolean(shared("dactyl.unread")?.[tab.id]));
       const line = lineOf(state, summary?.report);
+      const telling = ["blocked", "failed", "working"].includes(state) ? line : null;
+      const hint = [tabTip(tab, tabPanes[0]), telling].filter(Boolean).join("\n");
       const order = this.recency.order(tab.id, tabPanes);
       const away = tab.settled;
       const shown = space.active && tab.active && !away;
@@ -592,8 +594,7 @@ export default class DactylStudioSidebar extends View {
         .when(icons, (el) => el.child(away ? icon.opacity(0.45) : icon))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(shown ? t.foreground : away ? t.dim : t.muted).child(tabLabel(tab, tabPanes[0])))
         .when(away, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("put away")))
-        .when((state === "blocked" || state === "failed") && Boolean(line), (el) => el.tooltip(line))
-        .when(state === "working" && Boolean(line), (el) => el.tooltip(line))
+        .when(Boolean(hint), (el) => el.tooltip(hint))
         .when(Boolean(mark), (el) => el.child(mark))
         .when(away, (el) => el.child(
           div().id(`tab-back-${tab.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted)

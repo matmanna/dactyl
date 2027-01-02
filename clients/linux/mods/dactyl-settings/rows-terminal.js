@@ -1,3 +1,4 @@
+import { MODE, placeMode } from "./dactyl-tabplace.js";
 // the rows for dactyl-core's config, sounds, notifications and terminal text
 import { exec, appHome, readTextFile, notify, playSound, pickFiles, shared, setShared } from "herdr";
 import { dactyl, lastLine } from "./dactyl-command.js";
@@ -177,6 +178,12 @@ export function terminalRows(screen, add, { toggle, step, pick, button }) {
   }
   add("terminal", "rtl", "Right-to-left text", toggle(screen.live("terminal_rtl", false), (cx, on) => screen.save(cx, "terminal_rtl", on || undefined)),
     { note: "Experimental. Programs that reorder it themselves show it reversed", words: "rtl arabic hebrew persian bidi" });
+  const places = [{ value: undefined, label: "Program or agent task" }, { value: "folder", label: "Worktree folder" }, { value: "branch", label: "Git branch" }];
+  const place = placeMode() ?? undefined;
+  add("terminal", "tab_names", "Tab names", pick(place, places.find((p) => p.value === place).label, places, (cx, v) => {
+    setShared(MODE, v ?? null);
+    cx.notify();
+  }), { words: "title worktree folder git branch name tabs" });
   add("terminal", "task_titles", "Name agent tabs after their task", toggle(shared("dactyl.tabs.task") !== false, (cx, on) => {
     setShared("dactyl.tabs.task", on);
     cx.notify();
