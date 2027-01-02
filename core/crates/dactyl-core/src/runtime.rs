@@ -93,7 +93,7 @@ pub struct State {
     pub stitched: HashMap<u32, (u64, crate::stitch::Capture)>,
     /// Every holder we talk to: one of our build takes new terminals, older ones drain.
     pub holders: Vec<Link>,
-    pub pending: HashMap<u32, oneshot::Sender<Result<crate::terminals::Terminal, String>>>,
+    pub pending: HashMap<u32, oneshot::Sender<Result<crate::terminals::Terminal, proto::SpawnFailed>>>,
     pub killing: HashSet<u32>,
     pub stopping: bool,
     pub machines: Vec<crate::machines::Machine>,
