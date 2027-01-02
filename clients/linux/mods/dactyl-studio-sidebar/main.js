@@ -15,7 +15,7 @@ import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
-import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
+import { eachOnce, listComing, tilde, unlistedSession, folderNow } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
 import { markedInto, heldInto, holdInto, startInto, dropInto, seenInto, staleInto, clearInto, aimInto, whyNotInto } from "./dactyl-into.js";
@@ -41,14 +41,14 @@ const HEAD_H = 30;
 
 const MOTION = 160;
 
-const pathLabel = (space) => tilde(space.folder, userHome());
+const pathLabel = (space, allPanes) => tilde(folderNow(space, panesByTab(allPanes)), userHome());
 
 import { keyIsHere } from "./dactyl-blocks.js";
 import { nextCommand } from "herdr";
 
-function matchesFilter(space, needle, repo) {
+function matchesFilter(space, needle, repo, folder) {
   if (!needle) return true;
-  return [space.name, space.folder, repo?.name, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
+  return [space.name, folder, repo?.name, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
 }
 
 // keyed by the list itself, as a closing row still draws from the list it was made with
@@ -236,10 +236,11 @@ export default class DactylStudioSidebar extends View {
     const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
     const active = Boolean(at.holds) || (space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)));
-    const name = space.name ?? pathLabel(space) ?? "session";
-    const p = pathLabel(space);
+    const p = pathLabel(space, allPanes);
+    const name = space.name ?? p ?? "session";
     const state = status?.state ?? null;
     const line = lineOf(state, status?.report);
+    const hovered = !leaving && !this.pressed && this.hover === space.id;
     const urgent = state === "blocked" || state === "failed";
     // a loop in a zero-height row still repaints the window every frame
     const mark = tucked ? null : indicator(state, t);
@@ -271,7 +272,15 @@ export default class DactylStudioSidebar extends View {
         .text_color(state === "blocked" ? (t.needs ?? t.blocked) : state === "failed" ? t.failed : t.dim)
         .child(urgent || line ? line : at.nested && space.branch ? (name.includes(space.branch.replace(/\//g, "-")) ? "" : space.branch) : p))
       .when(Boolean(at.kids?.length), (el) => el.child(this.hideButton(space, at, t, leaving)))
-      .when(Boolean(mark), (el) => el.child(mark))
+      .when(Boolean(mark) && !hovered, (el) => el.child(mark))
+      .when(hovered, (el) => el.child(
+        div().id(`space-x-${space.id}`).size(18).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim)
+          .hover((h) => h.bg(t.hover).text_color(t.foreground))
+          .tooltip(tip("Close session", space.active ? "space.close" : null))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); askClose("space.close", { id: space.id }); })
+          .child(svg("mods/dactyl-studio-sidebar/x.svg").size(11))
+      ))
       .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${machineOf(space)}/${section}`, space.index, t,
       (e) => (clickedTwice(space.id, e) ? askRename(space.id) : run("space.select", { id: space.id })),
       (from, cx) => this.onto(from, space, section, cx),
@@ -680,7 +689,7 @@ export default class DactylStudioSidebar extends View {
     const { shown: shownIn, follows } = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart, this.projects.home);
     this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id), follows: follows.get(s.id) ?? null }]));
     this.visible = [];
-    const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s)));
+    const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s), folderNow(s, panesByTab(allPanes))));
     const agentList = agents();
     const agentsBySpace = new Map();
     this.byTab = new Map();

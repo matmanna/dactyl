@@ -27,6 +27,7 @@ a python program, `rex`, that takes `rex` commands and flags and turns each into
 - `plugin add`, `check`, `list`, `info`, `update`, `enable`, `disable`, `options` and `remove`, dactyl's own addition: lua plugins from git repositories. `plugin list --tried` prints published ones that were tried in dactyl: see [plugins](../../site/content/docs/plugins.mdx)
 - git worktrees, dactyl's own addition
   - `worktree new BRANCH` starts a session in the branch's worktree, and makes the branch and worktree when needed. `--from` picks where a new branch starts
+  - its folder follows the window's [folder for new worktrees](../../site/content/docs/agents.mdx), Worktrunk's included
   - `worktree ls` shows which sessions are in which worktree
   - `worktree rename BRANCH NAME` renames the branch, and the folder and session named after it. a remote branch keeps its name. it refuses to move a folder with another worktree inside
   - `worktree rm` refuses while there are changes, terminals or another worktree in it, and keeps the branch. `--branch` deletes the branch too, unless it has commits found nowhere else or another worktree uses it

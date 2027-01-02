@@ -115,10 +115,65 @@ function Get-Press([string]$press) {
     return $parts -join "-"
 }
 # whether the person has changed what a key does, or a sequence that starts with it, where a new one would hide that
+# a US keyboard: a symbol is the same press as shift and the key it is on
+$under = New-Object "System.Collections.Generic.Dictionary[string,string]"
+$symbols = '~!@#$%^&*()_+{}|:"<>?'
+$bases = "``1234567890-=[]\;',./"
+for ($i = 0; $i -lt $symbols.Length; $i++) { $under[[string]$symbols[$i]] = [string]$bases[$i] }
+
+# pressed() in merge.py. kept by key: every new key is compared with every one the person has
+$pressed = New-Object "System.Collections.Generic.Dictionary[string,string[]]" ([StringComparer]::Ordinal)
+function Get-Presses([string]$key) {
+    if ($pressed.ContainsKey($key)) { return ,$pressed[$key] }
+    $found = New-Object "System.Collections.Generic.List[string]"
+    foreach ($typed in $key -split "\s+") {
+        if (-not $typed) { continue }
+        $press = Get-Press $typed
+        $parts = $press.Split("-")
+        $symbol = $false
+        foreach ($part in $parts) { if ($under.ContainsKey($part)) { $symbol = $true } }
+        if ($symbol) {
+            # Sort-Object goes by the culture's order, Get-Press by ordinal
+            $all = New-Object "System.Collections.Generic.SortedSet[string]" ([StringComparer]::Ordinal)
+            [void]$all.Add("shift")
+            foreach ($part in $parts) { if ($under.ContainsKey($part)) { [void]$all.Add($under[$part]) } else { [void]$all.Add($part) } }
+            $press = @($all) -join "-"
+        }
+        $found.Add($press)
+    }
+    $pressed[$key] = $found.ToArray()
+    return ,$pressed[$key]
+}
+
+# whether one of the two starts with the other
+function Test-Overlap($a, $b) {
+    for ($i = 0; $i -lt [Math]::Min($a.Count, $b.Count); $i++) { if ($a[$i] -cne $b[$i]) { return $false } }
+    return $true
+}
+
+# compose in merge.py
+function Remove-Hidden($binds, $adds) {
+    $wanted = @()
+    foreach ($s in $adds.GetEnumerator()) { foreach ($e in $s.Value.GetEnumerator()) { $wanted += ,(Get-Presses $e.Key) } }
+    $out = New-Map
+    foreach ($s in $binds.GetEnumerator()) {
+        $section = New-Map
+        foreach ($e in $s.Value.GetEnumerator()) {
+            $have = Get-Presses $e.Key
+            $hidden = $false
+            foreach ($w in $wanted) { if (Test-Overlap $have $w) { $hidden = $true; break } }
+            if (-not $hidden) { $section[$e.Key] = $e.Value }
+        }
+        $out[$s.Key] = $section
+    }
+    return $out
+}
+
 function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
     if ($null -ne $record -and $record.ContainsKey("global") -and $record["global"].ContainsKey($key)) {
         if (-not $keys.ContainsKey("global") -or -not $keys["global"].ContainsKey($key)) { return $true }
     }
+    $want = Get-Presses $key
     $names = @($scope, "global")
     # with a terminal focused its keys win over a layout's
     if ($scope -ceq "terminal") {
@@ -129,7 +184,7 @@ function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
     foreach ($name in $names) {
         if (-not $keys.ContainsKey($name)) { continue }
         foreach ($e in $keys[$name].GetEnumerator()) {
-            if ((Get-Press $e.Key.Trim().Split(" ")[0]) -cne (Get-Press $key)) { continue }
+            if (-not (Test-Overlap (Get-Presses $e.Key) $want)) { continue }
             $shipped = $false
             foreach ($source in @($record, $ours, $herdr)) {
                 if ($null -ne $source -and $source.ContainsKey($name) -and $source[$name].ContainsKey($e.Key)) {
@@ -210,11 +265,31 @@ foreach ($file in [IO.Directory]::GetFiles("$src\layout", "*.json")) {
 
 $herdr = Read-Json "$src\setup\herdr-keys.json"
 $ours = Read-Json "$src\keys.json"
+$presets = Read-Json "$src\key-presets.json"
+if ($herdr.ContainsKey("global")) { foreach ($key in $dropped.Keys) { [void]$herdr["global"].Remove($key) } }
+# what the settings put a preset on top of
+Write-Json "$appHome\dactyl\key-presets.json" $presets
+Write-Json "$appHome\dactyl\keys-base.json" (Join-Scopes $herdr $ours)
+
+# chosen() in merge.py: null when the record cannot be used, and the keys are then left alone
+$state = $null
+try { $state = Read-Json "$appHome\dactyl\keys-preset.json" } catch {}
+$preset = "dactyl"
+if ($null -ne $state -and $state.ContainsKey("preset")) { $preset = $state["preset"] }
+if ($null -eq $state -or $preset -isnot [string] -or -not $presets.ContainsKey($preset)) {
+    Write-Host "could not read the shortcut preset in $appHome\dactyl\keys-preset.json, so the shortcuts were left as they are"
+} else {
+$adds = New-Map
+if ($presets[$preset].ContainsKey("keys")) {
+    $part = $presets[$preset]["keys"]
+    if ($part.ContainsKey("windows")) { $adds = $part["windows"] } elseif ($part.ContainsKey("all")) { $adds = $part["all"] }
+}
+$herdr = Remove-Hidden $herdr $adds
+$ours = Join-Scopes (Remove-Hidden $ours $adds) $adds
 $keys = Read-Json "$appHome\keys.json"
 $record = Read-Record "$appHome\dactyl\keys-shipped.json"
 if ($null -eq $record) { Write-Host "could not read $appHome\dactyl\keys-shipped.json, so only missing shortcuts were added" }
 foreach ($key in @($dropped.Keys)) {
-    if ($herdr.ContainsKey("global")) { [void]$herdr["global"].Remove($key) }
     if ($null -eq $record) { continue }
     if (-not $record.ContainsKey("global")) { $record["global"] = New-Map }
     if ($record["global"].ContainsKey($key) -and $null -eq $record["global"][$key]) { continue }
@@ -226,6 +301,17 @@ Write-Json "$appHome\keys.json" $keys
 Write-Json "$appHome\dactyl\keys-shipped.json" $written
 # what the keyboard settings compare with and reset to
 Write-Json "$appHome\dactyl\keys-default.json" (Join-Scopes $herdr $ours)
+if ($adds.Count) {
+    $held = @()
+    foreach ($s in $adds.GetEnumerator()) {
+        foreach ($e in $s.Value.GetEnumerator()) {
+            if ($keys.ContainsKey($s.Key) -and $keys[$s.Key].ContainsKey($e.Key) -and (Test-Same $keys[$s.Key][$e.Key] $e.Value)) { $held += $e.Key }
+        }
+    }
+    $state["keys"] = [object[]]$held
+    Write-Json "$appHome\dactyl\keys-preset.json" $state
+}
+}
 
 $entries = New-Map
 $entries["programs"] = New-Map

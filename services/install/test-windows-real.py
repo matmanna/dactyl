@@ -631,7 +631,7 @@ def window(p, host, new, old):
             began = "    this.appear = new Appear(cx);\n"
             patch(p.home / f"mods/dactyl-{mod}/main.js", {began: began + "    this.began = Date.now();\n", drawn_text: drawn_text.replace("cx.notify();\n", "cx.notify();\n      await tried(this, cx);\n")}, TRIED)
         # what "Copy" beside Debug details copies
-        loaded = "  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed) };\n"
+        loaded = "  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed), worktrunk };\n"
         patch(p.home / "mods/dactyl-settings/rows-system.js", {loaded: loaded + "  await writeTextFile(`${appHome()}/copied.json`, JSON.stringify(await details(view, true)), null);\n"})
         # a copy to work in, so the picture shows a project and not a folder of the machine
         for args in ("clone", "-q", "-c", "core.autocrlf=false", "-c", "core.pager=cat", REPO, p.project), ("-C", p.project, "checkout", "-q", "-B", "main"):

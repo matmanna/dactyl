@@ -5,6 +5,8 @@ import {
 } from "herdr";
 import { onWindows, programName } from "./dactyl-host.js";
 import { fullPath } from "./dactyl-paths.js";
+import { WORKTRUNK } from "./dactyl-worktrees.js";
+import { hasWorktrunk } from "./dactyl-worktrunk.js";
 import { questions } from "./dactyl-system.js";
 import { REPO, openStar } from "./dactyl-star.js";
 import { count, uptime, versionText, debugText, resetSettings, hookText } from "./system.js";
@@ -36,12 +38,14 @@ async function server() {
 
 export async function loadSystem(view, cx) {
   if (checking()) return;
-  const [running, found, known] = await Promise.all([
+  const [running, found, known, worktrunk] = await Promise.all([
     server(),
     json(() => agentsScript("status")),
     knownAgents().catch(() => []),
+    // on windows wt is windows terminal
+    onWindows() ? false : hasWorktrunk(),
   ]);
-  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed) };
+  view.system = { server: running, hooks: found, installed: known.filter((a) => a.installed), worktrunk };
   cx.notify();
 }
 
@@ -142,12 +146,14 @@ function machineRows(view, rows) {
 function fileRows(view, add) {
   const folder = view.read("worktrees.directory", "");
   const set = (cx, v) => view.save(cx, "worktrees.directory", v);
+  const theirs = { value: WORKTRUNK, label: "Where Worktrunk puts them" };
+  const offered = view.system?.worktrunk || folder === WORKTRUNK;
   add("terminal", "worktrees", "Folder for new worktrees", {
-    type: "pick", value: folder || undefined, shown: folder || "Beside the repository",
+    type: "pick", value: folder || undefined, shown: folder === WORKTRUNK ? theirs.label : folder || "Beside the repository",
     message: "Type a full path, or choose a folder. A folder set in git's dactyl.worktrees comes first.",
     typed: (q) => [
       ...(fullPath(q, onWindows()) ? [{ value: q, label: `Use ${q}` }] : []),
-      ...(q ? [] : [{ value: undefined, label: "Beside the repository" }, { value: "choose", label: "Choose a folder…" }]),
+      ...(q ? [] : [{ value: undefined, label: "Beside the repository" }, ...(offered ? [theirs] : []), { value: "choose", label: "Choose a folder…" }]),
     ],
     set: (cx, v) => {
       if (v !== "choose") return set(cx, v);
@@ -160,7 +166,7 @@ function fileRows(view, add) {
         }
       });
     },
-  }, { words: "git worktree directory branch checkout path" });
+  }, { words: "git worktree directory branch checkout path worktrunk wt" });
 }
 
 const out = async (command, args) => {

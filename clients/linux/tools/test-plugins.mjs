@@ -56,7 +56,7 @@ const host = {
 globalThis.H = new Proxy(host, { get: (t, k) => t[k] ?? (() => undefined) });
 
 const mod = "mods/dactyl-settings/";
-const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-bring.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
+const load = fakeHost(Object.fromEntries(["main.js", "model.js", "system.js", "keys-model.js", "keys-names.js", "keys-presets.js", "keys-panel.js", "rows-behavior.js", "rows-blocks.js", "rows-bring.js", "rows-plugins.js", "rows-system.js", "rows-terminal.js"].map((f) => [f, mod + f])));
 const { default: Settings } = await load("main.js");
 const { loadPluginRows } = await load("rows-plugins.js");
 const { loadPlugins } = await load("dactyl-plugins.js");

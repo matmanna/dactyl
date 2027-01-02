@@ -4,6 +4,7 @@ the parts of the browser that need no chromium: what the terminal sends, address
 import hashlib
 import os
 import re
+import shutil
 import struct
 import sys
 import zlib
@@ -1278,6 +1279,48 @@ asleep = "Page.navigate" in sent
 back.event({"method": "Page.frameNavigated", "sessionId": "S0", "params": {"frame": {"id": "R0", "url": "about:blank"}}})
 back.show("R0")
 check("one at the back loads its page once it is shown", (asleep, sent.count("Page.navigate"), back.tab.url), (False, 1, "https://a.dev/"))
+
+import pty  # noqa: E402
+import select  # noqa: E402
+import signal  # noqa: E402
+import time  # noqa: E402
+
+
+def stopped_pane(**env):
+    """a pane made for a browser that cannot start: what it says, and what dcore is told after a key"""
+    with tempfile.TemporaryDirectory() as d:
+        told = os.path.join(d, "told")
+        with open(os.path.join(d, "dcore"), "w") as f:
+            f.write(f'#!/bin/sh\necho "$@" >>"{told}"\n')
+        os.chmod(os.path.join(d, "dcore"), 0o755)
+        env = {"HOME": d, "PATH": d + ":" + os.environ["PATH"], "DC_TERMINAL_ID": "t9", "XDG_CONFIG_HOME": d, "XDG_STATE_HOME": d, **env}
+        pid, fd = pty.fork()
+        if not pid:
+            os.execve("/bin/sh", ["sh", "-c", '"$@"; exec sleep 60', "sh", os.path.join(os.path.dirname(os.path.realpath(__file__)), "dactyl-browser")], env)
+        said, pressed, end = b"", False, time.monotonic() + 30
+        try:
+            while time.monotonic() < end and not os.path.exists(told):
+                if select.select([fd], [], [], 0.1)[0]:
+                    said += os.read(fd, 65536)
+                if not pressed and b"Press a key" in said:
+                    os.write(fd, b"x")
+                    pressed = True
+        finally:
+            os.kill(pid, signal.SIGKILL)
+            os.close(fd)
+            os.waitpid(pid, 0)
+        return said.decode("utf-8", "replace"), open(told).read() if os.path.exists(told) else ""
+
+
+said, told = stopped_pane(DACTYL_BROWSER_CHROME="/nonexistent")
+check("with no browser the pane names the ones that work", "Chrome, Chromium, Brave, Edge or Helium, and none was found." in said, True)
+check("and closes after a key", told, "kill t9\n")
+said, told = stopped_pane(DACTYL_BROWSER_CHROME=shutil.which("false"))
+check("a browser that stops at once is said", "stopped before it showed a page" in said, True)
+check("and its pane closes after a key", told, "kill t9\n")
+said, told = stopped_pane(DACTYL_BROWSER_CHROME=shutil.which("false"), XDG_RUNTIME_DIR="/dev/null")
+check("one that cannot start says why", "The browser could not start:" in said, True)
+check("and closes too", told, "kill t9\n")
 
 print("passed" if not bad else f"{bad} failed")
 sys.exit(1 if bad else 0)

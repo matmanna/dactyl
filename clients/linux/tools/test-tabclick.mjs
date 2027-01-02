@@ -1,7 +1,7 @@
 // run: node clients/linux/tools/test-tabclick.mjs
 // middle click closes a tab and a double click renames it, in the sidebar and in the top bar; the side buttons go back and forward
 import { eq, finish } from "./harness.mjs";
-import { world, draw, load, byId, fire, ran, clock, cx } from "./drawn.mjs";
+import { world, draw, load, byId, calls, fire, ran, clock, cx } from "./drawn.mjs";
 
 world.options.bar_tabs = "always";
 const bar = await draw("topbar.js"), side = await draw("sidebar.js");
@@ -17,6 +17,17 @@ eq("sidebar: middle click closes the tab", middle(side, "tab-two"), ["tab.close 
 eq("top bar: too", middle(bar, "tb-tab-two"), ["tab.close two"]);
 eq("sidebar: the row of a session's only tab closes that tab", middle(side, "space-s2"), ["space.close s2"]);
 eq("the row above listed tabs closes nothing", middle(side, "space-s1"), []);
+const closer = (id) => byId(side(), `space-x-${id}`);
+const over = (id, on) => calls(byId(side(), `space-${id}`), "on_hover")[0][0](on, cx);
+eq("a session's close button waits for the pointer", Boolean(closer("s1")), false);
+over("s1", true);
+fire(closer("s1"), "on_click");
+eq("and closes the session under it, not its tab", [ran(), Boolean(closer("s2"))], [["space.close s1"], false]);
+fire(byId(side(), "space-s1"), "on_mouse_down", "left", at(1));
+eq("it is gone while a row is dragged", Boolean(closer("s1")), false);
+fire(byId(side(), "space-s1"), "on_mouse_up", "left", at(1));
+over("s1", false);
+ran();
 fire(byId(side(), "tab-one"), "on_mouse_down", "middle");
 fire(byId(side(), "tab-two"), "on_mouse_up", "middle");
 eq("letting go over another tab closes neither", ran(), []);
@@ -35,6 +46,10 @@ fire(byId(bar(), "tb-tabs"), "on_window_mouse_move", { pressed_button: null, pos
 world.terminals = world.terminals.map((t) => (t.address === "t-two" ? { ...t, foreground: { name: "npm", argv: ["npm", "test"] } } : t));
 eq("a running program is asked about first", [middle(side, "tab-two"), world.shared["dactyl.confirm"]?.body], [["mod.open dactyl-confirm"], "npm test is still running. Closing ends it."]);
 eq("top bar: too", middle(bar, "tb-tab-two"), ["mod.open dactyl-confirm"]);
+over("s1", true);
+fire(closer("s1"), "on_click");
+eq("a session's close button too", [ran(), world.shared["dactyl.confirm"]?.title], [["mod.open dactyl-confirm"], "Close session?"]);
+over("s1", false);
 
 eq("sidebar: one click chooses, the second renames", [left.side("tab-two", 1), left.side("tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);
 eq("top bar: too", [left.bar("tb-tab-two", 1), left.bar("tb-tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);

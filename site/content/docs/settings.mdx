@@ -131,6 +131,7 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
   - the bar takes them when the sidebar is hidden or shows activity, or the shown session is folded
   - the layout option "Tabs in the bar: Always" lists them in both
   - the sidebar button sits at the end of the bar the sidebar is on
+- a session's row shows the folder its first terminal is in now, the folder an unnamed session is named after. filtering and searching by path use it too
 - drag the sidebar's edge to change its width, which is kept for the next start
 - a window too narrow for the sidebar folds it away, and shows it again once there is room
   - open it by hand in a narrow window and it stays
@@ -152,7 +153,7 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
 | right-to-left text (experimental) | `terminal_rtl` | at once |
 | name agent tabs after their task | the window's `shared.json` | at once |
 | which links open in a browser pane, whether they may open a new one, and the program for it | `~/.config/dactyl/links.json` | the next link |
-| folder for new [worktrees](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
+| folder for new [worktrees](/agents#worktrees), or [where Worktrunk puts them](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
 
 - the `config.toml` rows are for this computer and need no server restart. comments and other keys stay as they are
   - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table

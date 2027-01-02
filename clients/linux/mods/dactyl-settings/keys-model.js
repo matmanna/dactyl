@@ -30,8 +30,9 @@ export const norm = (chord) => String(chord).split(" ").filter(Boolean).map((s) 
   return [...mods, key].join("-");
 }).join(" ");
 
-export const caps = (chord) => norm(chord).split(" ").map((s) => {
-  const { mods, key } = split(s);
+export const caps = (chord) => norm(chord).split(" ").map((s, i) => {
+  let { mods, key } = split(s);
+  if (i && mods.length === 1 && mods[0] === "shift" && OVER[key]) [mods, key] = [[], OVER[key]];
   // split reads "shift" back out of a symbol, never adds it to a normal spelling
   return [...mods, key].map((w) => CAPS[w] ?? (w.length === 1 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)));
 });
@@ -152,8 +153,9 @@ export function filterRows(list, query) {
 
 // the other action a key press is on, if any
 export function owner(file, layout, chord, id) {
-  const hit = inForce(file, layout).find((e) => e.chord === norm(chord) && e.id !== id);
-  return hit ? nameFor(hit.action).title : null;
+  const titles = [...new Set(holders(file, layout, chord, id).map((e) => nameFor(e.action).title))];
+  if (!titles.length) return null;
+  return titles.length > 2 ? `${titles[0]} and ${titles.length - 1} more` : titles.join(" and ");
 }
 
 export const bound = (file, layout, chord) => inForce(file, layout).some((e) => e.chord === norm(chord));
@@ -184,6 +186,7 @@ export function assign(file, defaults, layout, row, chord, replace = null) {
   const bound = like?.value ?? (command === "mod.open" && arg ? { command, args: { name: arg } } : row.action);
   const value = ASKING[bound] ?? bound;
   const data = replace ? remove(file, layout, row.id, replace) : copy(file);
+  for (const e of holders(data, layout, chord, row.id)) strip(data, e.scope, layout, e.chord);
   for (const scope of SCOPES) strip(data, scope, layout, norm(chord));
   const into = like?.section.startsWith("layout:") ? family(layout).map((l) => `layout:${l}`) : [like?.section ?? "global"];
   for (const section of into) (data[section] ??= {})[spell(chord)] = value;
@@ -226,7 +229,13 @@ export function reset(file, defaults, layout, row) {
   }
   let data = copy(file);
   for (const chord of row.keys) data = remove(data, layout, row.id, chord);
-  for (const scope of SCOPES) for (const e of inForce(defaults, layout)) if (e.id === row.id && e.scope === scope) strip(data, scope, layout, e.chord);
+  for (const scope of SCOPES) {
+    for (const e of inForce(defaults, layout)) {
+      if (e.id !== row.id || e.scope !== scope) continue;
+      for (const held of holders(data, layout, e.chord, row.id)) strip(data, held.scope, layout, held.chord);
+      strip(data, scope, layout, e.chord);
+    }
+  }
   return restore(data, defaults, layout, (id) => id === row.id);
 }
 

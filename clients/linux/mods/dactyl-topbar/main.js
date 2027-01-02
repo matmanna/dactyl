@@ -25,7 +25,7 @@ import { MouseCopies } from "./dactyl-copied.js";
 import { ASKED } from "./dactyl-reply.js";
 import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
-import { tip } from "./dactyl-shortcut.js";
+import { tip, loadPreset } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { folderName, listComing, tabsInBar } from "./dactyl-bar.js";
 import { serverIdOf, serverName, watchServers } from "./dactyl-rexhost.js";
@@ -141,6 +141,7 @@ export default class DactylTopbar extends View {
     watchUserPrograms(cx);
     watchServers(cx);
     cx.spawn(useOwnName);
+    if (!checking()) cx.spawn(loadPreset);
     // each of these runs a command at once, which puts off the first drawing of the terminal
     cx.spawn(async (cx) => {
       await cx.sleep(1000);

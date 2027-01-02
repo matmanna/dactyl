@@ -35,7 +35,7 @@ class Home(unittest.TestCase):
         self.src = root / "src"
         self.home.mkdir()
         self.src.mkdir()
-        for name in ("keys.json", "programs.json"):
+        for name in ("keys.json", "programs.json", "key-presets.json"):
             shutil.copy(CLIENT / name, self.src / name)
 
     def install(self):
@@ -323,6 +323,74 @@ class Keys(Home):
         self.install()
         self.assertEqual((self.home / "keys.json").read_bytes(), first)
         self.assertEqual((self.home / "dactyl/keys-shipped.json").read_bytes(), record)
+
+
+class Presets(Home):
+    write, ship = Keys.write, Keys.ship
+
+    def choose(self, name="tmux"):
+        """as the settings leave a home: the preset's keys written, and recorded as shipped"""
+        self.install()
+        state = self.home / "dactyl/keys-preset.json"
+        state.write_text(json.dumps({"preset": name, "own": {"set": {}, "removed": {}}, "keys": []}))
+        (self.home / "keys.json").unlink()
+        (self.home / "dactyl/keys-shipped.json").unlink()
+        return self.install()
+
+    def test_an_update_keeps_the_preset_and_their_changes(self):
+        keys = self.choose()
+        self.assertEqual(keys["global"]["ctrl-b c"], "tab.new")
+        self.assertEqual(keys["terminal"]["ctrl-b ctrl-b"], "send:\u0002")
+        keys["global"]["ctrl-b %"] = "pane.zoom"
+        del keys["global"]["ctrl-b n"]
+        keys["global"]["f9"] = "tab.new"
+        self.write(keys)
+        self.ship("global", "ctrl-alt-shift-z", "pane.zoom")
+        after = self.install()
+        self.assertEqual(after["global"]["ctrl-b %"], "pane.zoom")
+        self.assertNotIn("ctrl-b n", after["global"])
+        self.assertEqual(after["global"]["f9"], "tab.new")
+        self.assertEqual(after["global"]["ctrl-alt-shift-z"], "pane.zoom")
+        defaults = json.loads((self.home / "dactyl/keys-default.json").read_text())
+        self.assertEqual(defaults["global"]["ctrl-b %"], "pane.split:right")
+        state = json.loads((self.home / "dactyl/keys-preset.json").read_text())
+        self.assertIn("ctrl-b c", state["keys"])
+        self.assertNotIn("ctrl-b %", state["keys"])
+
+    def test_an_update_does_not_put_dactyls_keys_back_over_a_preset(self):
+        rex = json.loads((self.src / "key-presets.json").read_text())
+        rex["tmux"]["keys"]["all"]["global"]["ctrl-shift-d"] = "pane.zoom"
+        (self.src / "key-presets.json").write_text(json.dumps(rex))
+        self.assertEqual(self.choose()["global"]["ctrl-shift-d"], "pane.zoom")
+        self.assertEqual(self.install()["global"]["ctrl-shift-d"], "pane.zoom")
+
+    def test_their_prefix_is_not_hidden_by_a_new_preset_key(self):
+        keys = self.choose()
+        for key in [k for k in keys["global"] if k.startswith("ctrl-b ")]:
+            del keys["global"][key]
+        keys["global"]["ctrl-b"] = "dactyl-topbar.leader_ctrl-b"
+        self.write(keys)
+        presets = json.loads((self.src / "key-presets.json").read_text())
+        presets["tmux"]["keys"]["all"]["global"]["ctrl-b y"] = "tab.new"
+        (self.src / "key-presets.json").write_text(json.dumps(presets))
+        self.assertNotIn("ctrl-b y", self.install()["global"])
+
+    def test_a_record_that_cannot_be_used_leaves_the_keys_alone(self):
+        self.choose()
+        before = (self.home / "keys.json").read_bytes()
+        for broken in ("{", '{"preset": "screen"}', "[]"):
+            (self.home / "dactyl/keys-preset.json").write_text(broken)
+            self.install()
+            self.assertEqual((self.home / "keys.json").read_bytes(), before)
+            self.assertEqual((self.home / "dactyl/keys-preset.json").read_text(), broken)
+
+    def test_a_keys_file_that_cannot_be_read_is_left_alone_and_said(self):
+        self.install()
+        (self.home / "keys.json").write_text('{"global": {} // mine\n}')
+        with self.assertRaises(SystemExit) as stopped:
+            self.install()
+        self.assertIn("it was left as it is", str(stopped.exception))
+        self.assertEqual((self.home / "keys.json").read_text(), '{"global": {} // mine\n}')
 
 
 class Programs(Home):
