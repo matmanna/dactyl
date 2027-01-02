@@ -2,7 +2,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { props, closeOverlay, exec, theme, themes, run, spaces, panes, agents, settings, shared, setShared, layoutOptions, machines, nextCommand, checking, appHome, home, readTextFile } from "herdr";
 import { findSetups, bringOver, amountOf, settled, CARD as COPY_CARD } from "./dactyl-bring.js";
-import { changeSettings, setOption } from "./dactyl-arrange.js";
+import { changeSettings, matchSidebar, setOption, sidebarChoice } from "./dactyl-arrange.js";
 import { paletteOf } from "./dactyl-look.js";
 import { ADD_YOUR_OWN, addPicture, canAddTheme, openOwnTheme } from "./dactyl-own-theme.js";
 import { reduced } from "./dactyl-motion.js";
@@ -252,7 +252,10 @@ export default class DactylWelcome extends View {
     if (key === "window") {
       this.hold(cx);
       if ((value === "glass") !== glassOn()) wear({ look: value === "solid" ? "dactyl" : shared("dactyl.glass.blur") === false ? "dactyl-frost" : "dactyl-glass" });
-    } else this.save(() => setOption(key, value));
+    } else {
+      if (key === "sidebar") matchSidebar(value);
+      this.save(() => setOption(key, value));
+    }
     cx.notify();
   }
 
@@ -533,7 +536,7 @@ export default class DactylWelcome extends View {
     }
     const opts = layoutOptions();
     const settingsRows = [
-      ["Sidebar", "sidebar", SIDEBAR, opts.sidebar ?? "hidden"], ["Tab bar", "bar", BAR, opts.bar ?? "top"], ["Window", "window", WINDOW, glassOn() ? "glass" : "solid"],
+      ["Sidebar", "sidebar", SIDEBAR, sidebarChoice(opts)], ["Tab bar", "bar", BAR, opts.bar ?? "top"], ["Window", "window", WINDOW, glassOn() ? "glass" : "solid"],
     ].map(([label, key, list, now], i) => [56, h_flex().w(w).h(56).flex_none().items_center().justify_between().border_t(1).border_color(t.hairline ?? t.border)
       .child(div().text_size(15).font_medium().text_color(t.foreground).child(label))
       .child(this.segments(t, key, list, now, (v, cx) => this.choose(key, v, cx), 2 + i))]);

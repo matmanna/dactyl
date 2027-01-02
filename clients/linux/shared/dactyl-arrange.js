@@ -1,6 +1,6 @@
 import { layout, layoutOptions, shared, setShared, run, appHome, notify } from "herdr";
 import { editJson } from "./dactyl-save.js";
-import { putSide } from "./dactyl-motion.js";
+import { putSide, sideNow } from "./dactyl-motion.js";
 
 export const LAYOUTS = ["dactyl", "dactyl-glass", "dactyl-frost"];
 
@@ -68,6 +68,19 @@ export function followOptions() {
   setShared("dactyl.sidebar.folded", null);
   if (sidebar === "hidden") putSide(true);
   else if (was === "hidden") putSide(false);
+}
+
+// where the sidebar is now. its shortcut leaves the option as it is
+export function sidebarChoice({ sidebar = "hidden" } = layoutOptions()) {
+  const side = sideNow();
+  if (!side) return sidebar;
+  return side.hidden ? "hidden" : sidebar === "right" ? "right" : "left";
+}
+
+// the option may already be what is chosen, and then nothing else follows it
+export function matchSidebar(value) {
+  const side = sideNow();
+  if (side && side.hidden !== (value === "hidden")) putSide(value === "hidden");
 }
 
 export const changeSettings = (change) => editJson(`${appHome()}/settings.json`, (s) => change(s ?? {}))

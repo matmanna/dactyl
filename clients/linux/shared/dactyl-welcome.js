@@ -12,6 +12,7 @@ export const LAND = "dactyl.welcome.icon";
 export const HEADER = 33;
 
 const NAME = "Welcome";
+// { layout, first }: the layout the top bar last started in
 const RUN = "dactyl.welcome.run";
 // set while the page is open, so that the next start knows it was left in the middle. "alone" when a session was made for it
 const OPEN = "dactyl.welcome.open";
@@ -114,17 +115,21 @@ async function leftOpen(cx) {
   }
 }
 
-// true for as long as the first start lasts: switching layouts starts the top bar again
+// true for as long as the first start lasts. switching layouts starts the top bar again, with nothing left in memory,
+// so another layout than last time means the window has been open all along
 export function welcomeOnce(cx) {
   if (greeted) return true;
   if (checking()) return false;
-  const again = globalThis.window?.sessionStorage?.getItem(RUN);
-  globalThis.window?.sessionStorage?.setItem(RUN, "1");
-  if (shared("dactyl.first_run") !== true) {
-    if (!again && shared(OPEN)) cx.spawn(leftOpen);
-    return false;
+  const before = shared(RUN);
+  const now = shared("layout");
+  const switched = Boolean(before) && before.layout !== now;
+  const first = shared("dactyl.first_run") === true;
+  greeted = first || (switched && before.first);
+  setShared(RUN, { layout: now, first: greeted });
+  if (!first) {
+    if (!switched && shared(OPEN)) cx.spawn(leftOpen);
+    return greeted;
   }
-  greeted = true;
   setShared("dactyl.first_run", false);
   setShared(OPEN, true);
   playOpening();
