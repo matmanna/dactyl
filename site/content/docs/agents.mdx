@@ -190,6 +190,10 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
 - a session's right-click menu starts from the worktree that session is in
   - the menu has no `Worktrees...` outside a git repository, and no rename or delete for the main worktree, a locked one, or a session with terminals in more than one worktree. delete is also left out for the worktree you are in
   - delete opens the list with the question already asked; <Keys>ctrl-d</Keys> answers it
+- in the sidebar a worktree's session sits under the session of its repository, wherever its folder is. an arrow on that session hides and shows them
+  - with no session for the repository itself, its worktrees sit under the repository's name
+  - `Move out of project` in the session's menu, or dragging it out, puts it on its own. `Move back to project` takes it back
+  - only for sessions on this computer
 - new, rename and delete worktree are in the command palette, and can be given keys in settings > keyboard
 - on a remote machine it uses that machine's git. on windows it needs git 2.45 or newer
 - from a terminal: `dactyl worktree ls`, `dactyl worktree new feat/cart -- claude`, `dactyl worktree rename feat/cart feat/basket`, `dactyl worktree rm feat/cart`

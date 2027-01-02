@@ -67,7 +67,13 @@ when Dactyl finds a Herdr, Rex or Ghostty setup with something it does not have 
 
 - nothing is written to the files of Herdr, Rex or Ghostty
 - what you already set in Dactyl is kept, apart from the theme. a copy of each changed file goes to `~/.herdr-app-dactyl/dactyl/backups`
-  - to undo a copy: close the window and copy what is in that folder's newest subfolder over `~/.herdr-app-dactyl`
+- each terminal copied as an empty shell starts a shell. more than 20 are not ticked beforehand, and you are asked before they open
+- a card shows how far the copy is. `Stop` ends it after the session it is making
+- to undo a copy: the same card, or settings > about > `Copies`
+  - `Remove copied sessions` closes the ones that are still as they were copied. it says how many, and asks first. a session you typed in, renamed, moved or added to stays, and so does one where that cannot be told
+  - on macos that cannot be told for any of them, so all stay
+  - `Restore theme and settings` puts back what you have not changed since, shortcuts too
+  - added machines, plugins and theme files stay
 - empty shells: every pane of a tab opens in the folder of the tab's first pane, since a split cannot be given a folder of its own. running programs stay where they are
 - Rex's sessions can be copied while Rex runs on this computer
   - still running: Dactyl connects to the Rex server and shows its panes. closing one in Dactyl ends it in Rex
@@ -86,6 +92,7 @@ python3 bring-over.py apply herdr.sessions herdr.keys --dry-run
 
 - without `--dry-run` it copies. running it again skips what is there
 - `rex.sessions` shows Rex's sessions still running, `rex.sessions:copy` makes empty shells
+- `remove` and `restore` undo a copy. `remove --dry-run` only counts
 - from a package the folder is under `/usr/share/dactyl/client/`, and with nix under `share/dactyl/client/` in the package's own folder in `/nix/store`
 
 for Herdr's window there is also an older script, with a record of what ran in each pane:
