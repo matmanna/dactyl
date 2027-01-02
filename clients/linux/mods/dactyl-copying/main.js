@@ -92,7 +92,7 @@ export default class DactylCopying extends View {
       right = dialogButton(t, "copying-cancel", "Cancel", { strong: true }).on_click((_e, cx) => { this.asking = null; cx.notify(); });
     } else if (running) {
       title = "Copying sessions";
-      body = this.stopping ? "Stopping after this session" : s?.run === this.run && s.total ? `${s.made} of ${s.total} made` : "";
+      body = this.stopping ? "Stopping after this session" : s && s.run === this.run && s.total ? `${s.made} of ${s.total} made` : "";
       right = dialogButton(t, "copying-stop", "Stop", { strong: true }).on_click((_e, cx) => this.stop(cx));
     } else {
       title = this.done?.title ?? (s.made < s.total ? `Stopped after ${s.made} of ${sessions(s.total)}` : `Copied ${sessions(s.made)}`);
