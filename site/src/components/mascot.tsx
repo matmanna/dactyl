@@ -204,7 +204,7 @@ export function Peek() {
         <filter id={`${id}s`} x="10" y="40" width="70" height="50" filterUnits="userSpaceOnUse">
           <feGaussianBlur stdDeviation=".95" />
         </filter>
-        <linearGradient id={`${id}f`} x1="26" y1="57" x2="38" y2="63" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}f`} x1="24" y1="56" x2="32" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#000" />
           <stop offset="1" stopColor="#fff" />
         </linearGradient>
@@ -221,16 +221,16 @@ export function Peek() {
           <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
         </g>
         <g transform="translate(31.5 54.9) scale(.78) translate(-48 -65.4)">
-          <g transform="translate(0 -1.5)">
+          <g transform="translate(0 -2.4)">
             <path className="dx-peek-heart" d={HEART} fill={`url(#${id}h)`} />
           </g>
-          <g transform="translate(2.3 2.3)">
+          <g transform="translate(-1.4 .7)">
             <g className="dx-peek-far">
               <path d={FAR_ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
               <path d={FAR_ARM} fill={`url(#${id}a)`} />
             </g>
           </g>
-          <g mask={`url(#${id}j)`} transform="translate(-1.9 2.3)">
+          <g mask={`url(#${id}j)`} transform="translate(1.7 .4)">
             <g className="dx-peek-arm">
               <path d={ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
               <path d={ARM} fill={`url(#${id}a)`} />
