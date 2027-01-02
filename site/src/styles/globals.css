@@ -486,6 +486,12 @@ button[data-theme-toggle] {
   transform-origin: 18px calc(100% + 5px);
   animation: dx-star-in 320ms var(--dx-spring);
 }
+.dx-star-page {
+  order: 0;
+  margin: 0;
+  box-shadow: none;
+  animation: none;
+}
 .dx-star a {
   display: block;
   padding: 10px 30px 10px 36px;

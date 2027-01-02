@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type AnimationEvent } from 'react';
+import { useEffect, useRef, useState, type AnimationEvent, type ComponentProps } from 'react';
 import { usePathname } from 'fumadocs-core/framework';
 import { useSidebar } from 'fumadocs-ui/components/sidebar/base';
+import { PageFooter } from 'fumadocs-ui/layouts/docs/page';
 import { track } from '@/lib/analytics';
 import { repo, xProfile } from '@/lib/shared';
 import { Mascot } from './mascot';
@@ -37,7 +38,7 @@ function endNote() {
   document.dispatchEvent(new Event(END_NOTE));
 }
 
-function starred(from: 'card' | 'note' | 'icon') {
+function starred(from: 'card' | 'note' | 'icon' | 'page') {
   track('star link clicked', { from });
   endNote();
 }
@@ -60,6 +61,29 @@ function usePhase() {
     },
   };
   return { phase, show: () => setPhase('on'), leave, motion };
+}
+
+function StarLink({ from }: { from: 'note' | 'page' }) {
+  return (
+    <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred(from)}>
+      <Star size={20} />
+      <strong>
+        Star <u>Dactyl on GitHub</u>
+      </strong>
+      <span>Any support is appreciated :)</span>
+    </a>
+  );
+}
+
+export function PageEnd(props: ComponentProps<typeof PageFooter>) {
+  return (
+    <>
+      <PageFooter {...props} />
+      <div className="dx-star dx-star-page md:hidden">
+        <StarLink from="page" />
+      </div>
+    </>
+  );
 }
 
 export function StarNote() {
@@ -89,13 +113,7 @@ export function StarNote() {
   if (phase === 'off' || mode !== 'full') return null;
   return (
     <div className="dx-star" {...motion}>
-      <a href={repo} target="_blank" rel="noreferrer noopener" onClick={() => starred('note')}>
-        <Star size={20} />
-        <strong>
-          Star <u>Dactyl on GitHub</u>
-        </strong>
-        <span>Any support is appreciated :)</span>
-      </a>
+      <StarLink from="note" />
       <button
         type="button"
         aria-label="dismiss"
