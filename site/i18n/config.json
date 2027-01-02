@@ -1,0 +1,9 @@
+{
+  "languages": ["zh-CN", "ja", "pt-BR", "es"],
+  "files": [
+    { "source": "README.md", "translation": "README.{lang}.md" },
+    { "source": "site/content/docs/index.mdx", "translation": "site/content/docs/index.{lang}.mdx" },
+    { "source": "site/content/docs/start.mdx", "translation": "site/content/docs/start.{lang}.mdx" },
+    { "source": "site/i18n/ui.json", "translation": "site/i18n/ui/{lang}.json" }
+  ]
+}
