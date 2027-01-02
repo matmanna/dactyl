@@ -121,19 +121,28 @@ $symbols = '~!@#$%^&*()_+{}|:"<>?'
 $bases = "``1234567890-=[]\;',./"
 for ($i = 0; $i -lt $symbols.Length; $i++) { $under[[string]$symbols[$i]] = [string]$bases[$i] }
 
-# pressed() in merge.py
+# pressed() in merge.py. kept by key: every new key is compared with every one the person has
+$pressed = New-Object "System.Collections.Generic.Dictionary[string,string[]]" ([StringComparer]::Ordinal)
 function Get-Presses([string]$key) {
-    return ,@($key -split "\s+" | Where-Object { $_ } | ForEach-Object {
-        $press = Get-Press $_
+    if ($pressed.ContainsKey($key)) { return ,$pressed[$key] }
+    $found = New-Object "System.Collections.Generic.List[string]"
+    foreach ($typed in $key -split "\s+") {
+        if (-not $typed) { continue }
+        $press = Get-Press $typed
         $parts = $press.Split("-")
-        $symbol = @($parts | Where-Object { $under.ContainsKey($_) })
-        if (-not $symbol.Count) { return $press }
-        $found = @($parts | ForEach-Object { if ($under.ContainsKey($_)) { $under[$_] } else { $_ } })
-        # Sort-Object goes by the culture's order, Get-Press by ordinal
-        $all = New-Object "System.Collections.Generic.SortedSet[string]" ([StringComparer]::Ordinal)
-        foreach ($part in @($found) + "shift") { [void]$all.Add($part) }
-        return @($all) -join "-"
-    })
+        $symbol = $false
+        foreach ($part in $parts) { if ($under.ContainsKey($part)) { $symbol = $true } }
+        if ($symbol) {
+            # Sort-Object goes by the culture's order, Get-Press by ordinal
+            $all = New-Object "System.Collections.Generic.SortedSet[string]" ([StringComparer]::Ordinal)
+            [void]$all.Add("shift")
+            foreach ($part in $parts) { if ($under.ContainsKey($part)) { [void]$all.Add($under[$part]) } else { [void]$all.Add($part) } }
+            $press = @($all) -join "-"
+        }
+        $found.Add($press)
+    }
+    $pressed[$key] = $found.ToArray()
+    return ,$pressed[$key]
 }
 
 # whether one of the two starts with the other
@@ -164,6 +173,7 @@ function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
     if ($null -ne $record -and $record.ContainsKey("global") -and $record["global"].ContainsKey($key)) {
         if (-not $keys.ContainsKey("global") -or -not $keys["global"].ContainsKey($key)) { return $true }
     }
+    $want = Get-Presses $key
     $names = @($scope, "global")
     # with a terminal focused its keys win over a layout's
     if ($scope -ceq "terminal") {
@@ -174,7 +184,7 @@ function Test-Held($keys, $record, $ours, $herdr, $scope, $key) {
     foreach ($name in $names) {
         if (-not $keys.ContainsKey($name)) { continue }
         foreach ($e in $keys[$name].GetEnumerator()) {
-            if (-not (Test-Overlap (Get-Presses $e.Key) (Get-Presses $key))) { continue }
+            if (-not (Test-Overlap (Get-Presses $e.Key) $want)) { continue }
             $shipped = $false
             foreach ($source in @($record, $ours, $herdr)) {
                 if ($null -ne $source -and $source.ContainsKey($name) -and $source[$name].ContainsKey($e.Key)) {
