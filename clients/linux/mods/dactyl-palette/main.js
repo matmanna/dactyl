@@ -20,7 +20,7 @@ import { themeGroup, themeLabel, themeTitle, MORE, IMPORTED } from "./dactyl-the
 import { LOOKS, paletteOf, seeThrough } from "./dactyl-look.js";
 import { escButton } from "./dactyl-button.js";
 import { wear, shownTheme } from "./dactyl-wear.js";
-import { formatChord } from "./dactyl-shortcut.js";
+import { formatChord, presetKeys } from "./dactyl-shortcut.js";
 import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS, canReveal } from "./dactyl-reveal.js";
@@ -166,7 +166,9 @@ async function remember(id) {
 function boundKeys() {
   const out = new Map();
   const all = keys();
-  for (const { keys: chord, action } of [...all.filter((k) => k.section === "global"), ...all.filter((k) => k.section === "terminal")]) {
+  const first = presetKeys();
+  const listed = [...all.filter((k) => k.section === "global"), ...all.filter((k) => k.section === "terminal")];
+  for (const { keys: chord, action } of [...listed.filter((k) => first.has(k.keys)), ...listed.filter((k) => !first.has(k.keys))]) {
     if (typeof action !== "string") continue;
     let id = action;
     if (action.startsWith("{")) {

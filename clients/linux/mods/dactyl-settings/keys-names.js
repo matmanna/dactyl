@@ -64,7 +64,7 @@ const NAMES = {
     "terminal.scroll:top": "Scroll to top", "terminal.scroll:bottom": "Scroll to bottom",
     "send:\u0017": "Delete the word before the cursor", "send:\u001bb": "Move back one word",
     "send:\u001bf": "Move forward one word", "terminal.send_key:ctrl-u": "Delete to the start of the line",
-    "terminal.send_key:ctrl-a": "Go to the start of the line", "terminal.send_key:ctrl-e": "Go to the end of the line", "mod.open:dactyl-copy-mode": "Enter copy mode",
+    "send:\u0002": "Send Ctrl+B to the terminal", "terminal.send_key:ctrl-a": "Go to the start of the line", "terminal.send_key:ctrl-e": "Go to the end of the line", "mod.open:dactyl-copy-mode": "Enter copy mode",
   },
   Window: {
     "app.zoom_in": "Zoom in", "app.zoom_out": "Zoom out", "app.zoom_reset": "Reset zoom",
@@ -150,7 +150,7 @@ const UNLISTED = new Set([
   "agent.focus", "layout.toggle", "layout.show", "layout.hide", "layout.resize", "layout.select", "layout.set", "mod.open",
   "mod.clone", "overlay.close", "app.theme", "app.hide", "app.hide_others", "app.show_all", "terminal.keep", "terminal.park",
   "terminal.kill", "terminal.show", "terminal.peek", "terminal.right_click", "terminal.select", "terminal.adjust_selection",
-  "terminal.send_key", "terminal.scroll", "mod.open:dactyl-go", "mod.open:picker",
+  "terminal.send_key", "terminal.scroll", "send:\u0002", "mod.open:dactyl-go", "mod.open:picker",
   "mod.open:dactyl-pane-menu",
 ]);
 
