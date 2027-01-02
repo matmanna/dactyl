@@ -1,0 +1,5 @@
+{
+  "also": [
+    "Browser and other blocks opened as a new tab or session start without your shell's startup files, which could leave a plain terminal in their place. A browser that cannot start says why. Reported by ansidev on GitHub."
+  ]
+}
