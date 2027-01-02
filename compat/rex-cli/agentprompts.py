@@ -158,6 +158,30 @@ def report(rec):
     return next((s for s in (rec.get("records") or {}).values() if s.get("state") == "blocked"), None)
 
 
+CONSOLE = "Console: "
+IN_CONSOLE = ("omp", "pi", "claude", "codex", "opencode", "crush", "gemini", "bob")
+ADMIN = ("auth", "config", "install", "login", "logout", "mcp", "plugin", "setup", "uninstall", "update")
+
+
+def console(said):
+    """the command omp's bash tool shows as waiting for keys, or None. as consoleOf in dactyl-status.js"""
+    msg = said.get("msg") or ""
+    if said.get("app") != "omp" or said.get("kind") != "question" or not msg.startswith(CONSOLE):
+        return None
+    return msg[len(CONSOLE):].split("\n")[0].strip()
+
+
+def runs_in_console(command):
+    """an agent there reads keys the whole time. as runsAgent in dactyl-status.js"""
+    command = re.sub(r"""^cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*&&\s*""", "", command)
+    if re.search(r"[;&|]", re.sub(r""""(\\.|[^"\\])*"|'[^']*'""", "", command)):
+        return False
+    words = command.split()
+    while words and re.match(r"\w+=", words[0]):
+        words.pop(0)
+    return bool(words) and words[0].split("/")[-1] in IN_CONSOLE and (len(words) == 1 or words[1] not in ADMIN)
+
+
 def look(call, address):
     """what the program in this terminal waits for, or None. `id` is there only when it can be answered from here"""
     for _ in range(3):
@@ -177,6 +201,11 @@ def look(call, address):
     if not said and not shows_prompt(screen):
         return None
     said = said or {"kind": "permission"}
+    command = console(said)
+    if command is not None:
+        if runs_in_console(command):
+            return None
+        said = {**said, "msg": "Command waits for input: " + command}
     got = {"terminal": rec["address"], "name": rec.get("name"), "agent": said.get("app") or None, "state": "blocked",
            "kind": said.get("kind"), "says": said.get("msg") or None, "folder": rec.get("cwd"),
            "since_ms": rec.get("status_ms"), "can_answer": False, "can_reply": False}

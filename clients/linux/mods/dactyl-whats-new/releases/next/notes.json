@@ -1,0 +1,5 @@
+{
+  "also": [
+    "A command that waits for input in oh-my-pi is no longer shown as a question from the agent, and an agent run there shows as working."
+  ]
+}

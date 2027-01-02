@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props, run, theme, home, openOverlay } from "herdr";
-import { below } from "./dactyl-status.js";
+import { below, reportOf, runsAgent } from "./dactyl-status.js";
 import { headersHidden } from "./dactyl-reveal.js";
 import { endedText, endedWith, paneLabel, tilde } from "./dactyl-bar.js";
 import { asBlock } from "./dactyl-icons.js";
@@ -80,7 +80,7 @@ export default class DactylPaneHeader extends View {
     const name = paneLabel(p);
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const ended = endedWith(drawnTerminals().find((x) => x.address === p.terminal));
-    const st = ended === null ? p.status : null;
+    const st = ended !== null ? null : p.status === "blocked" && runsAgent(reportOf(p.terminal)) ? "working" : p.status;
     const moving = transfers().filter((x) => x.state === "running" && x.terminal && x.terminal === p.terminal).pop();
     const loc = p.page ? "" : tilde(p.cwd, home());
     const menu = () => {
