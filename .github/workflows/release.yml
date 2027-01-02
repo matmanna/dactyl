@@ -399,10 +399,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pre=
-          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
           r=services/install/dist/releases
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre --title "Dactyl ${GITHUB_REF_NAME#v}" \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest --title "Dactyl ${GITHUB_REF_NAME#v}" \
             "$r"/install.sh "$r"/uninstall.sh "$r"/SHA256SUMS "$r"/SHA256SUMS.sig \
             "$r"/core/*/dactyl-core-* "$r"/client/dactyl-client-*.tar.gz "$r"/app/*/herdr-app-* \
             $(find "$r/app" -name 'dactyl-notifier-*')
