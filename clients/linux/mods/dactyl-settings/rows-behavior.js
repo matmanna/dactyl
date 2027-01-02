@@ -2,7 +2,7 @@
 const ROWS = [
   ["layout", "bar_hidden", "toolbar top show reveal minimize maximize close buttons", ({ buttons }) => (buttons ? "The window's minimize, maximize and close buttons go with it" : undefined)],
   ["layout", "pane_headers", "title bar header buttons"],
-  ["layout", "agents_list", "agent status waiting list sidebar"],
+  ["layout", "activity_view", "agent status waiting eye below replace sidebar"],
   ["layout", "tab_numbers", "position shortcut ctrl"],
   ["layout", "tab_icons", "program logo tabs"],
   ["layout", "tabs_fill", "width stretch tabs bar"],

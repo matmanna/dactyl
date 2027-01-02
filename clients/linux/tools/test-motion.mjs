@@ -244,6 +244,7 @@ pass(2000);
   }
   world.options = { bar_tabs: "always", reduce_motion: "off" };
   world.shared["dactyl.sidebar.mode"] = "activity";
+  world.options = { ...world.options, activity_view: "replace" };
   views.side();
   world.spaces = [{ ...spaces[0], tabs: [tab("one", 0), tab("two", 1), tab("six", 2)] }, spaces[1]];
   views.side();

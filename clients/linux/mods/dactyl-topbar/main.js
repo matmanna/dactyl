@@ -44,6 +44,7 @@ import { windowButtons, buttonsAt, watchButtons, glass, pill } from "./dactyl-wi
 import { useOwnName } from "./names.js";
 import { uncovered } from "./dactyl-tabs.js";
 import { SideFold, barRoom, widthToOpen } from "./dactyl-fit.js";
+import { listSwapped, viewChoice } from "./dactyl-agents-list.js";
 
 const DECK_H = 20;
 
@@ -71,17 +72,24 @@ function toggleSidebar(cx) {
   });
 }
 
-// from a key, activity takes the keyboard: the first press goes there, the next one leaves
+// beside the sidebar, for a popup with no control to go under
+function besideSidebar() {
+  const px = sideNow()?.px ?? 272;
+  const wide = (globalThis.window?.viewport_size?.()?.width ?? 0) / (Number(settings()?.zoom) || 1);
+  return placeAt(layoutOptions().sidebar === "right" ? Math.max(8, wide - px - 328) : px + 8, 60);
+}
+
+// from a key, activity takes the keyboard: the first press goes there, the next one leaves.
+// the rows below the sessions take no answers, so there the key opens the popup that does
 function toggleActivity(keyed) {
   if (keyed) setShared(ASKED, Date.now());
-  if (sideShown()) {
-    const shown = (shared("dactyl.sidebar.mode") ?? "studio") === "activity";
+  if (sideShown() && viewChoice() === "replace") {
+    const shown = listSwapped();
     if (!(shown && keyed)) setShared("dactyl.sidebar.mode", shown ? "studio" : "activity");
     return;
   }
   if (closePopup("dactyl-activity")) return;
-  const b = activityAt;
-  openOverlay({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: below(b, 320, "right") });
+  openOverlay({ mod: "dactyl-activity", kind: "popup", frame: "none", width: 320, at: sideShown() ? besideSidebar() : below(activityAt, 320, "right") });
 }
 
 function focusFilter(cx) {
@@ -306,7 +314,7 @@ export default class DactylTopbar extends View {
     const inBar = tabsInBar({
       always: layoutOptions().bar_tabs === "always",
       shown: sideOpen,
-      activity: (shared("dactyl.sidebar.mode") ?? "studio") === "activity",
+      activity: listSwapped(),
       session: active?.id,
       unlisted: shared("dactyl.sidebar.unlisted"),
     });
@@ -521,6 +529,10 @@ export default class DactylTopbar extends View {
           .tooltip(tip(needs ? `${needs} waiting on you` : working ? "Agents working" : "Activity", "dactyl-topbar.activity"))
           .on_mouse_down("left", (e) => { activityAt = e.bounds; this.activityWasOpen = wasDismissed("dactyl-activity"); })
           .on_click(() => { if (!this.activityWasOpen) toggleActivity(); })
+          .on_mouse_down("right", (_e, cx) => {
+            cx.stop_propagation();
+            openOverlay({ mod: "dactyl-menu", kind: "popup", frame: "none", width: 230, height: 1, props: { kind: "agents" } });
+          })
           .child(badged(svg("mods/dactyl-topbar/eye.svg").size(16), needs ? (t.needs ?? t.blocked) : !working && unseen ? t.done : null, t.chrome))
           .when(!needs && working, (e) => e.child(indicator("working", t)))
       );

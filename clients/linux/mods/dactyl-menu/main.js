@@ -30,6 +30,7 @@ import { openWorktrees, placeOf, worktreesOf, shownPlace, realFolder } from "./d
 import { Held } from "./dactyl-held.js";
 import { askRename } from "./dactyl-rename.js";
 import { fitHeight } from "./dactyl-fit.js";
+import { agentsMenu } from "./dactyl-agents-list.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 
 // how long a session's menu waits for git before it opens without what git would add
@@ -292,6 +293,7 @@ export default class DactylMenu extends View {
       }
       return out.concat([{ label: "Match system", sep: !more.length, work: () => setAppearance(null) }]);
     }
+    if (p.kind === "agents") return agentsMenu();
     if (p.kind === "group") {
       const group = this.groups.find((g) => g.id === id);
       return [
@@ -418,6 +420,7 @@ export default class DactylMenu extends View {
             .when(i === this.at, (el) => el.bg(t.select ?? t.accent))
             .on_mouse_move((_e, cx) => { if (this.at !== i && !this.spot.still()) { this.at = i; cx.notify(); } })
             .on_click((_e, cx) => { if (!this.spot.still()) this.choose(i, cx); })
+            .when(it.current !== undefined, (el) => el.child(div().size(6).rounded(3).flex_none().bg(it.current ? (i === this.at ? on : t.foreground) : "#00000000")))
             .child(div().flex_1().min_w(0).truncate().when(Boolean(it.on), (e) => e.font_medium()).child(it.label))
             .when(Boolean(it.note), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : it.on ? t.foreground : t.dim).child(it.on ? `${it.note}, current` : it.note)))
             .when(Boolean(it.key), (el) => el.child(div().flex_none().text_size(11).text_color(i === this.at ? on : t.dim).child(it.key)))
