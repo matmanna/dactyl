@@ -119,7 +119,7 @@ fixes:
 
 - `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
 - `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
-- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.15's, and the last tag's schema and version are checked when the checkout has tags
+- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.16's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
 - `crates/dactyl-core/src/platform/mod.rs`: a holder resets an ignored `SIGCHLD`, which left ended terminals open. test in `tests/ghosts.rs`
