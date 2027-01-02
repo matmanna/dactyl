@@ -62,7 +62,8 @@ async function tried(view, cx) {
     out.code = (await openOutside(ask.open)).code;
     out.answered = Date.now() - out.asked;
   }
-  out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r)}`));
+  const open = { has: (path) => view.sessions(path).length > 0 };
+  out.rows = view.rows().map((r) => (r.e ? r.e.title : `${r.title}: ${view.detail(r, open)}`));
   cx.notify();
   await herdr.writeTextFile(`${herdr.appHome()}/tried.json`, JSON.stringify(out), null);
   const at = out.rows.indexOf(ask.enter ?? ask.remove);
@@ -71,6 +72,8 @@ async function tried(view, cx) {
   for (const _press of [1, 2]) {
     view.remove(at, cx);
     while (view.busy) await cx.sleep(50);
+    // an answer this soon after the question counts for nothing
+    await cx.sleep(700);
   }
   await herdr.writeTextFile(`${herdr.appHome()}/removed.json`, JSON.stringify([view.problem, ...view.rows().map((r) => r.title)]), null);
 }
