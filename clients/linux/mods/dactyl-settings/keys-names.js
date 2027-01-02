@@ -7,7 +7,7 @@ const each = (command, title) => Object.fromEntries(DIRS.map((d) => [`${command}
 
 const NAMES = {
   Sessions: {
-    "space.new": "New session", "space.close": "Close session", "space.rename": "Rename session",
+    "space.new": "New session", "space.close": "Close session", "space.rename": "Rename session", "dactyl-topbar.rename_session": "Rename session",
     "space.next": "Next session", "space.prev": "Previous session", "space.select": "Go to session",
     "space.move": "Move session", "dactyl-topbar.host": "New session on a machine",
     "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",

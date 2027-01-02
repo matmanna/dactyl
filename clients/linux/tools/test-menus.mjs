@@ -189,6 +189,20 @@ app.keyed({ key: "enter", is_held: true }, cx);
 app.keyed({ key: "enter" }, cx);
 eq("a held enter opens the rows and takes none", [labelsOf(view).length, app.closed], [4, false]);
 
+const { default: Confirm } = await import(load("mods/dactyl-confirm/main.js"));
+view = menu(space, {}, { spaces: [{ ...session[0], named: false }] });
+await pick(view, "Rename session");
+const renaming = app.shared["dactyl.confirm"];
+eq("rename opens our own dialog with the name in it", [app.ran, renaming?.title, renaming?.value, renaming?.command, renaming?.args], [[["mod.open", { name: "dactyl-confirm" }]], "Rename session", "web", "space.rename", { id: "s1" }]);
+const saved = (typed) => {
+  app.ran = [];
+  Object.assign(new Confirm(), { ask: renaming, input: { value: () => typed } }).accept();
+  return app.ran;
+};
+eq("a new name is sent", saved(" api "), [["space.rename", { id: "s1", name: "api" }]]);
+eq("an empty one goes back to the automatic name", saved(""), [["space.rename", { id: "s1", name: "" }]]);
+eq("an unchanged one is not sent", saved("web"), []);
+
 view = menu({ kind: "group", target: { id: "g1" } }, grouped());
 view.ask = function (_mode, _value, done) { this.done = done; this.text = "office"; };
 await pick(view, "Rename group");

@@ -2,6 +2,8 @@
 import { LAYOUTS } from "./dactyl-arrange.js";
 import { GROUPS, LISTED, nameFor, parts, setPlugins } from "./keys-names.js";
 
+// the window app's own rename calls a session a space
+const ASKING = { "space.rename": "dactyl-topbar.rename_session" };
 const ORDER = ["ctrl", "alt", "shift", "cmd", "fn"];
 const MOD_NAMES = { control: "ctrl", secondary: "ctrl", super: "cmd", win: "cmd", platform: "cmd", function: "fn" };
 // a US keyboard: the symbol typed with shift, and the key it is on
@@ -179,7 +181,8 @@ export function assign(file, defaults, layout, row, chord, replace = null) {
   };
   const like = pick(file) ?? pick(defaults);
   const { command, arg } = parts(row.action);
-  const value = like?.value ?? (command === "mod.open" && arg ? { command, args: { name: arg } } : row.action);
+  const bound = like?.value ?? (command === "mod.open" && arg ? { command, args: { name: arg } } : row.action);
+  const value = ASKING[bound] ?? bound;
   const data = replace ? remove(file, layout, row.id, replace) : copy(file);
   for (const scope of SCOPES) strip(data, scope, layout, norm(chord));
   const into = like?.section.startsWith("layout:") ? family(layout).map((l) => `layout:${l}`) : [like?.section ?? "global"];

@@ -113,6 +113,7 @@ export const LEADS = {
 
 // an entry, and the command of the top bar that does the same and has the shortcut
 export const KEYED = {
+  "cmd:space.rename:{}": "dactyl-topbar.rename_session",
   "cmd:window.close:{}": "dactyl-topbar.close_window",
   'cmd:mod.open:{"name":"dactyl-quicklook"}': "dactyl-topbar.quick_look",
   'cmd:mod.open:{"name":"dactyl-leader"}': "dactyl-topbar.leader",

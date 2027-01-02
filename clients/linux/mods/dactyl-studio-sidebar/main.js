@@ -4,6 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, agents, panes, theme, run, openOverlay, shared, setShared, window, machines, home as userHome, appHome, readTextFile, writeTextFile, checking, layoutOptions, settings, focused, notify } from "herdr";
+import { askRename } from "./dactyl-rename.js";
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { stack, stackSize, Recency, watchUserPrograms, tabLabel } from "./dactyl-icons.js";
@@ -272,7 +273,7 @@ export default class DactylStudioSidebar extends View {
       .when(Boolean(at.kids?.length), (el) => el.child(this.hideButton(space, at, t, leaving)))
       .when(Boolean(mark), (el) => el.child(mark))
       .when(Boolean(lone), (el) => middleCloses(el, lone, () => Boolean(this.pressed))), "space", space.id, `${machineOf(space)}/${section}`, space.index, t,
-      (e) => run(clickedTwice(space.id, e) ? "space.rename" : "space.select", { id: space.id }),
+      (e) => (clickedTwice(space.id, e) ? askRename(space.id) : run("space.select", { id: space.id })),
       (from, cx) => this.onto(from, space, section, cx),
       () => this.menu("space", { id: space.id, ...this.menuFacts(space.id, at.project) }),
       { open: () => openHeld(spaces(), run, space.id), current: space.active });

@@ -28,6 +28,7 @@ import { aboveBar } from "./dactyl-status.js";
 import { renameRefusal, deleteRefusal, worktreeAt, titleOf } from "./dactyl-worktrees.js";
 import { openWorktrees, placeOf, worktreesOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
 import { Held } from "./dactyl-held.js";
+import { askRename } from "./dactyl-rename.js";
 
 // how long the worktree rows wait for git before they open without it
 const PATIENCE = 400;
@@ -312,7 +313,7 @@ export default class DactylMenu extends View {
     const raw = target.group !== undefined ? target.group : this.of[id];
     const current = this.groups.some((g) => g.id === raw) ? raw : null;
     const out = [
-      { label: "Rename session", key: shortcut("space.rename"), go: () => run("space.rename", { id }) },
+      { label: "Rename session", key: shortcut("space.rename"), go: () => askRename(id) },
       { label: "New tab", key: shortcut("tab.new"), go: () => run("tab.new", { space: id }) },
     ];
     if (local) {
