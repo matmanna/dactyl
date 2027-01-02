@@ -377,6 +377,7 @@ impl Holder {
                     id,
                     &proto::SpawnFailed {
                         error: "holder is draining; start a terminal through the current core".into(),
+                        hint: None,
                     },
                 ),
             );
@@ -385,9 +386,12 @@ impl Holder {
             .and_then(|(pty, child)| Ok((pty.reader()?, pty.writer()?, pty, child)));
         let frame = match started {
             Err(e) => {
-                let error = format!("cannot start {:?}: {e}", spec.argv.first().map_or("", |s| s.as_str()));
+                let full = platform::no_free_terminal(&e);
+                let why = if full { "every terminal slot on this computer is in use: " } else { "" };
+                let error = format!("cannot start {:?}: {why}{e}", spec.argv.first().map_or("", |s| s.as_str()));
+                let hint = full.then(|| "close terminals, or quit the program that holds them, to free some".into());
                 let _ = writeln!(io::stderr(), "holder: {}: {error}", crate::terminals::address(id));
-                proto::json_frame(proto::SPAWN_FAILED, id, &proto::SpawnFailed { error })
+                proto::json_frame(proto::SPAWN_FAILED, id, &proto::SpawnFailed { error, hint })
             }
             Ok((reader, mut writer, pty, child)) => {
                 let pid = child.id();

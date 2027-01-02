@@ -125,6 +125,15 @@ pub struct Spawned {
 #[derive(Serialize, Deserialize)]
 pub struct SpawnFailed {
     pub error: String,
+    /// What to do about it, when the holder knows.
+    #[serde(default)]
+    pub hint: Option<String>,
+}
+
+impl From<String> for SpawnFailed {
+    fn from(error: String) -> Self {
+        SpawnFailed { error, hint: None }
+    }
 }
 
 pub fn frame(kind: u8, id: u32, payload: &[u8]) -> Vec<u8> {

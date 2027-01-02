@@ -810,6 +810,27 @@ impl Write for PtyIo {
 
 pub type Process = Child;
 
+#[cfg(target_os = "macos")]
+const NO_FREE_PTY: i32 = libc::ENXIO;
+#[cfg(not(target_os = "macos"))]
+const NO_FREE_PTY: i32 = libc::ENOSPC;
+
+#[derive(Debug)]
+struct NoFreeTerminal(io::Error);
+
+impl std::fmt::Display for NoFreeTerminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for NoFreeTerminal {}
+
+/// Whether [`spawn_pty`] failed because the computer has no free terminal.
+pub fn no_free_terminal(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|e| e.is::<NoFreeTerminal>())
+}
+
 /// Starts `argv` on a new terminal of `cols`x`rows`.
 pub fn spawn_pty(
     argv: &[String],
@@ -823,7 +844,12 @@ pub fn spawn_pty(
     let mut size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
     if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size) } != 0
     {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        return Err(if error.raw_os_error() == Some(NO_FREE_PTY) {
+            io::Error::other(NoFreeTerminal(error))
+        } else {
+            error
+        });
     }
     let (master, slave) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
     for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
