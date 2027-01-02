@@ -96,6 +96,34 @@ pub(crate) fn resume_process(pid: u32) -> ProcessState {
     })
 }
 
+/// The process groups a report from the program in front may have come from: the group in
+/// front and that of every process between its leader and the terminal's own program, which
+/// counts only when it is no shell at a prompt. Empty when that line can't be followed.
+pub(crate) fn reporter_groups(front: u32, root: u32, root_is_shell: bool) -> Vec<i32> {
+    let mut groups = Vec::new();
+    let mut pid = front;
+    for _ in 0..32 {
+        let ProcessState::Alive(process) = resume_process(pid) else { break };
+        let group = unsafe { libc::getpgid(pid as i32) };
+        if group <= 0 {
+            break;
+        }
+        if pid != root || !root_is_shell || pid == front {
+            groups.push(group);
+        }
+        if pid == root {
+            return groups;
+        }
+        pid = process.parent;
+    }
+    Vec::new()
+}
+
+/// Whether no process is left in the group, a stopped one or a zombie included.
+pub(crate) fn group_gone(group: i32) -> bool {
+    group > 1 && unsafe { libc::kill(-group, 0) } != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
 pub(crate) fn resume_shell(shell: &[String], helper: &Path, file: &Path, first: bool) -> Option<Vec<String>> {
     let exe = shell.first()?;
     let name = Path::new(exe).file_name()?.to_str()?;

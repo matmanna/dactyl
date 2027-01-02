@@ -9,6 +9,7 @@
         "label": "Tab names"
       }
     },
-    "Opening a second tab shows the first one coming out of the session's row before the new one appears, so it no longer looks like two new tabs. Reported by ansidev on GitHub."
+    "Opening a second tab shows the first one coming out of the session's row before the new one appears, so it no longer looks like two new tabs. Reported by ansidev on GitHub.",
+    "A question that is over stops looking open. On Linux and macOS its desktop notice is taken back once it is answered, times out or its program ends. There, a program that ends while another takes its place in the pane no longer leaves the pane waiting for you. Reported by ansidev on GitHub."
   ]
 }

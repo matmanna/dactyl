@@ -134,6 +134,7 @@ fixes:
 - `crates/dactyl-core/src/remote.rs`, `remote/run.rs`, `input.rs`: a machine sends only to a parent that runs an agent, never with `force`, and its access ends with the terminal or once all it started there has ended
 - `docs/security.md`, `docs/machines.md`: say what a machine may do with the local terminal a program there was started from, and how to end it
 - `crates/dactyl-core/src/server.rs`: a network line gets `server.status` and no other `server.*` method
+- `crates/dactyl-core/src/foreground.rs`, `viewers.rs`, `runtime.rs`, `runtime/holders.rs`, `platform/unix_resume.rs`, `platform/windows_resume.rs`: a terminal that reports `blocked` loses that status once every process group it may have come from is empty, also when another program is in front. not saved, not taken from a replayed report, nothing on windows. tests in `tests/foreground.rs`
 - `crates/dactyl-core/src/network/sync.rs`, `network.rs`: at most 16 connections at once from devices that are joining
 - `crates/dactyl-core/src/network/rpc.rs`, `cli/machine.rs`: `machine.block` returns a `note` for an admin, which a block does not stop
 - `crates/dactyl-core/src/cli/network.rs`: `--claim` without a value reads the token like `dcore join` reads its code

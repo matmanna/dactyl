@@ -70,6 +70,9 @@ pub struct State {
     pub queues: HashMap<u32, Arc<tokio::sync::Mutex<()>>>,
     pub sends: HashMap<u32, Arc<tokio::sync::Mutex<()>>>,
     pub foreground: HashMap<u32, Vec<oneshot::Sender<i32>>>,
+    /// For a terminal that waits on a person: the process groups its report may have come
+    /// from, once the foreground was asked. Not saved, so a restarted core keeps the status.
+    pub(crate) asked_by: HashMap<u32, Option<Vec<i32>>>,
     /// Waits matching output: they get every byte viewers get.
     pub output_watch: HashMap<u32, Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>>,
     /// The turn of each caller's last send to a terminal, until a bare wait reports it.
