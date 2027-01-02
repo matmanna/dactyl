@@ -38,7 +38,8 @@ eq("top bar: too", middle(bar, "tb-tab-two"), ["mod.open dactyl-confirm"]);
 
 eq("sidebar: one click chooses, the second renames", [left.side("tab-two", 1), left.side("tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);
 eq("top bar: too", [left.bar("tb-tab-two", 1), left.bar("tb-tab-two", 2)], [["tab.select two"], ["tab.rename two"]]);
-eq("a session's row renames the session", [left.side("space-s2", 1), left.side("space-s2", 2)], [["space.select s2"], ["space.rename s2"]]);
+eq("a session's row renames the session", [left.side("space-s2", 1), left.side("space-s2", 2)], [["space.select s2"], ["mod.open dactyl-confirm"]]);
+eq("which asks in our own dialog", [world.shared["dactyl.confirm"].title, world.shared["dactyl.confirm"].args], ["Rename session", { id: "s2" }]);
 eq("a second click that lands on another row chooses it", [left.side("space-s2", 1), left.side("space-s1", 2)], [["space.select s2"], ["space.select s1"]]);
 
 const { KeyCommands } = await load("dactyl-keys.js");

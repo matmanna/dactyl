@@ -1,0 +1,9 @@
+{
+  "summary": "Fixes for bugs people reported.",
+  "also": [
+    "When every terminal slot on the computer is in use, a new tab says so and what to close. Before, it blamed the program's name or folder.",
+    "Terminals that end give their slot back also when Dactyl's server was started by a program that ignores its children.",
+    "Rename session opens a dialog that says session, with the name filled in.",
+    "The worktree items are in the session's menu itself, and a menu taller than the window scrolls."
+  ]
+}

@@ -1014,3 +1014,8 @@ mod holder_discovery_tests {
         }
     }
 }
+
+/// ConPTY has no fixed number of terminals to run out of.
+pub fn no_free_terminal(_: &std::io::Error) -> bool {
+    false
+}

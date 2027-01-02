@@ -6,6 +6,7 @@ import { placeAt } from "./dactyl-status.js";
 import { readyToUpdate } from "./dactyl-system.js";
 import { checkUpdate, installUpdate } from "./dactyl-update.js";
 import { askClose } from "./dactyl-close.js";
+import { askRename } from "./dactyl-rename.js";
 import { JOB, DONE, WATCHED } from "./dactyl-worktrees.js";
 import { removeWorktree, renameWorktree, openWorktrees } from "./dactyl-worktree-work.js";
 import { FLOATS, add, drop, patch, allPlan, onePlan, keepSteps, layoutFor, floatKey } from "./dactyl-float.js";
@@ -251,6 +252,7 @@ export class ExtraCommands {
     else if (command === "close") this.closeNearest();
     else if (command === "close_pane") this.close("pane.close");
     else if (command === "close_tab") this.close("tab.close");
+    else if (command === "rename_session") askRename();
     else if (command === "refresh") guard(this.refresh());
     else if (command === "reveal_bar") reveal("bar");
     else if (command === "reveal_headers") reveal("headers");

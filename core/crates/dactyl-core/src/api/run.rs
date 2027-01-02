@@ -227,11 +227,12 @@ async fn start<'a>(
                 st.screens.remove(&id);
                 core.remove(&mut st, id);
             }
-            let error = match other {
+            let failed = match other {
                 Ok(Ok(Err(e))) => e,
-                _ => "the holder did not answer".into(),
+                _ => String::from("the holder did not answer").into(),
             };
-            Err(RpcError::new("spawn_failed", error, "check the program name and cwd"))
+            let hint = failed.hint.as_deref().unwrap_or("check the program name and cwd");
+            Err(RpcError::new("spawn_failed", failed.error, hint))
         }
     }
 }

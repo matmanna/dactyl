@@ -7,7 +7,7 @@ const mods = new URL("../mods/", import.meta.url).pathname;
 const had = { theme: { select: "#0055FF" }, closed: 0, ran: [], shared: {} };
 globalThis.H = {
   theme: () => had.theme, checking: () => false, props: () => ({ overlay: "o1" }), closeOverlay: () => { had.closed++; },
-  run: (...a) => had.ran.push(a), shared: (k) => had.shared[k], setShared() {}, layoutOptions: () => ({ reduce_motion: "on" }), window: () => ({ visible: true }),
+  run: (...a) => had.ran.push(a), shared: (k) => had.shared[k], setShared() {}, layoutOptions: () => ({ reduce_motion: "on" }), window: () => ({ visible: true }), settings: () => ({}),
 };
 const load = fakeHost({ "confirm.js": "mods/dactyl-confirm/main.js" });
 const { Stops, wrapped, onTab } = await load("dactyl-tabs.js");
@@ -55,6 +55,16 @@ eq("escape closes after a tab", [had.closed, had.ran], [1, []]);
 view = open();
 press("enter");
 eq("enter with no ring still confirms", had.ran, [["pane.close", {}]]);
+
+Object.assign(had, { closed: 0, ran: [], shared: { "dactyl.confirm": { title: "Rename session", label: "Save", value: "web", command: "space.rename", args: { id: "s1" }, at: Date.now() } } });
+view = new Confirm();
+view.init({}, cx);
+let stopped = 0;
+const typed = (key) => calls(view.render(), "on_key_down")[0][1]({ key }, { ...cx, stop_propagation() { stopped++; } });
+for (const key of ["a", "n", "y", "space"]) typed(key);
+eq("a dialog with a field leaves typed keys to it", [stopped, had.closed, had.ran], [0, 0, []]);
+typed("escape");
+eq("and escape closes it", [had.closed, had.ran], [1, []]);
 
 let bindings = [{ section: "global", keys: "ctrl-t", action: "tab.new" }];
 globalThis.H.keys = () => bindings;

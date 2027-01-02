@@ -161,6 +161,7 @@ export class RexActions {
     if (entry?.run) {
       const [name, args] = entry.run;
       if (ASKS[name]) run(ASKS[name]);
+      else if (name === "space.rename" && args?.name === undefined) run("dactyl-topbar.rename_session");
       else if (isClose(name)) askClose(name, args);
       else run(name, args);
       return;

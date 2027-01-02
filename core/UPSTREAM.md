@@ -119,9 +119,11 @@ fixes:
 
 - `crates/dactyl-core/src/machines.rs`: scp gets `scp://host:port/` for a windows machine with a port, and a refused release list is shown as it is. `tests/machines.rs` checks the address
 - `scripts/upgrade-test.sh`: works in `core/`, fetches ghostty with `fetch-ghostty.sh`, removes its worktree, and keeps the old build in the user's cache folder
-- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.15's, and the last tag's schema and version are checked when the checkout has tags
+- `crates/dactyl-core/tests/compat.rs`, `schema/released.openrpc.json`, `schema/README.md`: the released api is v0.1.0-beta.16's, and the last tag's schema and version are checked when the checkout has tags
 - `distribution/macos-signing.md`, `docs/security.md`: say what Dactyl's releases do
 
+- `crates/dactyl-core/src/platform/mod.rs`: a holder resets an ignored `SIGCHLD`, which left ended terminals open. test in `tests/ghosts.rs`
+- `crates/dactyl-core/src/holder.rs`, `holder_proto.rs`, `api/run.rs`, `runtime.rs`, `platform/`: a start that fails because the computer has no free terminal says so and what to do. test in `tests/no_terminal.rs`
 - `crates/dactyl-core/src/holder.rs`, `client.rs`: a new holder waits for its first core as long as that core tries (15 s), where it left after `DC_HOLDER_GRACE_MS`. test in `tests/holder_output.rs`
 - `crates/dactyl-core/src/resume/rules.rs`: a kept program whose command line is already gone, because it is being ended, stays kept
 - `crates/dactyl-core/src/terminals.rs`, `kept.rs`, `dactyl_cli.rs`: a kept terminal whose program was lost and replaced by a shell says how that program ended (`ended`), and `rex wait` returns for it. test in `tests/keep.rs`

@@ -349,7 +349,7 @@ const zoomKeys = ["ctrl-=", "ctrl-+", "ctrl--", "ctrl-0"];
 eq("but still gets the zoom keys", zoomKeys.map((k) => edited.global[k]), ["app.zoom_in", "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
 eq("without taking a zoom key the person bound", installed({ global: { "ctrl-shift-t": "tab.new", "ctrl-0": "tab.select:1" } }).global["ctrl-0"], "tab.select:1");
 const withTopbar = readdirSync(new URL("layout", here)).filter((f) => text(`layout/${f}`).includes("dactyl-topbar")).map((f) => f.replace(".json", ""));
-const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close", "ctrl-alt-w": "dactyl-topbar.close_tab", "shift-f10": "dactyl-topbar.session_menu", menu: "dactyl-topbar.session_menu", "ctrl-shift-s": "dactyl-topbar.layout", "ctrl-shift-b": "dactyl-topbar.layout" };
+const closers = { "ctrl-shift-x": "dactyl-topbar.close_pane", "ctrl-shift-w": "dactyl-topbar.close", "ctrl-alt-w": "dactyl-topbar.close_tab", "shift-f2": "dactyl-topbar.rename_session", "shift-f10": "dactyl-topbar.session_menu", menu: "dactyl-topbar.session_menu", "ctrl-shift-s": "dactyl-topbar.layout", "ctrl-shift-b": "dactyl-topbar.layout" };
 eq("close and sidebar keys go through the top bar in dactyl layouts", withTopbar.filter((n) => JSON.stringify(keys[`layout:${n}`]) !== JSON.stringify(closers)), []);
 eq("and stay herdr-app's own elsewhere", [fresh.global["ctrl-shift-x"], fresh.global["ctrl-shift-w"]], ["pane.close", "tab.close"]);
 
