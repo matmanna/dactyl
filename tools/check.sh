@@ -38,6 +38,7 @@ mods() {
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-git.mjs
   node clients/linux/tools/test-git.mjs windows
+  node clients/linux/tools/test-session-folder.mjs
   node clients/linux/tools/test-on-windows.mjs
   node clients/linux/tools/test-news.mjs
   node clients/linux/tools/test-go.mjs

@@ -78,6 +78,17 @@ export function folderName(path) {
   return text.split(windowsPath(text) ? /[\\/]/ : "/").filter(Boolean).pop() ?? "";
 }
 
+// where a session is: the folder of its first terminal, which an unnamed session is also named after
+export function folderNow(space, byTab) {
+  for (const tab of space.tabs ?? []) {
+    const first = byTab.get(tab.id)?.find((p) => p.terminal);
+    if (!first) continue;
+    // the local stand-in for a terminal on a rex server stays in /, which core reads on macos until the server's folder is reported
+    return first.cwd && !(first.cwd === "/" && /^rx[0-9a-f]{8}-/.test(space.id)) ? first.cwd : space.folder;
+  }
+  return space.folder;
+}
+
 // the sessions to list. one of this computer with a tab on a machine is listed by that machine's dactyl-core too, under the same id
 export function eachOnce(spaces) {
   const here = new Set(spaces.filter((s) => !s.machine).map((s) => s.id));

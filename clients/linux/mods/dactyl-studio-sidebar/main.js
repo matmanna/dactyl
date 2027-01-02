@@ -15,7 +15,7 @@ import { markState } from "./dactyl-unread.js";
 import { askClose } from "./dactyl-close.js";
 import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
-import { eachOnce, listComing, tilde, unlistedSession } from "./dactyl-bar.js";
+import { eachOnce, listComing, tilde, unlistedSession, folderNow } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
 import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
 import { markedInto, heldInto, holdInto, startInto, dropInto, seenInto, staleInto, clearInto, aimInto, whyNotInto } from "./dactyl-into.js";
@@ -41,14 +41,14 @@ const HEAD_H = 30;
 
 const MOTION = 160;
 
-const pathLabel = (space) => tilde(space.folder, userHome());
+const pathLabel = (space, allPanes) => tilde(folderNow(space, panesByTab(allPanes)), userHome());
 
 import { keyIsHere } from "./dactyl-blocks.js";
 import { nextCommand } from "herdr";
 
-function matchesFilter(space, needle, repo) {
+function matchesFilter(space, needle, repo, folder) {
   if (!needle) return true;
-  return [space.name, space.folder, repo?.name, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
+  return [space.name, folder, repo?.name, ...(space.tabs ?? []).map((t) => t.name)].some((x) => String(x ?? "").toLowerCase().includes(needle));
 }
 
 // keyed by the list itself, as a closing row still draws from the list it was made with
@@ -236,8 +236,8 @@ export default class DactylStudioSidebar extends View {
     const lone = !leaving && !this.listsTabs(space) ? space.tabs?.[0]?.id : null;
     // with its tabs listed below, the shown tab carries the selection
     const active = Boolean(at.holds) || (space.active && (((space.tabs ?? []).length < 2 && !this.heldIn(space)) || this.isFolded(space)));
-    const name = space.name ?? pathLabel(space) ?? "session";
-    const p = pathLabel(space);
+    const p = pathLabel(space, allPanes);
+    const name = space.name ?? p ?? "session";
     const state = status?.state ?? null;
     const line = lineOf(state, status?.report);
     const urgent = state === "blocked" || state === "failed";
@@ -680,7 +680,7 @@ export default class DactylStudioSidebar extends View {
     const { shown: shownIn, follows } = groupsOf(local, (s) => this.repoOf(s), this.groups, this.projects.apart, this.projects.home);
     this.about = new Map(local.map((s) => [s.id, { group: shownIn.get(s.id), follows: follows.get(s.id) ?? null }]));
     this.visible = [];
-    const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s)));
+    const list = everywhere.filter((s) => matchesFilter(s, needle, this.repoOf(s), folderNow(s, panesByTab(allPanes))));
     const agentList = agents();
     const agentsBySpace = new Map();
     this.byTab = new Map();
