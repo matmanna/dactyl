@@ -292,6 +292,7 @@ export default class DactylSettings extends View {
     pluginListRows(this, add);
 
     add("keyboard", "keys", "Keyboard shortcuts", button("Change", (cx) => this.go(cx, "keyboard")), { words: "keys bindings keybindings rebind hotkeys help" });
+    add("keyboard", "preset", "Key preset", button("Change", (cx) => this.go(cx, "keyboard")), { words: "tmux herdr rex prefix ctrl-b keybindings" });
     add("keyboard", "sequences", "Key sequences", button("Edit file", (cx) => this.edit(cx, "key sequences", `${appHome()}/dactyl/sequences.json`)), { words: "leader chord prefix" });
 
     for (const m of machines()) {

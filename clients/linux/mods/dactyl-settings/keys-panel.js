@@ -1,7 +1,7 @@
 // the Keyboard section: every action with its keys, changed in place
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { keys, shared, appHome, readTextFile, notify, checking } from "herdr";
+import { keys, shared, appHome, readTextFile, writeTextFile, notify, checking } from "herdr";
 import { newField } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { editJson } from "./dactyl-save.js";
@@ -9,7 +9,9 @@ import { Elastic } from "./dactyl-scroll.js";
 import { listed, loadList } from "./dactyl-rexkeys.js";
 import * as model from "./keys-model.js";
 import { bindAgain, wrapped } from "./dactyl-tabs.js";
-import { outlineButton } from "./dactyl-button.js";
+import { outlineButton, segment } from "./dactyl-button.js";
+import { loadPreset } from "./dactyl-shortcut.js";
+import * as preset from "./keys-presets.js";
 
 const CONTEXT = "DactylRecord";
 // the window closes a dialog on escape before the dialog hears of it
@@ -20,6 +22,15 @@ const ALWAYS = ["tab", "shift-tab", "enter", "escape", "space", "up", "down", "l
 const keysFile = () => `${appHome()}/keys.json`;
 const defaultsFile = () => `${appHome()}/dactyl/keys-default.json`;
 const sequencesFile = () => `${appHome()}/dactyl/sequences.json`;
+const presetsFile = () => `${appHome()}/dactyl/key-presets.json`;
+const baseFile = () => `${appHome()}/dactyl/keys-base.json`;
+const stateFile = () => `${appHome()}/dactyl/keys-preset.json`;
+const backupFile = () => `${appHome()}/dactyl/keys-before-presets.json`;
+
+// read again first, since writeTextFile refuses a stale snapshot
+async function put(path, data) {
+  await writeTextFile(path, JSON.stringify(data, null, 2) + "\n", await readTextFile(path));
+}
 
 export class KeysPanel {
   constructor(screen, cx) {
@@ -27,6 +38,9 @@ export class KeysPanel {
     this.file = null;
     this.defaults = null;
     this.error = null;
+    this.presets = null;
+    this.base = null;
+    this.state = null;
     this.query = "";
     this.clearState();
     this.scroller = ScrollHandle.new();
@@ -50,6 +64,8 @@ export class KeysPanel {
     this.record = null;
     this.clash = null;
     this.confirm = false;
+    this.choosing = null;
+    this.unmapped = false;
     this.hover = null;
     this.chords = [];
   }
@@ -70,6 +86,77 @@ export class KeysPanel {
     }
     await loadList();
     try { this.defaults = await read(defaultsFile()); } catch { this.defaults = null; }
+    try { [this.presets, this.base] = [await read(presetsFile()), await read(baseFile())]; } catch { this.presets = this.base = null; }
+    try {
+      this.state = preset.parseState(await readTextFile(stateFile()));
+    } catch {
+      this.state = null;
+    }
+  }
+
+  platform() {
+    return preset.platformOf(globalThis.window?.platform);
+  }
+
+  choose(cx, to) {
+    this.choosing = null;
+    this.screen.writing = this.screen.writing
+      .then(() => this.switchPreset(to))
+      .catch((e) => notify({ title: "Preset not changed", body: String(e?.message ?? e), level: "error" }))
+      .then(() => this.load());
+    this.settle(cx);
+  }
+
+  async switchPreset(to) {
+    const platform = this.platform();
+    const raw = await readTextFile(keysFile());
+    const recorded = await readTextFile(stateFile());
+    let state;
+    try {
+      state = preset.parseState(recorded);
+    } catch {
+      throw new Error("keys-preset.json has errors, so nothing was changed");
+    }
+    if (state.preset !== "dactyl" && !this.presets[state.preset]) throw new Error(`keys-preset.json names a preset this version does not have, so nothing was changed`);
+    if (raw !== null) {
+      try { preset.checked(JSON.parse(raw)); } catch (e) { throw e instanceof SyntaxError ? new Error("keys.json has errors, so nothing was changed") : e; }
+      if ((await readTextFile(backupFile())) === null) await writeTextFile(backupFile(), raw, null);
+    }
+    let shipped = null;
+    try { shipped = JSON.parse((await readTextFile(`${appHome()}/dactyl/keys-shipped.json`)) ?? "null"); } catch {}
+    let made;
+    await editJson(keysFile(), (file) => {
+      made = preset.switchTo({ file, state, base: this.base, presets: this.presets, platform, to, shipped });
+      return made.keys;
+    });
+    await put(defaultsFile(), made.defaults);
+    await put(`${appHome()}/dactyl/keys-shipped.json`, made.shipped);
+    await put(stateFile(), made.state);
+    await loadPreset();
+    if (made.blocked) {
+      notify({ title: this.presets[to].title, body: `${made.blocked} of its shortcuts stay as you set them`, level: "info" });
+    }
+  }
+
+  // the window takes a moment to read keys.json again, and then forgets what was bound here
+  settle(cx) {
+    cx.spawn(async (cx) => {
+      await this.screen.writing;
+      cx.notify();
+      await cx.sleep(600);
+      bindAgain(cx);
+      this.bindEscape(cx);
+      cx.notify();
+    });
+  }
+
+  // reset all also forgets the changes kept for other presets
+  resetEverything(cx) {
+    this.save(cx, (data) => model.resetAll(data, this.defaults, this.layout()));
+    if (!this.state) return;
+    this.screen.writing = this.screen.writing
+      .then(() => put(stateFile(), { ...this.state, own: { set: {}, removed: {} } }))
+      .catch((e) => notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }));
   }
 
   save(cx, change) {
@@ -77,15 +164,7 @@ export class KeysPanel {
       .then(() => editJson(keysFile(), (data) => change(data ?? {})))
       .catch((e) => notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }))
       .then(() => this.load());
-    cx.spawn(async (cx) => {
-      await this.screen.writing;
-      cx.notify();
-      // long enough for the window to have read the file again
-      await cx.sleep(600);
-      bindAgain(cx);
-      this.bindEscape(cx);
-      cx.notify();
-    });
+    this.settle(cx);
   }
 
   layout() {
@@ -109,10 +188,18 @@ export class KeysPanel {
     const all = this.rows();
     const tools = { kind: "tools", id: "tools", changed: all.filter((r) => r.changed).length };
     const list = model.filterRows(all, this.query.trim()).map((row) => ({ kind: "action", id: row.id, row }));
-    return [tools, ...list, { kind: "sequences", id: "sequences" }];
+    const words = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = `key preset shortcut ${Object.values(this.presets ?? {}).map((p) => p.title).join(" ")}`.toLowerCase();
+    const picker = this.state && this.base && this.presets && this.file && words.every((w) => hay.includes(w)) ? [{ kind: "preset", id: "preset" }] : [];
+    return [...picker, tools, ...list, { kind: "sequences", id: "sequences" }];
   }
 
   cells(item) {
+    if (item.kind === "preset") {
+      if (this.choosing) return [{ type: "keep" }, { type: "use" }];
+      const choices = preset.offered(this.presets, this.platform()).map((id) => ({ type: "preset", id }));
+      return [...choices, ...(preset.unmappedOf(this.presets, this.state.preset, this.platform()).length ? [{ type: "unmapped" }] : [])];
+    }
     if (item.kind === "sequences") return [{ type: "sequences" }];
     if (item.kind === "tools") {
       if (this.confirm) return [{ type: "keep" }, { type: "reset-all-now" }];
@@ -132,7 +219,20 @@ export class KeysPanel {
     else if (cell.type === "reset") this.reset(cx, row);
     else if (cell.type === "grant") this.save(cx, (data) => model.grant(data, this.layout(), row));
     else if (cell.type === "move") this.move(cx);
-    else if (cell.type === "keep") { this.clash = null; this.confirm = false; this.cell = 0; }
+    else if (cell.type === "keep") { this.clash = null; this.confirm = false; this.choosing = null; this.cell = 0; }
+    else if (cell.type === "unmapped") this.unmapped = !this.unmapped;
+    else if (cell.type === "use") {
+      this.cell = preset.offered(this.presets, this.platform()).indexOf(this.choosing);
+      this.choose(cx, this.choosing);
+    }
+    else if (cell.type === "preset") {
+      if (cell.id === this.state.preset) return;
+      if (preset.warningOf(this.presets, cell.id, this.platform())) {
+        this.choosing = cell.id;
+        this.cell = 1;
+        this.bindEscape(cx);
+      } else this.choose(cx, cell.id);
+    }
     else if (cell.type === "reset-all") {
       this.confirm = true;
       this.cell = 1;
@@ -140,7 +240,7 @@ export class KeysPanel {
     }
     else if (cell.type === "reset-all-now") {
       this.confirm = false;
-      this.save(cx, (data) => model.resetAll(data, this.defaults, this.layout()));
+      this.resetEverything(cx);
     } else if (cell.type === "file") this.screen.edit(cx, "keys", keysFile());
     else if (cell.type === "sequences") this.screen.edit(cx, "key sequences", sequencesFile());
     cx.notify();
@@ -178,19 +278,20 @@ export class KeysPanel {
       }
       return out;
     }
-    if (!this.screen.keyboard() || !(this.clash || this.confirm || this.query)) return element;
+    if (!this.screen.keyboard() || !(this.clash || this.confirm || this.choosing || this.query)) return element;
     return element.key_context(ASKING).on_action("dactyl-back", (_e, cx) => { cx.stop_propagation(); this.back(cx); });
   }
 
   escape(cx) {
     if (this.record) { this.record = null; cx.notify(); }
-    else if (this.clash || this.confirm || this.query) this.back(cx);
+    else if (this.clash || this.confirm || this.choosing || this.query) this.back(cx);
     else this.screen.dismiss();
   }
 
   // escape, one step at a time
   back(cx) {
-    if (this.clash || this.confirm) {
+    if (this.clash || this.confirm || this.choosing) {
+      this.choosing = null;
       this.clash = null;
       this.confirm = false;
       this.cell = 0;
@@ -265,6 +366,7 @@ export class KeysPanel {
     this.record = null;
     this.clash = null;
     this.confirm = false;
+    this.choosing = null;
     if (this.sel < 0) this.input.focus();
     else this.screen.handle.focus();
     this.reveal = true;
@@ -327,8 +429,10 @@ export class KeysPanel {
       }
       if (this.sel === i) at = children.length;
       children.push(this.item(t, item, i));
-      if (item.kind === "tools" && (this.error || items.length === 2)) {
-        children.push(div().id("kg-none").px(24).py(12).text_size(13).text_color(t.muted).child(this.error ?? "No matching shortcuts"));
+      if (item.kind === "preset" && this.unmapped) children.push(...this.unmappedRows(t));
+      const said = this.error ?? (this.state === null && this.presets ? "keys-preset.json has errors, so the preset cannot be changed." : null);
+      if (item.kind === "tools" && (said || !items.some((x) => x.kind === "action"))) {
+        children.push(div().id("kg-none").px(24).py(12).text_size(13).text_color(t.muted).child(said ?? "No matching shortcuts"));
       }
     }
     if (this.reveal) {
@@ -337,6 +441,13 @@ export class KeysPanel {
     }
     return scrollbar("set-list-keys", this.elastic.attach(div().id("set-list-keys").flex_1().min_h(0).w_full().overflow_y_scroll())
       .children(this.elastic.rows([...children, div().h(12).flex_none()])), true);
+  }
+
+  unmappedRows(t) {
+    return preset.unmappedOf(this.presets, this.state.preset, this.platform()).map(([keys, why], i) =>
+      h_flex().id(`ku-${i}`).flex_none().mx(12).px(12).py(2).when(!i, (e) => e.pt(8)).gap(12).items_start().text_size(12).text_color(t.muted)
+        .child(div().w(190).flex_none().text_color(t.foreground).child(keys))
+        .child(div().flex_1().min_w(0).child(why)));
   }
 
   button(t, id, text, ring, press, strong = false) {
@@ -357,6 +468,19 @@ export class KeysPanel {
     const right = () => h_flex().flex_wrap().justify_end().items_center().gap(10);
     const name = (text) => div().text_size(13.5).text_color(t.foreground).child(text);
 
+    if (item.kind === "preset") {
+      const { title } = this.presets[this.choosing ?? this.state.preset] ?? {};
+      if (this.choosing) {
+        return line(name(`Use ${title}?`), preset.warningOf(this.presets, this.choosing, this.platform()),
+          right().gap(6).child(button(0, "Cancel")).child(button(1, `Use ${title}`, true))).bg(t.selected);
+      }
+      const count = preset.unmappedOf(this.presets, this.state.preset, this.platform()).length;
+      return line(name("Key preset"), null, right().gap(2).children(cells.map((c, n) => {
+        if (c.type === "unmapped") return button(n, this.unmapped ? "Hide unmapped" : `${count} unmapped`).ml(8);
+        return segment(t, `kb-${i}-${n}`, this.presets[c.id].title, c.id === this.state.preset, { ring: focused(n) })
+          .on_click((_e, cx) => { cx.stop_propagation(); clicked(n)(cx); });
+      })));
+    }
     if (item.kind === "tools") {
       const note = this.confirm ? "Reset every shortcut to its default?"
         : item.changed ? `${item.changed} changed from the default` : "Choose a key to change it";
@@ -402,7 +526,10 @@ export class KeysPanel {
           .border(1).border_color(focused(n) ? t.accent : "#00000000").when(focused(n), (e) => e.bg(t.selected))
           .hover((s) => s.bg(t.selected))
           .on_click((_e, cx) => clicked(n)(cx))
-          .children(model.caps(c.chord).flatMap((stroke) => stroke.map((w) => cap(w, own)))))
+          .children(model.caps(c.chord).flatMap((stroke, at) => [
+            ...(at ? [div().px(2).text_size(11).text_color(t.muted).child("then")] : []),
+            ...stroke.map((w) => cap(w, own)),
+          ])))
         .child(div().id(`kb-${i}-${n}-x`).size(16).flex().flex_none().items_center().justify_center().rounded(4)
           .text_size(11).text_color(t.dim).opacity(near ? 1 : 0)
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
