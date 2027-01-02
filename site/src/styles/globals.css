@@ -370,11 +370,6 @@ body {
   background: var(--color-fd-background);
 }
 
-/* with no footer links, the theme pill should only be as wide as its two buttons */
-div:has(> button[data-theme-toggle]) {
-  align-self: flex-start;
-  width: fit-content;
-}
 button[data-theme-toggle] {
   border-inline-start-width: 0;
 }
@@ -474,7 +469,24 @@ button[data-theme-toggle] {
   outline-offset: 1px;
 }
 
-/* the note above the sidebar's github icon: fumadocs puts the footer after the bar, order lifts it over it */
+/* the same box as the social bar above it */
+.dx-lang {
+  justify-content: flex-start;
+  gap: 8px;
+  height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-fd-secondary) 50%, transparent);
+  color: var(--color-fd-muted-foreground);
+  cursor: pointer;
+}
+.dx-lang:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 1px;
+}
+
+/* the note above the sidebar's github icon: the footer comes after the bar, order lifts it over it */
 .dx-star {
   position: relative;
   order: -1;
