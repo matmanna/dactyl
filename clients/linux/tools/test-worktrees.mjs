@@ -1,6 +1,6 @@
 // run: node clients/linux/tools/test-worktrees.mjs
 // the worktree list driven by its keys: create, rename and delete in scratch repositories, and each refusal
-import { readFileSync, writeFileSync, symlinkSync, mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync, symlinkSync, mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -85,7 +85,7 @@ class Driver {
     await settle();
     return d;
   }
-  draw() { this.view.appear.on = (el) => el; return this.view.render(); }
+  draw() { this.view.appear.on = (el) => el; return this.view.render(cx); }
   async key(name, more = {}) {
     wait(1000);
     await this.down(name, more);
@@ -771,5 +771,112 @@ for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
     at([on("/r"), on("/r/in/w")], "/r/in/w/src/", "/r/in/wider", "/other", ""));
   check("windows folders match in either case and with either slash", at([on("C:\\r\\Shop")], "c:/r/shop/src", "C:\\R\\SHOP", "C:\\r\\shopping") === "C:\\r\\Shop 0,1",
     at([on("C:\\r\\Shop")], "c:/r/shop/src", "C:\\R\\SHOP", "C:\\r\\shopping"));
+}
+// new worktrees where worktrunk puts them, asked of a stand-in for `wt step eval`
+{
+  const bin = join(out, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "wt"), `#!/bin/sh
+[ "$1 $2 $3 $4" = "step eval --format json" ] || exit 2
+printf '%s\\n' "$5" >>"$HOME/asked"
+name=\${5#*"('"}; name=$(printf %s "\${name%"')"*}" | tr / -)
+case $(cat "$HOME/mode" 2>/dev/null) in
+  fail) printf '\\033[31m\\342\\234\\227\\033[0m Failed to read the config\\nhint: fix it\\n' >&2; exit 1 ;;
+  relative) result=trees/$name ;;
+  *) result=$HOME/central/shop/$name ;;
+esac
+printf '{"name":"eval","template":"t","result":"%s"}\\n' "$result"
+`);
+  chmodSync(join(bin, "wt"), 0o755);
+  const { PATH, SHELL } = process.env;
+  Object.assign(process.env, { PATH: `${bin}:${PATH}`, SHELL: "/bin/sh" });
+  const central = (name) => join(out, "central/shop", name);
+  const asked = () => (existsSync(join(out, "asked")) ? readFileSync(join(out, "asked"), "utf8").split("\n").filter(Boolean) : []);
+  const mode = (value) => writeFileSync(join(out, "mode"), value);
+  const settings = (directory) => writeFileSync(join(out, "settings.json"), JSON.stringify({ worktrees: { directory } }));
+  const under = (d) => text(find(d.draw(), "dw-under"));
+  const shown = async (d) => { d.draw(); await settle(); return under(d); };
+  settings("worktrunk");
+
+  const at = repository();
+  let d = await Driver.open(at);
+  await d.type("feat/cart");
+  check("while worktrunk is asked the line says so", under(d) === "Asking Worktrunk", under(d));
+  await settle();
+  check("the folder it names is shown before anything is made", under(d) === "~/central/shop/feat-cart" && !existsSync(central("feat-cart")), under(d));
+  await d.key("enter");
+  check("and that is where the worktree goes", existsSync(central("feat-cart")) && branches(at).includes("feat/cart") && state.ran.at(-1)[1].folder === central("feat-cart"), state.ran.at(-1));
+  check("asked once, with the name in the template's quotes", JSON.stringify(asked()) === JSON.stringify(["{{ expected_worktree_path_of_branch('feat/cart') }}"]), asked());
+
+  session("s1", "feat/cart", central("feat-cart"));
+  const { sessionsByWorktree, parseWorktrees } = await load("dactyl-worktrees.js");
+  const { repositoryOf } = await load("dactyl-projects.js");
+  const trees = parseWorktrees(G(at, "worktree", "list", "--porcelain"));
+  check("a session there is that worktree's", sessionsByWorktree(trees, state.spaces, null, state.panes).get(central("feat-cart"))?.[0].id === "s1");
+  const [mine, theirs] = await Promise.all([repositoryOf(at), repositoryOf(central("feat-cart"))]);
+  check("and it is grouped under its project", theirs?.linked && theirs.key === mine.key, [mine, theirs]);
+  d = await Driver.open(at);
+  check("it is listed", d.view.rows().some((r) => r.w?.path === central("feat-cart")));
+  await d.pick("feat/cart");
+  await d.key("ctrl-d");
+  await d.key("ctrl-d");
+  check("and removed", !existsSync(central("feat-cart")), d.view.problem);
+
+  const nothing = async (name, what, says) => {
+    d = await Driver.open(at);
+    await d.type(name);
+    const line = await shown(d);
+    check(`${what}: said before enter`, line.includes(says), line);
+    await d.key("enter");
+    check(`${what}: and nothing is made`, d.view.problem.includes(says) && !state.closed && !branches(at).includes(name) && trees.length === 2 && G(at, "worktree", "list").split("\n").length === 1, d.view.problem);
+  };
+  const before = asked().length;
+  await nothing("it's", "a quote in a name", "cannot be asked about a name with quotes, braces or backslashes");
+  await nothing("a{{b}}", "braces", "cannot be asked about a name with quotes, braces or backslashes");
+  await nothing('say"hi', "a double quote", "cannot be asked about a name with quotes, braces or backslashes");
+  check("worktrunk never saw those", asked().length === before, asked().slice(before));
+  mode("fail");
+  await nothing("sage", "worktrunk fails", "Worktrunk: Failed to read the config");
+  mode("relative");
+  await nothing("sage", "a relative path", "did not give a full path: trees/sage");
+  mode("");
+  process.env.PATH = PATH;
+  await nothing("sage", "no worktrunk", "Worktrunk (wt) was not found");
+  process.env.PATH = `${bin}:${PATH}`;
+  const exec = H.exec;
+  H.exec = async (command, args, options) => { if (args.join(" ").includes("step eval")) throw new Error("`herdr.exec`: sh took longer than 8 s and was stopped"); return exec(command, args, options); };
+  await nothing("sage", "a slow one", "did not answer within 8 seconds");
+  H.exec = exec;
+
+  d = await Driver.open(at);
+  await d.type("main-too");
+  writeFileSync(join(bin, "wt"), `#!/bin/sh\nprintf '{"result":"%s"}\\n' "${at}"\n`);
+  await d.key("enter");
+  check("the default branch's answer, the repository itself, is refused", d.view.problem === "Worktrunk keeps main-too in the repository's own folder", d.view.problem);
+
+  G(at, "config", "dactyl.worktrees", join(out, "gits"));
+  d = await Driver.open(at);
+  await d.type("tea");
+  await d.key("enter");
+  check("git's dactyl.worktrees still comes first", existsSync(join(out, "gits/shop/tea")), d.view.problem);
+  rmSync(join(out, "settings.json"));
+  Object.assign(process.env, { PATH, SHELL });
+}
+// the settings row offers it where wt is found, and keeps showing it once chosen
+{
+  const more = fakeHost({ "rows.js": "mods/dactyl-settings/rows-system.js", "system.js": "mods/dactyl-settings/system.js" });
+  const { systemRows } = await more("rows.js");
+  Object.assign(H, { machines: () => [], updates: () => null, agents: () => [] });
+  const row = (folder, worktrunk) => {
+    const rows = [];
+    const view = { read: () => folder, system: { server: null, hooks: null, installed: [], worktrunk }, save() {} };
+    systemRows(view, rows, (section, id, title, control) => rows.push({ id, title, ...control }));
+    return rows.find((r) => r.id === "worktrees");
+  };
+  const choices = (r) => r.typed("").map((c) => c.value);
+  check("offered where wt is found", JSON.stringify(choices(row("", true))) === JSON.stringify([undefined, "worktrunk", "choose"]), choices(row("", true)));
+  check("and nowhere else", JSON.stringify(choices(row("", false))) === JSON.stringify([undefined, "choose"]), choices(row("", false)));
+  check("off until chosen", row("", true).shown === "Beside the repository" && row("", true).value === undefined);
+  check("a choice stays shown when wt is gone", row("worktrunk", false).shown === "Where Worktrunk puts them" && choices(row("worktrunk", false)).includes("worktrunk"));
 }
 finish();

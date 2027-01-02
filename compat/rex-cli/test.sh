@@ -1937,6 +1937,22 @@ G -C "$WD/shop" config --unset dactyl.worktrees
 mkdir -p "$D/app"; printf '{"worktrees":{"directory":"%s/set"}}' "$WD" >"$D/app/settings.json"
 eq "worktree folder from settings.json" "$(RW new near --json -- sleep 600 | J "d['path']")" "$WD/set/shop/near"
 R kill near
+mkdir -p "$D/wt"
+# stands in for worktrunk's `wt step eval`: a folder of its own for the branch named in the template
+cat >"$D/wt/wt" <<'EOF'
+#!/bin/sh
+name=${5#*"('"}
+printf '{"result":"%s/central/shop/%s"}\n' "$(dirname "$0")" "${name%"')"*}"
+EOF
+chmod +x "$D/wt/wt"
+printf '{"worktrees":{"directory":"worktrunk"}}' >"$D/app/settings.json"
+WT() { (cd "$WD/shop" && "${NOAPP[@]}" PATH="$D/wt:$D/bin:$PATH" "$REX" worktree "$@"); }
+eq "worktree folder from worktrunk" "$(WT new mint --json -- sleep 600 | J "d['path']")" "$D/wt/central/shop/mint"
+R kill mint
+has "a name with a quote is refused" "$(WT new "it's" 2>&1)" "cannot be asked about a name with quotes"
+printf '#!/bin/sh\necho nonsense\n' >"$D/wt/wt"
+has "worktrunk without a path" "$(WT new sage 2>&1)" "did not give a full path, so nothing was made"
+eq "and nothing was made" "$(G -C "$WD/shop" branch --list sage)" ""
 rm "$D/app/settings.json"
 W="$WD/shop.worktrees"
 RW new feat/tea --json -- sleep 600 >/dev/null

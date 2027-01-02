@@ -1,5 +1,6 @@
 {
   "also": [
-    "The folder beside a session's name follows cd, as the name does. Reported by ansidev on GitHub."
+    "The folder beside a session's name follows cd, as the name does. Reported by ansidev on GitHub.",
+    { "text": "New worktrees can go where Worktrunk puts them, with your existing wt config. Suggested by ansidev on GitHub.", "setting": { "section": "terminal", "row": "worktrees", "label": "Folder for new worktrees" } }
   ]
 }

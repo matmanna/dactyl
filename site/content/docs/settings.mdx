@@ -153,7 +153,7 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
 | right-to-left text (experimental) | `terminal_rtl` | at once |
 | name agent tabs after their task | the window's `shared.json` | at once |
 | which links open in a browser pane, whether they may open a new one, and the program for it | `~/.config/dactyl/links.json` | the next link |
-| folder for new [worktrees](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
+| folder for new [worktrees](/agents#worktrees), or [where Worktrunk puts them](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
 
 - the `config.toml` rows are for this computer and need no server restart. comments and other keys stay as they are
   - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table
