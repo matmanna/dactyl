@@ -243,6 +243,11 @@ pub fn prepare_core() {
 
 /// Complete the holder's background-app registration before starting threads or terminals.
 pub fn prepare_holder() {
+    // inherited as ignored, no wait returns an exit and its terminal is never freed
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGCHLD, libc::SIG_DFL)
+    };
     #[cfg(target_os = "macos")]
     if let Err(error) = macos_appkit::check_in() {
         eprintln!("holder: background app registration unavailable: {error}");

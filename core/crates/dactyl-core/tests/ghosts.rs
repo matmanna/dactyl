@@ -6,6 +6,7 @@
 mod common;
 
 use common::*;
+use std::os::unix::process::CommandExt;
 use std::time::Duration;
 
 /// A Python process that ignores hangup (and with `term`, terminate too),
@@ -372,4 +373,19 @@ fn a_program_that_starts_after_its_run_gave_up_is_ended() {
     if let Some(pid) = pid_in(&s, "late") {
         gone(&[pid]);
     }
+}
+
+#[test]
+fn a_core_started_with_children_ignored_still_sees_programs_end() {
+    let s = Session::new();
+    let mut start = s.cmd();
+    unsafe {
+        start.args(["server", "start"]).pre_exec(|| {
+            libc::signal(libc::SIGCHLD, libc::SIG_IGN);
+            Ok(())
+        })
+    };
+    assert!(start.status().unwrap().success());
+    let t = s.json(&["run", "--bg", "true"])["address"].as_str().unwrap().to_string();
+    wait_until("it finished", || s.json(&["get", &t])["state"] != "live");
 }
