@@ -151,6 +151,7 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
 | default shell | `shell` | new terminals |
 | bold text weight (not shown with JetBrains Mono or Geist Mono) | `font_weight_bold` in `settings.json` | at once |
 | right-to-left text (experimental) | `terminal_rtl` | at once |
+| tab names: program or agent task, worktree folder, git branch | the window's `shared.json` | at once |
 | name agent tabs after their task | the window's `shared.json` | at once |
 | which links open in a browser pane, whether they may open a new one, and the program for it | `~/.config/dactyl/links.json` | the next link |
 | folder for new [worktrees](/agents#worktrees), or [where Worktrunk puts them](/agents#worktrees) | `worktrees.directory` in `settings.json` | the next worktree |
@@ -159,6 +160,13 @@ each is saved per layout in `settings.json`, and copied to the plain, glass and 
   - a file that does not parse is left alone. so is a setting written in a form Dactyl cannot edit, such as rules inside an inline `resume = { ... }` table
   - the rows need python 3.11 or newer; without it there is only the button that opens the file
   - on windows these rows do not work yet. edit `%APPDATA%\dactyl-core\config.toml` yourself
+- [tab names](/agents#worktrees) from the worktree folder or git branch change only what this window shows. `dactyl` on the command line and other apps see the tab's own name
+  - a name you gave a tab wins; rename it to nothing to go back
+  - the name comes from the tab's first pane, and follows `cd` and `git switch`
+  - an agent's title moves to the tab's tooltip, and beside the tab in the command palette
+  - outside a repository, in a bare one, and for the branch on a detached head, the tab keeps its usual name
+  - on another machine a `git switch` shows after the next `cd`
+  - tabs from a [Rex server](/setups#a-rex-server) keep their usual names
 - history is what the server keeps, for `dactyl capture` and for a window opened again. scrolling back in an open window has its own limit
 
 ## notifications

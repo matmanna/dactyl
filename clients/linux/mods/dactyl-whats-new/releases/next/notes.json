@@ -1,5 +1,13 @@
 {
   "also": [
-    "Opening a second tab in a session shows the first tab coming out of the session's row before the new one appears, so it no longer looks like two new tabs."
+    {
+      "text": "Tabs can be named after their worktree's folder or git branch, and follow cd and git switch. A name you give a tab still wins. Suggested by ansidev on GitHub.",
+      "setting": {
+        "section": "terminal",
+        "row": "tab_names",
+        "label": "Tab names"
+      }
+    },
+    "Opening a second tab shows the first one coming out of the session's row before the new one appears, so it no longer looks like two new tabs. Reported by ansidev on GitHub."
   ]
 }

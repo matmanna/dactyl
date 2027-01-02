@@ -187,6 +187,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - `wt` is looked for on the window's `PATH`, then your login shell's, then the usual homebrew, cargo, nix and `~/.local/bin` folders
   - config variables set only in your shell, such as `WORKTRUNK_CONFIG_PATH`, do not reach a window started from the desktop
   - `dactyl worktree new` follows the setting too
+- tabs can be named after their worktree's folder or git branch: settings > terminal > tab names. see [what it changes](/settings#terminal)
 - files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
 - <Keys>ctrl-r</Keys> renames the selected worktree in its row; <Keys>enter</Keys> saves, <Keys>esc</Keys> keeps the old name
   - the branch gets the new name. so do the folder and the session, when they were named after the branch; ones you named yourself stay

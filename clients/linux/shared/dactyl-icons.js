@@ -4,6 +4,7 @@ import { appHome, readTextFile, checking, theme, shared, settings } from "herdr"
 import { TILES } from "./dactyl-icon-data.js";
 import { SIMPLE, HAND_TILES } from "./dactyl-simple-icons.js";
 import { blockTitle, folderName, pluginTitle, pageState, STARTING } from "./dactyl-bar.js";
+import { placeOfTab } from "./dactyl-tabplace.js";
 import { repeat } from "./dactyl-repeat.js";
 import { drawnTerminals } from "./dactyl-once.js";
 import { WELCOME } from "./dactyl-welcome.js";
@@ -439,8 +440,25 @@ function sessionTitle(title, cwd) {
   return rest === folder ? "" : rest.endsWith(` - ${folder}`) ? rest.slice(0, -folder.length - 3) : rest;
 }
 
+// where the tab is, when the setting asks for that and nobody named the tab
+export function placedLabel(tab, pane) {
+  const program = asBlock(pane)?.program;
+  const given = tab.named && !(program?.agent && tab.name === program.name);
+  return given ? null : placeOfTab(tab.id);
+}
+
+export const tabLabel = (tab, pane) => placedLabel(tab, pane) ?? ownLabel(tab, pane);
+
+// the agent's title, which a name from the tab's place would otherwise hide
+export function tabTip(tab, pane) {
+  const placed = placedLabel(tab, pane);
+  if (!placed || !asBlock(pane)?.program?.agent) return null;
+  const own = ownLabel(tab, pane);
+  return own === placed ? null : own;
+}
+
 // a tab's name, or its agent's live title when nobody named the tab
-export function tabLabel(tab, pane) {
+export function ownLabel(tab, pane) {
   const lead = asBlock(pane);
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : blockTitle(lead) ?? prog ?? "Terminal";
