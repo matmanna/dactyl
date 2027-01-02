@@ -175,6 +175,7 @@ export const SETTINGS = [
 
 // rows of the settings screen that the palette opens there: section, row, title, words
 export const SETTING_ROWS = [
+  ["keyboard", "preset", "Key preset", "tmux, herdr, rex, prefix, ctrl-b, keybindings"],
   ["appearance", "terminal_colors", "Terminals use the theme's colors", "pywal, palette, ansi, background"],
   ["terminal", "copy_on_select", "Copy when you select", "clipboard, mouse, copy on select"],
   ["terminal", "copied", "Show when something is copied", "clipboard, toast, notice, copy"],

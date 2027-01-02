@@ -1,0 +1,508 @@
+{
+  "dactyl": {
+    "title": "Dactyl"
+  },
+  "herdr": {
+    "title": "Herdr TUI",
+    "source": [
+      "https://herdr.dev/docs/keyboard/",
+      "https://herdr.dev/tui/docs/config-reference/"
+    ],
+    "version": "0.9.5",
+    "prefix": "ctrl-b",
+    "warn": {
+      "all": "Ctrl+B will no longer go straight to programs in the terminal. Press it twice to send it."
+    },
+    "keys": {
+      "all": {
+        "global": {
+          "ctrl-b c": "tab.new",
+          "ctrl-b n": "tab.next",
+          "ctrl-b p": "tab.prev",
+          "ctrl-b 1": "tab.select:1",
+          "ctrl-b 2": "tab.select:2",
+          "ctrl-b 3": "tab.select:3",
+          "ctrl-b 4": "tab.select:4",
+          "ctrl-b 5": "tab.select:5",
+          "ctrl-b 6": "tab.select:6",
+          "ctrl-b 7": "tab.select:7",
+          "ctrl-b 8": "tab.select:8",
+          "ctrl-b 9": "tab.select:9",
+          "ctrl-b shift-t": "tab.rename",
+          "ctrl-b shift-x": "dactyl-topbar.close_tab",
+          "ctrl-b shift-n": "space.new",
+          "ctrl-b shift-w": "dactyl-topbar.rename_session",
+          "ctrl-b shift-d": "space.close",
+          "ctrl-b shift-g": "dactyl-topbar.worktree_new",
+          "ctrl-b w": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-device-switcher"
+            }
+          },
+          "ctrl-b g": "dactyl-topbar.go",
+          "ctrl-b b": "dactyl-topbar.layout",
+          "ctrl-b ?": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-shortcuts"
+            }
+          },
+          "ctrl-b s": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-settings"
+            }
+          },
+          "ctrl-b q": "dactyl-topbar.close_window",
+          "ctrl-b v": "pane.split:right",
+          "ctrl-b -": "pane.split:down",
+          "ctrl-b h": "pane.go:left",
+          "ctrl-b j": "pane.go:down",
+          "ctrl-b k": "pane.go:up",
+          "ctrl-b l": "pane.go:right",
+          "ctrl-b shift-h": "pane.swap:left",
+          "ctrl-b shift-j": "pane.swap:down",
+          "ctrl-b shift-k": "pane.swap:up",
+          "ctrl-b shift-l": "pane.swap:right",
+          "ctrl-b tab": "dactyl-topbar.pane_next",
+          "ctrl-b shift-tab": "dactyl-topbar.pane_prev",
+          "ctrl-b x": "dactyl-topbar.close_pane",
+          "ctrl-b z": "pane.zoom",
+          "ctrl-b shift-p": "pane.rename",
+          "ctrl-b [": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-copy-mode"
+            }
+          }
+        },
+        "terminal": {
+          "ctrl-b ctrl-b": "send:\u0002"
+        }
+      }
+    },
+    "unmapped": {
+      "all": [
+        [
+          "prefix r",
+          "Dactyl has no resize mode; drag a divider"
+        ],
+        [
+          "prefix e",
+          "Dactyl cannot open the scrollback in an editor"
+        ],
+        [
+          "prefix o",
+          "no command opens the notification's pane"
+        ],
+        [
+          "prefix shift+r",
+          "Dactyl reads its files again when they change"
+        ],
+        [
+          "up, down, h, j, k, l while navigating",
+          "the switcher and the sidebar have their own keys"
+        ]
+      ]
+    }
+  },
+  "rex": {
+    "title": "Rex",
+    "source": [
+      "https://www.superlogical.com/rex/docs/reference/mac-actions",
+      "https://www.superlogical.com/rex/docs/reference/windows-actions"
+    ],
+    "version": "Rex for Mac 1.0.2, Rex for Windows as of 2027-01-02",
+    "platforms": [
+      "macos",
+      "windows"
+    ],
+    "warn": {
+      "windows": "Alt+D, Alt+K, Alt+P and the other Alt shortcuts of Rex will no longer reach programs in the terminal."
+    },
+    "keys": {
+      "macos": {
+        "global": {
+          "cmd-shift-w": "dactyl-topbar.close_window",
+          "cmd-ctrl-f": "dactyl-topbar.fullscreen",
+          "cmd-shift-,": "dactyl-topbar.diagnostics",
+          "cmd-shift-u": "dactyl-topbar.install_update",
+          "cmd-alt-shift-u": "dactyl-topbar.relaunch_idle",
+          "cmd-shift-.": "dactyl-toast.dismiss",
+          "cmd-alt-n": "dactyl-topbar.host",
+          "cmd-k": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-device-switcher"
+            }
+          },
+          "cmd-shift-t": "dactyl-topbar.undo_close",
+          "cmd-r": "dactyl-topbar.refresh",
+          "cmd-alt-w": "dactyl-topbar.close_tab",
+          "cmd-alt-u": "dactyl-topbar.unread",
+          "cmd-shift-left": "dactyl-topbar.split_left",
+          "cmd-shift-right": "pane.split:right",
+          "cmd-shift-up": "dactyl-topbar.split_up",
+          "cmd-shift-down": "pane.split:down",
+          "cmd-enter": "dactyl-topbar.split_auto",
+          "cmd-]": "dactyl-topbar.pane_next",
+          "cmd-[": "dactyl-topbar.pane_prev",
+          "cmd-alt-[": "dactyl-topbar.back",
+          "cmd-alt-]": "dactyl-topbar.forward",
+          "cmd-alt-enter": "dactyl-topbar.float",
+          "cmd-alt-m": "dactyl-topbar.float_min",
+          "cmd-alt-shift-enter": "dactyl-topbar.float_min_all",
+          "cmd-shift-g": "dactyl-topbar.go_dir",
+          "cmd-p": "dactyl-topbar.go",
+          "cmd-ctrl-i": "dactyl-topbar.insert_path",
+          "cmd-shift-c": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-copy-mode"
+            }
+          },
+          "cmd-y": "dactyl-topbar.quick_look",
+          "cmd-shift-=": "app.zoom_in",
+          "cmd-/": "dactyl-topbar.layout",
+          "cmd-.": "dactyl-topbar.activity",
+          "cmd-alt-f": "dactyl-topbar.filter",
+          "cmd-shift-s": "dactyl-topbar.layout",
+          "cmd-alt-t": "dactyl-topbar.reveal_bar",
+          "cmd-alt-shift-t": "dactyl-topbar.reveal_headers"
+        },
+        "terminal": {
+          "cmd-pageup": {
+            "command": "terminal.scroll",
+            "args": {
+              "pages": -1
+            }
+          },
+          "cmd-pagedown": {
+            "command": "terminal.scroll",
+            "args": {
+              "pages": 1
+            }
+          },
+          "cmd-home": {
+            "command": "terminal.scroll",
+            "args": {
+              "to": "top"
+            }
+          },
+          "cmd-end": {
+            "command": "terminal.scroll",
+            "args": {
+              "to": "bottom"
+            }
+          }
+        }
+      },
+      "windows": {
+        "global": {
+          "alt-f4": "dactyl-topbar.close_window",
+          "f11": "dactyl-topbar.fullscreen",
+          "alt-enter": "dactyl-topbar.fullscreen",
+          "alt-d": "pane.split:right",
+          "alt-shift-d": "pane.split:down",
+          "ctrl-shift-d": "dactyl-topbar.split_auto",
+          "ctrl-alt-enter": "dactyl-topbar.float",
+          "ctrl-alt-shift-enter": "dactyl-topbar.float_min_all",
+          "alt-left": "pane.go:left",
+          "alt-right": "pane.go:right",
+          "alt-up": "pane.go:up",
+          "alt-down": "pane.go:down",
+          "alt-shift-left": "pane.swap:left",
+          "alt-shift-right": "pane.swap:right",
+          "alt-shift-up": "pane.swap:up",
+          "alt-shift-down": "pane.swap:down",
+          "ctrl-alt-shift-left": "pane.resize:left",
+          "ctrl-alt-shift-right": "pane.resize:right",
+          "ctrl-alt-shift-up": "pane.resize:up",
+          "ctrl-alt-shift-down": "pane.resize:down",
+          "alt-]": "dactyl-topbar.pane_next",
+          "alt-[": "dactyl-topbar.pane_prev",
+          "ctrl-alt-shift-[": "dactyl-topbar.back",
+          "ctrl-alt-{": "dactyl-topbar.back",
+          "ctrl-alt-shift-]": "dactyl-topbar.forward",
+          "ctrl-alt-}": "dactyl-topbar.forward",
+          "alt-p": "dactyl-topbar.go",
+          "alt-k": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-device-switcher"
+            }
+          },
+          "ctrl-alt-t": "dactyl-topbar.undo_close",
+          "ctrl-shift-]": "tab.next",
+          "ctrl-}": "tab.next",
+          "ctrl-shift-[": "tab.prev",
+          "ctrl-{": "tab.prev",
+          "ctrl-shift-pageup": {
+            "command": "tab.move",
+            "args": {
+              "by": -1
+            }
+          },
+          "ctrl-shift-pagedown": {
+            "command": "tab.move",
+            "args": {
+              "by": 1
+            }
+          },
+          "ctrl-shift-1": "tab.select:1",
+          "ctrl-shift-2": "tab.select:2",
+          "ctrl-shift-3": "tab.select:3",
+          "ctrl-shift-4": "tab.select:4",
+          "ctrl-shift-5": "tab.select:5",
+          "ctrl-shift-6": "tab.select:6",
+          "ctrl-shift-7": "tab.select:7",
+          "ctrl-shift-8": "tab.select:8",
+          "ctrl-!": "tab.select:1",
+          "ctrl-@": "tab.select:2",
+          "ctrl-#": "tab.select:3",
+          "ctrl-$": "tab.select:4",
+          "ctrl-%": "tab.select:5",
+          "ctrl-^": "tab.select:6",
+          "ctrl-&": "tab.select:7",
+          "ctrl-*": "tab.select:8",
+          "alt-/": "dactyl-topbar.layout",
+          "alt-.": "dactyl-topbar.activity",
+          "alt-t": "dactyl-topbar.reveal_bar",
+          "alt-shift-t": "dactyl-topbar.reveal_headers",
+          "ctrl-shift-.": "dactyl-toast.dismiss"
+        },
+        "terminal": {
+          "ctrl-shift-a": "terminal.select_all",
+          "ctrl-shift-m": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-copy-mode"
+            }
+          },
+          "ctrl-pageup": {
+            "command": "terminal.scroll",
+            "args": {
+              "pages": -1
+            }
+          },
+          "ctrl-pagedown": {
+            "command": "terminal.scroll",
+            "args": {
+              "pages": 1
+            }
+          }
+        }
+      }
+    },
+    "unmapped": {
+      "macos": [
+        [
+          "shift+cmd+n",
+          "a second window needs its own app home"
+        ],
+        [
+          "cmd+up, cmd+down",
+          "there are no prompt marks in scrollback"
+        ],
+        [
+          "cmd+g, shift+cmd+g",
+          "find moves with enter and shift+enter in the find bar; shift+cmd+g is go to directory"
+        ]
+      ],
+      "windows": [
+        [
+          "alt+n",
+          "a second window needs its own app home"
+        ],
+        [
+          "f1, f6, win+`",
+          "no about page, controls focus or quick terminal"
+        ],
+        [
+          "ctrl+c, ctrl+v",
+          "ctrl+c stays the program's interrupt, ctrl+v stays paste image"
+        ],
+        [
+          "ctrl+shift+up, ctrl+shift+down",
+          "there are no prompt marks in scrollback; these keys move the tab"
+        ],
+        [
+          "ctrl+insert, ctrl+shift+insert",
+          "no command sends the next key raw; ctrl+insert copies"
+        ],
+        [
+          "ctrl+shift+9, alt+g",
+          "no last tab or favorite to go to"
+        ],
+        [
+          "ctrl+shift+k",
+          "no command clears a pane; the keys stay on the session switcher"
+        ],
+        [
+          "ctrl+shift+e, ctrl+shift+o",
+          "no composer or adaptive palette"
+        ],
+        [
+          "f3, shift+f3",
+          "find moves with enter and shift+enter in the find bar"
+        ]
+      ]
+    }
+  },
+  "tmux": {
+    "title": "tmux",
+    "source": [
+      "https://github.com/tmux/tmux/blob/3.5a/tmux.1"
+    ],
+    "version": "3.5a",
+    "prefix": "ctrl-b",
+    "warn": {
+      "all": "Ctrl+B will no longer go straight to programs in the terminal. Press it twice to send it."
+    },
+    "keys": {
+      "all": {
+        "global": {
+          "ctrl-b c": "tab.new",
+          "ctrl-b n": "tab.next",
+          "ctrl-b p": "tab.prev",
+          "ctrl-b 1": "tab.select:1",
+          "ctrl-b 2": "tab.select:2",
+          "ctrl-b 3": "tab.select:3",
+          "ctrl-b 4": "tab.select:4",
+          "ctrl-b 5": "tab.select:5",
+          "ctrl-b 6": "tab.select:6",
+          "ctrl-b 7": "tab.select:7",
+          "ctrl-b 8": "tab.select:8",
+          "ctrl-b 9": "tab.select:9",
+          "ctrl-b ,": "tab.rename",
+          "ctrl-b &": "dactyl-topbar.close_tab",
+          "ctrl-b w": "dactyl-topbar.go",
+          "ctrl-b f": "dactyl-topbar.go",
+          "ctrl-b $": "dactyl-topbar.rename_session",
+          "ctrl-b (": "space.prev",
+          "ctrl-b )": "space.next",
+          "ctrl-b s": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-device-switcher"
+            }
+          },
+          "ctrl-b d": "dactyl-topbar.close_window",
+          "ctrl-b %": "pane.split:right",
+          "ctrl-b \"": "pane.split:down",
+          "ctrl-b left": "pane.go:left",
+          "ctrl-b right": "pane.go:right",
+          "ctrl-b up": "pane.go:up",
+          "ctrl-b down": "pane.go:down",
+          "ctrl-b o": "dactyl-topbar.pane_next",
+          "ctrl-b ;": "dactyl-topbar.back",
+          "ctrl-b z": "pane.zoom",
+          "ctrl-b x": "dactyl-topbar.close_pane",
+          "ctrl-b !": "dactyl-topbar.pane_to_tab",
+          "ctrl-b ctrl-left": "pane.resize:left",
+          "ctrl-b ctrl-right": "pane.resize:right",
+          "ctrl-b ctrl-up": "pane.resize:up",
+          "ctrl-b ctrl-down": "pane.resize:down",
+          "ctrl-b [": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-copy-mode"
+            }
+          },
+          "ctrl-b ]": "terminal.paste",
+          "ctrl-b pageup": {
+            "command": "terminal.scroll",
+            "args": {
+              "pages": -1
+            }
+          },
+          "ctrl-b ?": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-shortcuts"
+            }
+          },
+          "ctrl-b :": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-palette"
+            }
+          },
+          "ctrl-b shift-c": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-settings"
+            }
+          },
+          "ctrl-b <": "dactyl-topbar.tab_menu",
+          "ctrl-b >": {
+            "command": "mod.open",
+            "args": {
+              "name": "dactyl-pane-menu"
+            }
+          }
+        },
+        "terminal": {
+          "ctrl-b ctrl-b": "send:\u0002"
+        }
+      }
+    },
+    "unmapped": {
+      "all": [
+        [
+          "prefix 0",
+          "Dactyl counts tabs from 1"
+        ],
+        [
+          "prefix l, L",
+          "no command goes to the last tab or session"
+        ],
+        [
+          "prefix ' and .",
+          "no prompt for a tab number; tabs are moved by dragging or from their menu"
+        ],
+        [
+          "prefix q, i, t, ~",
+          "no pane numbers, window details, clock or message list"
+        ],
+        [
+          "prefix D, r, C-z",
+          "the window has no other clients to pick, nothing to redraw and no shell to return to"
+        ],
+        [
+          "prefix #, =, -",
+          "Dactyl has one clipboard and no paste buffers"
+        ],
+        [
+          "prefix space, E, M-1 to M-7",
+          "no preset pane layouts"
+        ],
+        [
+          "prefix {, }, C-o, M-o",
+          "panes swap by direction, and cannot be rotated"
+        ],
+        [
+          "prefix M-arrows",
+          "resizing has one step, on prefix ctrl+arrows"
+        ],
+        [
+          "prefix m, M",
+          "no marked pane"
+        ],
+        [
+          "prefix M-n, M-p",
+          "no command goes to a tab by its bell"
+        ],
+        [
+          "prefix /",
+          "describing one key is not a command"
+        ],
+        [
+          "holding the prefix to repeat arrows",
+          "each press needs the prefix"
+        ]
+      ]
+    }
+  }
+}
