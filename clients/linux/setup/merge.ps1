@@ -129,7 +129,10 @@ function Get-Presses([string]$key) {
         $symbol = @($parts | Where-Object { $under.ContainsKey($_) })
         if (-not $symbol.Count) { return $press }
         $found = @($parts | ForEach-Object { if ($under.ContainsKey($_)) { $under[$_] } else { $_ } })
-        return (@($found) + "shift" | Sort-Object -Unique) -join "-"
+        # Sort-Object goes by the culture's order, Get-Press by ordinal
+        $all = New-Object "System.Collections.Generic.SortedSet[string]" ([StringComparer]::Ordinal)
+        foreach ($part in @($found) + "shift") { [void]$all.Add($part) }
+        return @($all) -join "-"
     })
 }
 
@@ -262,7 +265,7 @@ $state = $null
 try { $state = Read-Json "$appHome\dactyl\keys-preset.json" } catch {}
 $preset = "dactyl"
 if ($null -ne $state -and $state.ContainsKey("preset")) { $preset = $state["preset"] }
-if ($null -eq $state -or -not $presets.ContainsKey($preset)) {
+if ($null -eq $state -or $preset -isnot [string] -or -not $presets.ContainsKey($preset)) {
     Write-Host "could not read the shortcut preset in $appHome\dactyl\keys-preset.json, so the shortcuts were left as they are"
 } else {
 $adds = New-Map

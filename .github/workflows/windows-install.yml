@@ -10,6 +10,8 @@ on:
       - services/install/*.ps1
       - services/install/test-windows.py
       - clients/linux/setup/merge.ps1
+      - clients/linux/setup/merge.py
+      - clients/linux/key-presets.json
       - core/distribution/install.ps1
       - .github/workflows/windows-install.yml
 

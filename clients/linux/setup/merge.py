@@ -166,7 +166,8 @@ def chosen(home, presets):
         state = load(path)
     except (OSError, ValueError):
         state = None
-    if not isinstance(state, dict) or state.get("preset", "dactyl") not in presets:
+    preset = state.get("preset", "dactyl") if isinstance(state, dict) else None
+    if not isinstance(preset, str) or preset not in presets:
         print("could not read the shortcut preset in " + path + ", so the shortcuts were left as they are")
         return None
     return state
@@ -236,7 +237,7 @@ def keys_item(src, home):
         return
     keys = read(os.path.join(home, "keys.json"))
     part = presets[state.get("preset", "dactyl")].get("keys", {})
-    platform = "macos" if sys.platform == "darwin" else "linux"
+    platform = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
     adds = part.get(platform, part.get("all", {}))
     herdr, ours = compose(herdr, adds), joined(compose(ours, adds), adds)
     shipped = os.path.join(data, "keys-shipped.json")
