@@ -68,6 +68,19 @@ export function settingBase(text, home) {
   }
 }
 
+// the same setting, for the folder to come from the person's worktrunk. no path is written like this
+export const WORKTRUNK = "worktrunk";
+export function usesWorktrunk(text) {
+  try {
+    return JSON.parse(text ?? "{}").worktrees.directory === WORKTRUNK;
+  } catch {
+    return false;
+  }
+}
+
+// the name goes inside a template's quoted text. with none of these it cannot end that text or start anything of its own
+export const worktrunkTemplate = (branch) => (/['"{}\\\x00-\x1f\x7f]/.test(branch) ? null : `{{ expected_worktree_path_of_branch('${branch}') }}`);
+
 // a drive, or a share of another computer
 const TOP = /^([A-Za-z]:|[\\/]{2}[^\\/]+[\\/][^\\/]+)$/;
 

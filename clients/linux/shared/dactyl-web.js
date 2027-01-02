@@ -1,8 +1,8 @@
 // opens web pages where the links setting says: a pane, or the person's own browser
-import { exec, run, panes, spaces, shared, setShared, notify, checking } from "herdr";
-import { targetFor, placeCommand } from "./dactyl-blocks.js";
+import { exec, run, panes, spaces, home, shared, setShared, notify, checking } from "herdr";
+import { targetFor, placeCommand, directArgs } from "./dactyl-blocks.js";
 import { STARTING } from "./dactyl-bar.js";
-import { dactyl, lastLine } from "./dactyl-command.js";
+import { dactyl, lastLine, onCore } from "./dactyl-command.js";
 import { openOutside } from "./dactyl-desktop.js";
 import { copied } from "./dactyl-copied.js";
 
@@ -12,9 +12,14 @@ const noBlocks = () => Array.isArray(shared("dactyl.blocks")) && !shared("dactyl
 const inTab = (tab, first) => panes().filter((p) => p.terminal && p.tab === tab)
   .sort((a, b) => (b.pane === first) - (a.pane === first)).map((p) => p.terminal);
 
-function start({ argv, title }, where, to) {
+// starts a program where a block was asked for. the window does it when dactyl cannot: in a session with no terminal yet,
+// or on herdr-core, whose terminals dactyl does not see
+export async function place({ argv, title }, where, to) {
   setShared(STARTING, { title, at: Date.now(), before: panes().map((p) => p.terminal) });
-  run(...placeCommand(where.place ?? "right", argv, to));
+  const at = where.place ?? "right";
+  const direct = directArgs(at, argv, to, home());
+  if (direct && (await onCore()) && (await dactyl(direct, { timeout: 30000 })).code === 0) return;
+  run(...placeCommand(at, argv, to));
 }
 
 // true once the page is in a pane: one in the shown tab, else a new one beside the focused pane.
@@ -34,7 +39,7 @@ export async function openInBrowser(url, where = {}) {
       return true;
     }
     if (found.open !== "pane") return false;
-    start(found, where, to);
+    await place(found, where, to);
     return true;
   } catch {
     return false;
@@ -48,7 +53,7 @@ export async function startBrowser(where = {}) {
   try {
     const r = await dactyl(["open", "--among="], { timeout: 30000 });
     if (r.code !== 0) return lastLine(r);
-    start(JSON.parse(r.stdout), where, to);
+    await place(JSON.parse(r.stdout), where, to);
   } catch (e) {
     return String(e?.message ?? e);
   }

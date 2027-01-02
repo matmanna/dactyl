@@ -177,6 +177,16 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
 - new worktrees go beside the repository: `~/code/shop` gets `~/code/shop.worktrees/feat-cart` for `feat/cart`
   - `git config --global dactyl.worktrees ~/worktrees` puts them in `~/worktrees/shop/feat-cart` instead
   - settings > terminal > folder for new worktrees does the same for every repository; git's setting comes first
+- with [Worktrunk](https://worktrunk.dev) installed, the same setting has `Where Worktrunk puts them`, so your `worktree-path` decides, per project too. it is off until you choose it
+  - dactyl asks `wt step eval` for the folder, shows it, and makes the worktree with git as always
+  - Worktrunk's hooks are not run. use `wt switch` when a repository's hooks have to run
+  - if `wt` is missing, fails, takes more than 8 seconds or gives no full path, dactyl says so and makes nothing
+  - refused: a branch name with quotes, braces or backslashes, and the default branch, which Worktrunk keeps in the repository's own folder
+  - asking contacts no remote and leaves the repository's config as it was. with a remote but no `origin/HEAD`, `wt` may then take another branch for the default. `git remote set-head origin --auto` settles it
+  - on a remote machine it is that machine's `wt`, with that machine's config. not offered on windows
+  - `wt` is looked for on the window's `PATH`, then your login shell's, then the usual homebrew, cargo, nix and `~/.local/bin` folders
+  - config variables set only in your shell, such as `WORKTRUNK_CONFIG_PATH`, do not reach a window started from the desktop
+  - `dactyl worktree new` follows the setting too
 - files git ignores (`.env`, `node_modules`) are not copied. git runs the repository's `post-checkout` hook in a new worktree, which can do that
 - <Keys>ctrl-r</Keys> renames the selected worktree in its row; <Keys>enter</Keys> saves, <Keys>esc</Keys> keeps the old name
   - the branch gets the new name. so do the folder and the session, when they were named after the branch; ones you named yourself stay

@@ -1,5 +1,5 @@
 // the key bound to a command in the shown layout, spelled for a menu
-import { keys, shared } from "herdr";
+import { keys, shared, setShared, appHome, readTextFile } from "herdr";
 import { once } from "./dactyl-once.js";
 
 const NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc", enter: "Enter", space: "Space" };
@@ -38,11 +38,24 @@ function chordsOf(bindings, layout) {
   return out;
 }
 
-function chordFor(chords, command, args) {
+const PREFERRED = "dactyl.keys.preset";
+
+// a preset's keys are the ones named, though Dactyl's still work
+export async function loadPreset() {
+  let chords = [];
+  try {
+    chords = JSON.parse((await readTextFile(`${appHome()}/dactyl/keys-preset.json`)) ?? "{}").keys ?? [];
+  } catch {}
+  if (JSON.stringify(chords) !== JSON.stringify(shared(PREFERRED) ?? [])) setShared(PREFERRED, chords);
+}
+
+export const presetKeys = () => new Set(shared(PREFERRED) ?? []);
+
+function chordFor(chords, command, args, first = presetKeys()) {
   const value = command === "pane.split" ? args?.direction : command === "mod.open" ? args?.name : command === "tab.move" ? args?.by : null;
   const wanted = new Set([value ? `${command}:${value}` : command, OURS[command]]);
   const found = [...wanted].flatMap((action) => chords.get(action) ?? []).sort((a, b) => a.at - b.at).map((x) => x.chord);
-  return found.find((c) => c.startsWith("ctrl-shift-")) ?? found[0] ?? "";
+  return found.find((c) => first.has(c)) ?? found.find((c) => c.startsWith("ctrl-shift-")) ?? found[0] ?? "";
 }
 
 export const boundChord = (bindings, layout, command, args) => chordFor(chordsOf(bindings, layout), command, args);

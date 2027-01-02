@@ -835,11 +835,13 @@ def session_view(s):
 def cmd_session_new(ctx, opts, pos, command):
     if len(pos) > 1:
         raise Fail(USAGE, "rex: new takes at most one LABEL")
-    label = pos[0] if pos else f"{random.choice(ADJECTIVES)}-{random.choice(NOUNS)}"
+    label = pos[0] if pos else None if opts.get("unnamed") else f"{random.choice(ADJECTIVES)}-{random.choice(NOUNS)}"
     space, tab = new_id("sp"), new_id("tb")
     rec = spawn(ctx, opts, command, space, tab, session_label=label, window_label=opts.get("window"))
     name_in_window(ctx, "space.rename", space, label)
     name_in_window(ctx, "tab.rename", tab, opts.get("window"))
+    if opts.get("focus"):
+        focus_new(ctx, opts, rec["address"], space)
     result = {"session_id": "session:" + space, "label": label, "window_id": "window:" + tab,
               "block_ids": ["block:" + rec["address"]]}
     emit_json(result) if opts.get("json") else emit(result["session_id"])
@@ -1062,6 +1064,60 @@ def check_removable(trees, tree, with_branch):
         raise Fail(FAILED, f'rex: "{branch}" is in use in another worktree; without --branch the branch stays')
 
 
+def worktrunk_why(text):
+    """worktrunk marks the error with a cross, and can warn first in words that read as if it went on"""
+    lines = [l.strip() for l in re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines() if l.strip()]
+    if not lines:
+        return ""
+    at = next((i for i, l in enumerate(lines) if l.startswith("\u2717")), 0)
+    line = re.sub(r"^Failed to expand eval: (invalid operation: )?", "", re.sub(r"^[^\w(]+", "", lines[at]))
+    return f"{line}: {lines[at + 1]}" if line == "Failed to load config" and len(lines) > at + 1 else line
+
+
+def worktrunk_folder(main, branch):
+    """asks the person's worktrunk, as the window does (dactyl-worktrunk.js). it evaluates a template and makes nothing"""
+    nothing = ", so nothing was made"
+    # the name goes inside a template's quoted text. with none of these it cannot end that text or start anything of its own
+    if re.search(r"""['"{}\\\x00-\x1f\x7f]""", branch):
+        raise Fail(FAILED, "rex: Worktrunk cannot be asked about a name with quotes, braces or backslashes" + nothing)
+    if sys.platform == "win32":
+        raise Fail(FAILED, "rex: Worktrunk's folder is not offered on Windows" + nothing)
+    usual = ["~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "~/.local/bin", "~/.nix-profile/bin"]
+    wt = shutil.which("wt")
+    if not wt or not os.path.isabs(wt):
+        wt = shutil.which("wt", path=os.pathsep.join(os.path.expanduser(d) for d in usual))
+    if not wt:
+        raise Fail(FAILED, "rex: Worktrunk (wt) was not found" + nothing)
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "",
+           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false"}
+    template = "{{ expected_worktree_path_of_branch('%s') }}" % branch
+    # it writes the default branch it worked out into the repository's config. kept from reaching the remote, it can guess
+    # that wrong, and would go on believing it, so what was not there before is taken out again
+    absent = git(["config", "--local", "--get", "worktrunk.default-branch"], check=False).returncode == 1
+    try:
+        r = subprocess.run([wt, "step", "eval", "--format", "json", template], env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, errors="replace", timeout=8)
+    except subprocess.TimeoutExpired:
+        raise Fail(FAILED, "rex: Worktrunk did not answer within 8 seconds" + nothing)
+    except OSError as e:
+        raise Fail(FAILED, f"rex: Worktrunk could not be started: {e.strerror}" + nothing)
+    finally:
+        if absent:
+            git(["config", "--local", "--unset", "worktrunk.default-branch"], check=False)
+    if r.returncode != 0:
+        raise Fail(FAILED, "rex: Worktrunk failed" + nothing + ": " + (worktrunk_why(r.stderr) or f"code {r.returncode}"))
+    try:
+        path = json.loads(r.stdout)["result"]
+    except (ValueError, KeyError, TypeError):
+        path = None
+    if not isinstance(path, str) or not os.path.isabs(path) or re.search(r"[\x00-\x1f]", path):
+        raise Fail(FAILED, "rex: Worktrunk did not give a full path" + nothing)
+    # it answers that for the default branch, whatever its template says
+    if os.path.realpath(path) == os.path.realpath(main):
+        raise Fail(FAILED, f'rex: Worktrunk keeps "{branch}" in the repository\'s own folder' + nothing)
+    return path
+
+
 def worktree_folder(main, branch, app_home):
     """the same folder the window's worktree list picks (dactyl-worktrees.js)"""
     main = main.removesuffix("/.git")
@@ -1073,7 +1129,9 @@ def worktree_folder(main, branch, app_home):
                 at = os.path.expanduser(json.load(f)["worktrees"]["directory"].strip())
             base = at if os.path.isabs(at) else ""
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass
+            at = ""
+        if at == "worktrunk":
+            return worktrunk_folder(main, branch)
     parent = os.path.join(main, base, repo) if base else os.path.join(os.path.dirname(main), repo + ".worktrees")
     return os.path.join(parent, branch.replace("/", "-"))
 
@@ -4160,7 +4218,7 @@ CREATE = spec(PLACE, TERM, "--label= --focus! --json! --wait!")
 MACHINE_LAYOUT = {("window", "move"), ("window", "join"), ("window", "restore"), ("window", "inspect"), ("block", "part")}
 
 COMMANDS = {
-    ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
+    ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json! --focus! --unnamed!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
     ("session", "ls"): (cmd_session_ls, spec(LIST), "", "list sessions"),
     ("session", "inspect"): (cmd_session_inspect, spec("--json!"), "[SESSION]", "show one session and its windows"),
     ("session", "rename"): (cmd_session_rename, {}, "[SESSION] LABEL", "give a session a new label"),

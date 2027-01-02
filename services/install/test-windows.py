@@ -259,22 +259,35 @@ def merges(profile, d):
         "bad record": {"keys.json": {"global": {name: "mine"}}, "dactyl/keys-shipped.json": [1], "layouts/dactyl.json": []},
     }
     closes = {"close as it was": "dactyl-topbar.close", "close as recorded": "dactyl-topbar.close", "close changed": "tab.new", "close removed": None}
-    for case, files in homes.items():
+    def seed(case, files):
+        for way in "py", "ps1":
+            home = d / "merges" / case / way
+            (home / "layouts/.state").mkdir(parents=True, exist_ok=True)
+            (home / "dactyl").mkdir(exist_ok=True)
+            for path, data in files.items():
+                (home / path).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def run(case):
+        """both merges over their own copy of a home: what each left, and what merge.ps1 said"""
         found = []
         for way in "py", "ps1":
             home = d / "merges" / case / way
-            (home / "layouts/.state").mkdir(parents=True)
-            (home / "dactyl").mkdir()
-            for path, data in files.items():
-                (home / path).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             if way == "py":
                 merge.layouts(str(client / "layout"), str(home / "layouts"))
                 merge.main(str(client), str(home), False)
             else:
                 code, out = profile.script(client / "setup/merge.ps1", client, home)
                 eq(f"merge.ps1 runs ({case}): {out}", code, 0)
-            found.append({p.relative_to(home).as_posix(): json.loads(p.read_text(encoding="utf-8")) for p in home.rglob("*.json")})
+            found.append({p.relative_to(home).as_posix(): json.loads(p.read_text(encoding="utf-8")) for p in home.rglob("*.json")
+                          if p.name != "keys-preset.json" or case not in broken})
         eq(f"merge.ps1 does what merge.py does ({case})", found[1], found[0])
+        return found, out
+
+    broken = {"record not json": "{ not json", "record a list": "[1]", "record of another preset": '{"preset": "nope"}',
+              "record with no name": '{"preset": null}', "record with a list for a name": '{"preset": ["tmux"]}'}
+    for case, files in homes.items():
+        seed(case, files)
+        found, _ = run(case)
         kept = {scope: found[1]["keys.json"].get(scope, {}) for scope in ("global", "terminal", "layout:dactyl")}
         if case in closes:
             eq(f"ctrl-shift-w ({case})", kept["layout:dactyl"].get("ctrl-shift-w"), closes[case])
@@ -283,6 +296,42 @@ def merges(profile, d):
                + [k for k in ("ctrl-alt-t",) if k in kept["global"]], [])
         if case == "own layout press":
             eq("nor over one in another spelling, or in a layout", ["ctrl-shift-r" in kept["global"], "ctrl-alt-home" in kept["terminal"]], [False, False])
+    presets = json.loads((client / "key-presets.json").read_text(encoding="utf-8"))
+    for name in "tmux", "herdr", "rex":
+        case = f"preset {name}"
+        adds = presets[name]["keys"].get("windows", presets[name]["keys"].get("all"))
+        seed(case, {"dactyl/keys-preset.json": {"preset": name, "own": {"set": {}, "removed": []}}})
+        found, _ = run(case)
+        keys = found[1]["keys.json"]
+        every = [(scope, key) for scope, binds in adds.items() for key in binds]
+        eq(f"{case}: its keys are written", [k for s, k in every if keys.get(s, {}).get(k) != adds[s][k]], [])
+        eq(f"{case}: and recorded", sorted(found[1]["dactyl/keys-preset.json"]["keys"]), sorted(k for _, k in every))
+        (scope, changed), (other, removed) = every[:2]
+        keys[scope][changed] = "tab.rename"
+        del keys[other][removed]
+        seed(case, {"keys.json": keys})
+        found, _ = run(case)
+        eq(f"{case}: an update changes no key", found[1]["keys.json"], keys)
+        record = found[1]["dactyl/keys-preset.json"]
+        eq(f"{case}: and keeps the preset", record["preset"], name)
+        eq(f"{case}: reset still goes to its key", found[1]["dactyl/keys-default.json"][scope][changed], adds[scope][changed])
+
+    for case, text in broken.items():
+        seed(case, {"keys.json": {"global": {name: "mine"}}})
+        before = {}
+        for way in "py", "ps1":
+            home = d / "merges" / case / way
+            (home / "dactyl/keys-preset.json").write_text(text)
+            before[way] = (home / "keys.json").read_bytes()
+        _, out = run(case)
+        has(f"{case} is said", out, "could not read the shortcut preset")
+        for way in "py", "ps1":
+            home = d / "merges" / case / way
+            eq(f"{case}, {way}: keys.json is left as it was", (home / "keys.json").read_bytes(), before[way])
+            eq(f"{case}, {way}: so is the record", (home / "dactyl/keys-preset.json").read_text(), text)
+            eq(f"{case}, {way}: no shortcuts are recorded",
+               [n for n in ("keys-shipped.json", "keys-default.json") if (home / "dactyl" / n).exists()], [])
+
     home = d / "merges/broken"
     home.mkdir()
     (home / "keys.json").write_text("{ not json")

@@ -11,7 +11,7 @@ import { serverIdOf, serverName, loadServers } from "./dactyl-rexhost.js";
 import { Appear, MENU } from "./dactyl-motion.js";
 import { bindTabs, onTab } from "./dactyl-tabs.js";
 import { Elastic } from "./dactyl-scroll.js";
-import { eachOnce, listComing } from "./dactyl-bar.js";
+import { eachOnce, listComing, folderNow } from "./dactyl-bar.js";
 import { fitWidth, fitHeight } from "./dactyl-fit.js";
 import { popupCard } from "./dactyl-look.js";
 
@@ -95,7 +95,8 @@ export default class DactylDeviceSwitcher extends View {
       return picks.length === this.sel;
     };
     const on = t.accent_foreground ?? "#FFFFFF";
-    const match = (s) => !q || (s.name ?? "").toLowerCase().includes(q) || (s.folder ?? "").toLowerCase().includes(q);
+    const byTab = Map.groupBy(allPanes, (p) => p.tab);
+    const match = (s) => !q || (s.name ?? "").toLowerCase().includes(q) || (folderNow(s, byTab) ?? "").toLowerCase().includes(q);
 
     const listRows = [];
     // Group by machine: null first (This laptop), then remotename.

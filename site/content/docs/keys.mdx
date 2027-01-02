@@ -84,6 +84,7 @@ description: every shortcut in the recommended setup, and how to change them
 
 - a middle click on a tab closes it, in the top bar and in the sidebar. it asks first when <Keys>ctrl-alt-w</Keys> would
   - on the row of a session with one tab it closes the session
+- the x on a session or a tab in the sidebar closes it, and shows under the pointer. it asks first as above
 - a double click on a tab renames it. on a session in the sidebar it renames the session
 - a right click on the new tab button lists a terminal and the [blocks](/blocks) a tab can open with
 - a right click on the sidebar's `+` lists what a new session can start with
@@ -257,6 +258,100 @@ description: every shortcut in the recommended setup, and how to change them
 - to change only the terminal text, set terminal font size in the palette
 - if the keys do nothing, run `clients/linux/setup/install.sh` again: it adds the missing ones
 
+## key presets
+
+- settings > keyboard > **key preset**: Dactyl (the keys on this page), Herdr TUI, Rex or tmux. the palette finds it as "key preset"
+- a preset adds its keys to Dactyl's. where the two want the same key, the preset gets it
+- keys you changed stay when you switch, and switching back gives what you had. reset and reset all go to the chosen preset's keys
+- menus, tooltips, the palette and this screen show the preset's keys first
+- `install.sh` keeps the preset
+- before the first switch, `keys.json` is copied to `dactyl/keys-before-presets.json` in the app home
+- a `keys.json` with errors is left as it is, and a notice says so
+- the keys are in `clients/linux/key-presets.json`
+
+### herdr tui and tmux
+
+- the prefix is <Keys>ctrl-b</Keys>: <Keys>ctrl-b</Keys> then <Keys>c</Keys> is a new tab
+- <Keys>ctrl-b</Keys> no longer goes straight to programs in the terminal. press it twice to send it
+- a second key that nothing is bound to goes to the program, together with <Keys>ctrl-b</Keys>
+- the window waits for the second key until you press one
+- in copy mode use <Keys>pageup</Keys> to go a page up
+- if you already have <Keys>ctrl-b</Keys> on something of your own, it stays yours and the preset's sequences are not set
+- closing a pane, tab or session asks first as it does elsewhere
+- detach (<Keys>prefix q</Keys> in Herdr, <Keys>prefix d</Keys> in tmux) closes the window. terminals keep running
+
+| does | herdr tui | tmux |
+| --- | --- | --- |
+| new, next, previous tab | `c`, `n`, `p` | `c`, `n`, `p` |
+| go to tab 1 to 9 | `1` to `9` | `1` to `9` |
+| rename tab, close tab | `shift+t`, `shift+x` | `,`, `&` |
+| split right, down | `v`, `-` | `%`, `"` |
+| focus pane | `h j k l` | arrows |
+| swap pane | `shift+h j k l` | |
+| next, previous pane | `tab`, `shift+tab` | `o`, last pane `;` |
+| zoom, close pane | `z`, `x` | `z`, `x` |
+| rename pane, pane to a tab | `shift+p` | `!` |
+| resize pane | | `ctrl+arrows` |
+| copy mode, paste, page up | `[` | `[`, `]`, `pageup` |
+| new, rename, close session | `shift+n`, `shift+w`, `shift+d` | rename `$` |
+| previous, next session | | `(`, `)` |
+| switch session, go to anything | `w`, `g` | `s`, `w` or `f` |
+| new worktree, sidebar | `shift+g`, `b` | |
+| tab menu, pane menu | | `<`, `>` |
+| shortcuts, settings, palette | `?`, `s` | `?`, `shift+c`, `:` |
+
+- keys in the table follow the prefix
+- sources: [Herdr TUI 0.9.5 keyboard](https://herdr.dev/docs/keyboard/) and [config reference](https://herdr.dev/tui/docs/config-reference/); [tmux 3.5a manual](https://github.com/tmux/tmux/blob/3.5a/tmux.1)
+
+| Herdr TUI shortcut | why it is not mapped |
+| --- | --- |
+| `prefix r` | dactyl has no resize mode; drag a divider |
+| `prefix e` | dactyl cannot open the scrollback in an editor |
+| `prefix o` | no command opens the notification's pane |
+| `prefix shift+r` | dactyl reads its files again when they change |
+| `up, down, h, j, k, l while navigating` | the switcher and the sidebar have their own keys |
+
+| tmux shortcut | why it is not mapped |
+| --- | --- |
+| `prefix 0` | dactyl counts tabs from 1 |
+| `prefix l, L` | no command goes to the last tab or session |
+| `prefix ' and .` | no prompt for a tab number; tabs are moved by dragging or from their menu |
+| `prefix q, i, t, ~` | no pane numbers, window details, clock or message list |
+| `prefix D, r, C-z` | the window has no other clients to pick, nothing to redraw and no shell to return to |
+| `prefix #, =, -` | dactyl has one clipboard and no paste buffers |
+| `prefix space, E, M-1 to M-7` | no preset pane layouts |
+| `prefix {, }, C-o, M-o` | panes swap by direction, and cannot be rotated |
+| `prefix M-arrows` | resizing has one step, on prefix ctrl+arrows |
+| `prefix m, M` | no marked pane |
+| `prefix M-n, M-p` | no command goes to a tab by its bell |
+| `prefix /` | describing one key is not a command |
+| `holding the prefix to repeat arrows` | each press needs the prefix |
+
+### rex
+
+- offered on macos and windows. linux has no Rex client, and Dactyl's own keys there already follow Rex
+- macos: adds Rex's <Keys>cmd</Keys> keys. next and previous session and next and previous agent lose their <Keys>cmd</Keys> keys to Rex's, and <Keys>cmd-shift-w</Keys> closes the window
+- windows: adds Rex for Windows' keys, many of them on <Keys>alt</Keys>, so programs in the terminal no longer get those. next and previous session and next and previous agent lose their keys
+- sources: [Rex for Mac 1.0.2 actions](https://www.superlogical.com/rex/docs/reference/mac-actions) and [Rex for Windows actions](https://www.superlogical.com/rex/docs/reference/windows-actions), read on 2027-01-02
+
+| Rex shortcut on macos | why it is not mapped |
+| --- | --- |
+| `shift+cmd+n` | a second window needs its own app home |
+| `cmd+up, cmd+down` | there are no prompt marks in scrollback |
+| `cmd+g, shift+cmd+g` | find moves with enter and shift+enter in the find bar; shift+cmd+g is go to directory |
+
+| Rex shortcut on windows | why it is not mapped |
+| --- | --- |
+| `alt+n` | a second window needs its own app home |
+| `f1, f6, win+`` | no about page, controls focus or quick terminal |
+| `ctrl+c, ctrl+v` | ctrl+c stays the program's interrupt, ctrl+v stays paste image |
+| `ctrl+shift+up, ctrl+shift+down` | there are no prompt marks in scrollback; these keys move the tab |
+| `ctrl+insert, ctrl+shift+insert` | no command sends the next key raw; ctrl+insert copies |
+| `ctrl+shift+9, alt+g` | no last tab or favorite to go to |
+| `ctrl+shift+k` | no command clears a pane; the keys stay on the session switcher |
+| `ctrl+shift+e, ctrl+shift+o` | no composer or adaptive palette |
+| `f3, shift+f3` | find moves with enter and shift+enter in the find bar |
+
 ## how keys were chosen
 
 | rule | why |
@@ -351,5 +446,5 @@ these defaults of Rex are not bound, with herdr-app 0.1.21. the count is in [com
 ```
 
 - list every command: `herdr-app commands`
-- an update by `install.sh` keeps the keys you changed or removed
+- an update by `install.sh` keeps the keys you changed or removed, and the [preset](#key-presets)
 - the file is strict json. herdr-app does not apply a file with comments or with fields that are not sections of keys, and the screen does not write over one it cannot read

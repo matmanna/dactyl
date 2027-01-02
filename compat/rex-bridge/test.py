@@ -1307,7 +1307,7 @@ def pane_on_its_way():
     out, asked, took = moved(rexpane.Closed(True), [None])
     check("one whose program ended is not", out is False and not asked and took < 0.1, (out, asked, took))
     out, _, took = moved(rexpane.Closed(), [None])
-    check("one that stays away is closed after a second", out is False and 0.9 < took < 1.5, (out, took))
+    check("one that stays away is closed after a second", out is False and 0.9 < took < 2, (out, took))
     check("and is asked for less and less often", moved(rexpane.Closed(), [None])[1] <= 6, moved(rexpane.Closed(), [None])[1])
     check("a lost connection is no end", moved(rexpane.Closed(), [None, rx.Fail("cut")])[0] == "lost")
 

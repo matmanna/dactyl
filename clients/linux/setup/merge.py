@@ -16,6 +16,17 @@ EARLIER = {(f"layout:{name}", "ctrl-shift-w"): ["dactyl-topbar.close_tab"] for n
 DROPPED = {("global", "ctrl-shift-l"): "layout.switch", ("global", "cmd-shift-l"): "layout.switch"}
 
 
+def read(path):
+    """a file of theirs that cannot be read is left as it is, and said"""
+    try:
+        data = load(path)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        sys.exit(f"dactyl: {path} is not valid json. it was left as it is: fix or remove it and run this again")
+    return data
+
+
 def load(path):
     if not os.path.exists(path):
         return {}
@@ -113,13 +124,53 @@ def held(keys, record, ours, herdr, scope, key):
     # with a terminal focused its keys win over a layout's
     under = [name for name in keys if scope == "terminal" and name.startswith("layout:") and isinstance(keys[name], dict)]
     for name in {scope, "global", *under}:
+        want = presses(key)
         for have, value in keys.get(name, {}).items():
-            if presses(have)[:1] != presses(key):
+            n = min(len(want), len(presses(have)))
+            if presses(have)[:n] != want[:n]:
                 continue
             shipped = [source[name][have] for source in (record or {}, ours, herdr) if have in source.get(name, {})] + EARLIER.get((name, have), [])
             if value not in shipped:
                 return True
     return False
+
+
+# a US keyboard: a symbol is the same press as shift and the key it is on
+UNDER = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
+
+
+def pressed(key):
+    """presses(), with ctrl-? and ctrl-shift-/ as one"""
+    return [sorted({"shift", *(UNDER.get(p, p) for p in press)}) if UNDER.keys() & set(press) else press for press in presses(key)]
+
+
+def compose(binds, adds):
+    """a preset's keys take the place of whatever they would hide, or be hidden by. keys-presets.js does the same"""
+    wanted = [pressed(key) for section in adds.values() for key in section]
+
+    def clashes(key):
+        have = pressed(key)
+        return any(have[:len(w)] == w[:len(have)] for w in wanted)
+
+    return {scope: {k: v for k, v in section.items() if not clashes(k)} for scope, section in binds.items()}
+
+
+def joined(under, over):
+    return {scope: {**under.get(scope, {}), **over.get(scope, {})} for scope in {**under, **over}}
+
+
+def chosen(home, presets):
+    """the preset chosen in the settings: None when its record cannot be used, and the keys are then left alone"""
+    path = os.path.join(home, "dactyl", "keys-preset.json")
+    try:
+        state = load(path)
+    except (OSError, ValueError):
+        state = None
+    preset = state.get("preset", "dactyl") if isinstance(state, dict) else None
+    if not isinstance(preset, str) or preset not in presets:
+        print("could not read the shortcut preset in " + path + ", so the shortcuts were left as they are")
+        return None
+    return state
 
 
 def merge_keys(keys, ours, herdr, record):
@@ -172,25 +223,43 @@ def layouts(src, dst):
             shutil.copyfile(os.path.join(src, name), os.path.join(dst, name))
 
 
+def keys_item(src, home):
+    data = os.path.join(home, "dactyl")
+    os.makedirs(data, exist_ok=True)
+    ours = load(os.path.join(src, "keys.json"))
+    herdr = kept(herdr_defaults())
+    presets = load(os.path.join(src, "key-presets.json"))
+    # what the settings put a preset on top of
+    save(os.path.join(data, "key-presets.json"), presets)
+    save(os.path.join(data, "keys-base.json"), joined(herdr, ours))
+    state = chosen(home, presets)
+    if state is None:
+        return
+    keys = read(os.path.join(home, "keys.json"))
+    part = presets[state.get("preset", "dactyl")].get("keys", {})
+    platform = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    adds = part.get(platform, part.get("all", {}))
+    herdr, ours = compose(herdr, adds), joined(compose(ours, adds), adds)
+    shipped = os.path.join(data, "keys-shipped.json")
+    record = shipped_record(shipped)
+    if record is None:
+        print("could not read " + shipped + ", so only missing shortcuts were added")
+    drop(keys, record)
+    written = merge_keys(keys, ours, herdr, record)
+    save(os.path.join(home, "keys.json"), keys)
+    save(shipped, written)
+    # what the keyboard settings compare with and reset to
+    save(os.path.join(data, "keys-default.json"), joined(herdr, ours))
+    if adds:
+        state["keys"] = [k for scope, section in adds.items() for k, v in section.items() if keys.get(scope, {}).get(k) == v]
+        save(os.path.join(data, "keys-preset.json"), state)
+
+
 def main(src, home, own):
     if own:
         first_run(home)
         app_version_seen(home)
-    keys = load(os.path.join(home, "keys.json"))
-    shipped = os.path.join(home, "dactyl", "keys-shipped.json")
-    record = shipped_record(shipped)
-    if record is None:
-        print("could not read " + shipped + ", so only missing shortcuts were added")
-    ours = load(os.path.join(src, "keys.json"))
-    herdr = kept(herdr_defaults())
-    drop(keys, record)
-    written = merge_keys(keys, ours, herdr, record)
-    save(os.path.join(home, "keys.json"), keys)
-    os.makedirs(os.path.dirname(shipped), exist_ok=True)
-    save(shipped, written)
-    # what the keyboard settings compare with and reset to
-    save(os.path.join(home, "dactyl", "keys-default.json"),
-         {scope: {**herdr.get(scope, {}), **ours.get(scope, {})} for scope in {**herdr, **ours}})
+    keys_item(src, home)
 
     programs = load(os.path.join(home, "programs.json"))
     shipped = os.path.join(home, "dactyl", "programs-shipped.json")

@@ -3,9 +3,10 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, run, closeOverlay, props, spaces, panes, exec, home, appHome, readTextFile, notify, shared, setShared, terminals, checking, settings } from "herdr";
 import { newField, field } from "./dactyl-field.js";
 import { scoreEntry } from "./dactyl-match.js";
-import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, sessionsByWorktree, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase } from "./dactyl-worktrees.js";
+import { START, JOB, DONE, WATCHED, parseWorktrees, parseBranches, validBranch, nameProblem, folderFor, folderAfter, addArgs, worktreeAt, sessionsIn, sessionsByWorktree, renameRefusal, deleteRefusal, titleOf, changes, gitError, settingBase, usesWorktrunk } from "./dactyl-worktrees.js";
 import { onlyHere, inUse, markAway, placeOf, shownPlace, realFolder } from "./dactyl-worktree-work.js";
 import { Held } from "./dactyl-held.js";
+import { worktrunkPath } from "./dactyl-worktrunk.js";
 import { git, STATUS, readPrograms, checkoutPrograms, branchPrograms } from "./dactyl-git.js";
 import { runningName, listed } from "./dactyl-close.js";
 import { tilde, folderName } from "./dactyl-bar.js";
@@ -55,6 +56,7 @@ export default class DactylWorktrees extends View {
     this.branches = [];
     this.remotes = [];
     this.dirty = new Map();
+    this.asks = new Map();
     this.unread = new Set();
     this.state = "Reading worktrees";
     this.sel = 0;
@@ -138,7 +140,10 @@ export default class DactylWorktrees extends View {
     this.worktrees = await markAway(this.parse(trees), this.machine);
     this.branches = parseBranches(refs.stdout);
     this.remotes = refs.stdout.split("\n").filter((l) => l.startsWith("refs/remotes/")).map((l) => l.slice(13));
-    this.base = base.stdout.trim() || settingBase(await readTextFile(`${appHome()}/settings.json`).catch(() => null), this.home);
+    const own = base.stdout.trim();
+    const kept = await readTextFile(`${appHome()}/settings.json`).catch(() => null);
+    this.base = own || settingBase(kept, this.home);
+    this.worktrunk = !own && usesWorktrunk(kept);
     this.state = "";
     this.begin(cx);
     cx.notify();
@@ -155,6 +160,36 @@ export default class DactylWorktrees extends View {
       if (at >= 0) this.remove(at, cx);
     }
     await Promise.all(this.worktrees.filter((w) => !w.bare && !w.missing && !w.away && w !== first).slice(0, 30).map(read));
+  }
+
+  // the folder a new branch's worktree gets. what worktrunk said once is what gets made
+  async pathFor(name) {
+    const main = this.worktrees[0].path;
+    if (!this.worktrunk) return folderFor(main, name, this.base);
+    if (onWindows(this.machine)) throw new Error("Worktrunk's folder is not offered on Windows. Pick another in Settings");
+    const known = this.asks.get(name);
+    if (known?.path) return known.path;
+    const path = await worktrunkPath(name, { cwd: this.cwd, on: this.machine, main });
+    this.asks.set(name, { path });
+    return path;
+  }
+
+  // the same for the line under the search field, asked once the selection has rested on the name
+  preview(name, cx) {
+    if (!this.worktrunk) return { path: folderFor(this.worktrees[0].path, name, this.base) };
+    const known = this.asks.get(name);
+    if (known) return known;
+    if (this.asking !== name) {
+      this.asking = name;
+      cx.spawn(async (cx) => {
+        await cx.sleep(150);
+        if (this.asking !== name) return;
+        try { await this.pathFor(name); } catch (e) { this.asks.set(name, { error: String(e?.message ?? e) }); }
+        if (this.asking === name) this.asking = null;
+        cx.notify();
+      });
+    }
+    return { waiting: true };
   }
 
   // what the list opens on: the worktree you are in, or what the palette asked for
@@ -263,12 +298,13 @@ export default class DactylWorktrees extends View {
     }
     const wrong = r.branch.fresh && nameProblem(r.title, this.branches.filter((b) => !b.from).map((b) => b.name));
     if (wrong) { this.problem = wrong; cx.notify(); return; }
-    const path = folderFor(this.worktrees[0].path, r.branch.name, this.base);
     const answered = this.problem;
     this.busy = `Creating ${r.title}`;
     cx.notify();
     cx.spawn(async (cx) => {
+      let path = "";
       try {
+        path = await this.pathFor(r.branch.name);
         const programs = await checkoutPrograms({ cwd: this.cwd, on: this.machine, timeout: 8000 });
         const ask = programs.length ? `Press Enter again to create ${r.title} and run this repository's ${programs.join(", ")}` : "";
         if (ask && answered !== ask) {
@@ -288,7 +324,8 @@ export default class DactylWorktrees extends View {
       } catch (e) {
         this.busy = "";
         // git writes a windows path with /
-        this.problem = [path, path.replace(/\\/g, "/")].reduce((said, p) => said.replace(p, folderName(path)), String(e?.message ?? e));
+        const said = String(e?.message ?? e);
+        this.problem = path ? [path, path.replace(/\\/g, "/")].reduce((s, p) => s.replace(p, folderName(path)), said) : said;
         cx.notify();
       }
     });
@@ -495,7 +532,7 @@ export default class DactylWorktrees extends View {
     return [this.unread.has(r.w.path) ? "Changes not read" : n && (n === 1 ? "1 change" : `${n} changes`), r.here ? "Here" : open?.has(r.w.path) && "Open"].filter(Boolean).join(", ");
   }
 
-  render() {
+  render(cx) {
     const t = onPopover(theme());
     const rows = this.rows();
     const shown = fitRows(SHOWN, ROW_H, 114);
@@ -546,9 +583,9 @@ export default class DactylWorktrees extends View {
         .when(Boolean(note), (x) => x.child(div().mt(-4).pb(8).text_size(12).line_height("17px").text_color(lit ? onSelected : this.problem && !this.busy ? (t.needs ?? t.blocked) : t.muted).child(note)));
     });
     const picked = rows[this.sel];
-    const path = !picked ? "" : picked.kind === "open" ? picked.w.path : folderFor(this.worktrees[0].path, picked.branch.name, this.base);
-    const short = tilde(path, this.home);
-    const under = picked ? (this.machine ? `${this.machine}: ` : "") + short : this.busy || this.problem;
+    const ahead = !picked ? null : picked.kind === "open" ? { path: picked.w.path } : this.preview(picked.branch.name, cx);
+    const short = ahead?.waiting ? "Asking Worktrunk" : tilde(ahead?.path, this.home);
+    const under = !picked ? this.busy || this.problem : ahead.error ?? (this.machine ? `${this.machine}: ` : "") + short;
     return onTab(this.appear.on(popupCard(t, v_flex().id("dactyl-worktrees"))), (by) => { if (!n || this.busy || this.act?.input) return; this.sel = (this.sel + by + n) % n; this.act = null; this.problem = ""; }, this.inner() ? INNER : "").w(fitWidth(WIDTH)).pb(10)
       .track_focus(this.handle)
       .on_key_up((e) => this.keys.up(e))
@@ -588,7 +625,7 @@ export default class DactylWorktrees extends View {
       )
       .when(Boolean(under), (x) => x.child(
         h_flex().id("dw-under").h(22).px(16).items_center().flex_none()
-          .child(div().text_size(12).text_color(under === this.problem ? (t.needs ?? t.blocked) : t.dim).truncate().child(under))
+          .child(div().text_size(12).text_color(under === this.problem || ahead?.error ? (t.needs ?? t.blocked) : t.dim).truncate().child(under))
       ))
       .child(
         n ? v_flex().id("dw-rows").relative().children(list)

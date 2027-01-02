@@ -312,16 +312,26 @@ view = opening([{ ...block, settings: [{ name: "city" }] }]);
 view.options(view.items().find((i) => i.label === "Clock"));
 eq("one with settings of its own opens them", [app.opened?.mod, app.opened?.props], ["dactyl-settings", { section: "blocks", block: "a.b.clock" }]);
 
+// a block in a tab or a session is started by dactyl itself
+const started = [];
+const answers = (_command, args) => {
+  const at = args.findIndex((a) => a === "window" || a === "session");
+  if (at >= 0) started.push(args.slice(at));
+  return { code: 0, stdout: '{"argv":["run"]}', stderr: "" };
+};
+const inTab = [["window", "new", "-s", "s1", "--shell", "none", "--cwd", "/home/x", "--focus", "--", "run"]];
 const tabMenu = (list) => {
   const v = menu({ kind: "tab", target: { id: "tb1", space: "s1" } }, {}, { shared: { "dactyl.blocks": list } });
   app.ran = [];
-  app.exec = () => ({ code: 0, stdout: '{"argv":["run"]}', stderr: "" });
+  started.length = 0;
+  app.exec = answers;
   return v;
 };
 const openMenu = (target) => {
   const v = menu({ kind: "open", target }, {}, { panes: [{ pane: "p1", tab: "tb1", terminal: "t1", focused: true }], shared: { "dactyl.blocks": [block] } });
   app.ran = [];
-  app.exec = () => ({ code: 0, stdout: '{"argv":["run"]}', stderr: "" });
+  started.length = 0;
+  app.exec = answers;
   return v;
 };
 eq("a right click on a split button offers a terminal and the blocks", openMenu({ place: "down", pane: "p1" }).items().map((i) => [i.label, i.head ?? ""]), [["Terminal", ""], ["Clock", "Blocks"]]);
@@ -330,11 +340,11 @@ eq("and the block opens on that side of the pane", app.ran, [["pane.split", { di
 await pick(openMenu({ place: "down", pane: "p1" }), "Terminal");
 eq("and a terminal does too", app.ran, [["pane.split", { direction: "down", pane: "p1" }]]);
 await pick(openMenu({ place: "tab", space: "s1" }), "Clock");
-eq("from the new tab button the block opens as a tab", app.ran, [["tab.new", { space: "s1", argv: ["run"] }]]);
+eq("from the new tab button the block opens as a tab, with no shell", [app.ran, started], [[], inTab]);
 
 eq("the tab menu lists blocks for a new tab", tabMenu([block]).items().filter((i) => i.head === "New tab with").map((i) => i.label), ["Clock"]);
 await pick(tabMenu([block]), "Clock");
-eq("and opens one as a tab", app.ran, [["tab.new", { space: "s1", argv: ["run"] }]]);
+eq("and opens one as a tab", [app.ran, started], [[], inTab]);
 
 view = withBlocks([]);
 app.shared["dactyl.blocks.problem"] = { file: "init.lua", path: "/h/init.lua", line: "init.lua:2: oops" };
@@ -346,7 +356,7 @@ eq("the sidebar's + offers a terminal and the blocks", rows(plus()), [["Terminal
 await pick(plus(), "Terminal");
 eq("its terminal is a new session on this computer", app.ran, [["space.new", { machine: "" }]]);
 await pick(plus(), "Clock");
-eq("and a block is a new session running it", app.ran, [["space.new", { machine: "", argv: ["run"] }]]);
+eq("and a block is a new session running it", [app.ran, started], [[], [["session", "new", "--unnamed", "--shell", "none", "--cwd", "/home/x", "--focus", "--", "run"]]]);
 view = plus();
 app.exec = () => ({ code: 1, stdout: "", stderr: "rex: no clock here" });
 await pick(view, "Clock");

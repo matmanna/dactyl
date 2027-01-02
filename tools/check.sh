@@ -38,6 +38,7 @@ mods() {
   node --experimental-strip-types site/src/components/window-layout.test.mjs
   node clients/linux/tools/test-git.mjs
   node clients/linux/tools/test-git.mjs windows
+  node clients/linux/tools/test-session-folder.mjs
   node clients/linux/tools/test-on-windows.mjs
   node clients/linux/tools/test-news.mjs
   node clients/linux/tools/test-go.mjs
@@ -63,6 +64,7 @@ mods() {
   node clients/linux/tools/test-pull.mjs
   node clients/linux/tools/test-notify.mjs
   node clients/linux/tools/test-popup-rows.mjs
+  node clients/linux/tools/test-presets.mjs
   node clients/linux/tools/test-prompt.mjs
   node clients/linux/tools/test-ports-buttons.mjs
   node clients/linux/tools/test-ports-list.mjs

@@ -56,5 +56,6 @@ const { startBrowser } = await load("dactyl-web.js");
 app.ran = [];
 await startBlock({ flavor: "a.b.clock", title: "Clock", options: {} }, { place: "session" });
 await startBrowser({ place: "session" });
-eq("a block and a page each start a session", app.ran, [["space.new", { machine: "", argv: ["run"] }], ["space.new", { machine: "", argv: ["surf"] }]]);
+const sessions = app.rex.filter((a) => a.includes("session")).map((a) => a.slice(a.indexOf("session")));
+eq("a block and a page each start a session", [app.ran, sessions], [[], ["run", "surf"].map((p) => ["session", "new", "--unnamed", "--shell", "none", "--cwd", "/home/me", "--focus", "--", p])]);
 finish();
