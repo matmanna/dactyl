@@ -10,7 +10,7 @@ import { newField, field } from "./dactyl-field.js";
 import { ListBar } from "./dactyl-scrollbar.js";
 import { tile, paneProgram, asBlock, watchUserPrograms } from "./dactyl-icons.js";
 import { rank, parseQuery } from "./dactyl-match.js";
-import { eachOnce, folderName, paneLabel, pageState } from "./dactyl-bar.js";
+import { eachOnce, folderName, folderNow, paneLabel, pageState } from "./dactyl-bar.js";
 import { onWindows, listFolder } from "./dactyl-host.js";
 import { native } from "./dactyl-paths.js";
 import { popupOpened, popupClosed } from "./dactyl-popup.js";
@@ -234,10 +234,11 @@ function placeEntries(list) {
   const all = panes().map(asBlock);
   // the welcome page has its command, which also plays the opening
   const page = (tab) => all.some((p) => p.tab === tab.id && p.mod === WELCOME) && all.every((p) => p.tab !== tab.id || p.mod === WELCOME);
+  const byTab = Map.groupBy(all, (p) => p.tab);
   for (const s of eachOnce(spaces())) {
     const tabs = (s.tabs ?? []).filter((t) => !page(t));
     if (!tabs.length && s.tabs?.length) continue;
-    const words = [s.branch, folderName(s.folder), s.machine];
+    const words = [s.branch, folderName(folderNow(s, byTab)), s.machine];
     const shown = tabs.find((t) => t.active) ?? tabs[0];
     const lead = (tab) => {
       const mine = all.filter((p) => p.tab === tab?.id && !p.mod);
@@ -570,12 +571,13 @@ function choicesOf(entry) {
 // the sessions a tab or a pane can move to
 function sessionPick(it) {
   const title = it.tab ? nameOf(it.tab) : paneName(panes().find((p) => p.pane === it.pane));
+  const byTab = Map.groupBy(panes(), (p) => p.tab);
   return {
     entry: { id: "into", title: `Move ${title} to session` }, only: true,
     options: takers(it).map((s) => {
       const tab = s.tabs.find((t) => t.active) ?? s.tabs[0];
       const pane = panes().find((p) => p.tab === tab?.id && !p.mod);
-      return { id: s.id, title: s.name || "session", value: folderName(s.folder), icon: true, program: pane ? paneProgram(asBlock(pane)) : null, aliases: [s.branch].filter(Boolean), go: () => move({ ...it, into: s.id }) };
+      return { id: s.id, title: s.name || "session", value: folderName(folderNow(s, byTab)), icon: true, program: pane ? paneProgram(asBlock(pane)) : null, aliases: [s.branch].filter(Boolean), go: () => move({ ...it, into: s.id }) };
     }),
   };
 }

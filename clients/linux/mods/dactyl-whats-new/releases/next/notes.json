@@ -2,6 +2,15 @@
   "also": [
     "Sessions in the sidebar have a close button under the pointer, as tabs do. Suggested by ansidev on GitHub.",
     "Browser and other blocks opened as a new tab or session start without your shell's startup files, which could leave a plain terminal in their place. A browser that cannot start says why. Reported by ansidev on GitHub.",
-    "Settings > Keyboard has key presets: Dactyl, Herdr TUI and tmux, and Rex on macOS and Windows. Your own changes stay when you switch."
+    "Settings > Keyboard has key presets: Dactyl, Herdr TUI and tmux, and Rex on macOS and Windows. Your own changes stay when you switch.",
+    "The folder beside a session's name follows cd, as the name does. Reported by ansidev on GitHub.",
+    {
+      "text": "New worktrees can go where Worktrunk puts them, with your existing wt config. Suggested by ansidev on GitHub.",
+      "setting": {
+        "section": "terminal",
+        "row": "worktrees",
+        "label": "Folder for new worktrees"
+      }
+    }
   ]
 }
