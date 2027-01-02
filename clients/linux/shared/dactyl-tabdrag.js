@@ -3,6 +3,19 @@ export const SLOP = 6;
 export const EDGE = 28;
 const OUT = 24;
 
+// a tab let go on the middle half of another one joins it, and on an outer quarter goes beside it
+export const middleOf = (at, size) => at >= size / 4 && at < size * 3 / 4;
+
+// the tab whose middle a pointer is over, or null
+export function joinAt(widths, x) {
+  let start = 0;
+  for (let i = 0; i < widths.length; i++) {
+    if (x < start + widths[i]) return middleOf(x - start, widths[i]) ? i : null;
+    start += widths[i];
+  }
+  return null;
+}
+
 // the gap a pointer is over: 0 is before the first tab, widths.length after the last
 export function gapAt(widths, x) {
   let start = 0, gap = 0;
@@ -45,11 +58,11 @@ export class TabDrag {
 
   // moved outlives the drag: the click that ends one must not select
   press(id, space, at) {
-    Object.assign(this, { id, space, from: at, on: false, gap: null, at: null, moved: false });
+    Object.assign(this, { id, space, from: at, on: false, gap: null, onto: null, at: null, moved: false });
   }
 
   stop() {
-    Object.assign(this, { id: null, on: false, gap: null, at: null });
+    Object.assign(this, { id: null, on: false, gap: null, onto: null, at: null });
   }
 
   // e is a move measured against the bar's tab area. true when the drag has just begun
@@ -60,7 +73,7 @@ export class TabDrag {
     if (began) this.on = this.moved = true;
     if (this.on) {
       const { x, y } = e.local_position;
-      this.at = { x, view: e.bounds.width, inside: y > -OUT && y < e.bounds.height + OUT };
+      this.at = { x, view: e.bounds.width, inside: y > -OUT && y < e.bounds.height + OUT, on: x >= 0 && x < e.bounds.width && y >= 0 && y < e.bounds.height };
     }
     return began;
   }
@@ -72,15 +85,20 @@ export class TabDrag {
     if (space !== this.space || from < 0) return this.stop();
     if (!this.on || !this.at) return;
     const x = Math.min(Math.max(this.at.x, 0), this.at.view);
-    const gap = this.at.inside ? gapAt(widths, x + offset) : null;
+    const over = this.at.on ? joinAt(widths, x + offset) : null;
+    this.onto = over === null || over === from || ids[over] === "held" ? null : ids[over];
+    const gap = this.at.inside && this.onto === null ? gapAt(widths, x + offset) : null;
     this.gap = gap === from || gap === from + 1 ? null : gap;
   }
 
-  // the place to move the tab to, or null
+  // the place to move the tab to, the tab to join it to, or null
   drop(space, tabs) {
-    const place = this.on && space === this.space ? placeOf(tabs, this.id, this.gap) : null;
+    const here = this.on && space === this.space;
+    const onto = here && tabs.some((t) => t.id === this.onto && !t.settled) ? this.onto : null;
+    const place = here ? placeOf(tabs, this.id, this.gap) : null;
     const id = this.id;
     this.stop();
+    if (onto) return { id, onto };
     return place === null ? null : { id, index: place };
   }
 }

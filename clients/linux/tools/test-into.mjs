@@ -144,14 +144,14 @@ const marked = () => all(body).filter((n) => String(calls(n, "id")[0]).startsWit
 press("tab-b");
 go(102, 124);
 eq("a click that shakes holds nothing", heldInto(), null);
-go(100, 140);
 app.ran = [];
+go(100, 140);
 go(100, 150);
-eq("a tab dragged in its own list leaves the keyboard to the terminal", app.ran, []);
+eq("a dragged tab gives the sidebar the keyboard, for escape", app.ran, [["sidebar.keys"]]);
 go(100, 180);
-eq("the session under a held tab is marked, and the sidebar has the keyboard for escape", [marked(), app.ran], [["space-o"], [["sidebar.keys"]]]);
+eq("the session under a held tab is marked", [marked(), app.ran.length], [["space-o"], 1]);
 go(100, 150);
-eq("it is given back when the pointer leaves", [marked(), app.ran.at(-1)], [[], ["pane.focus", { pane: "p1" }]]);
+eq("the keyboard stays for as long as the tab is held", [marked(), app.ran.length], [[], 1]);
 go(100, 180);
 app.ran = [];
 up();

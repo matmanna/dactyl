@@ -37,7 +37,7 @@ const start = async (folded = false) => {
   ran();
   return view;
 };
-const held = { pressed_button: "left", click_count: 1, position: { x: 0, y: 0 } };
+const held = { pressed_button: "left", click_count: 1, position: { x: 0, y: 0 }, local_position: { x: 0, y: 0 }, bounds: { width: 250, height: 30 } };
 const drag = async (view, from, to) => {
   fire(byId(view(), from), "on_mouse_down", "left", held);
   fire(byId(view(), to), "on_mouse_move", held);

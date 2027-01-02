@@ -2,7 +2,8 @@
 import { run, spaces, panes, focused, notify, setShared } from "herdr";
 import { lastLine } from "./dactyl-command.js";
 import { ask, tabIn, nameOn, unknown } from "./dactyl-movejob.js";
-import { whyNotSplit, whyNotTab, serverOn, homeOf, nameOf, paneName, wasTab } from "./dactyl-pull.js";
+import { whyNotSplit, whyNotTab, serverOn, homeOf, nameOf, paneName, wasTab, boxesOf } from "./dactyl-pull.js";
+import { treeOf } from "./dactyl-picture.js";
 import { MOVING } from "./dactyl-notice.js";
 import { whyNotInto, wholeTab, takers, whyNowhere } from "./dactyl-into.js";
 
@@ -16,6 +17,25 @@ const SLOW = 500;
 
 // a view that closes drops what it waits for, so the bar does the work
 export const move = (job) => run(`dactyl-topbar.${GO}${JSON.stringify(job)}`);
+
+// a tab let go on another one
+export const joinTabs = (tab, onto) => move({ tab, way: "right", shown: onto, onto: true });
+
+// the join command only takes a pane to go beside, so a dropped tab goes beside the one furthest right
+async function rightmost(tab) {
+  const own = panes().filter((p) => p.tab === tab && p.terminal);
+  if (own.length > 1) {
+    try {
+      const boxes = Object.entries(boxesOf(await treeOf(tab), { x: 0, y: 0, w: 1, h: 1 }))
+        .sort(([, a], [, b]) => b.x + b.w - a.x - a.w || b.h - a.h || a.y - b.y);
+      for (const [id] of boxes) {
+        const found = own.find((p) => p.terminal === id || p.terminal.endsWith(`/${id}`));
+        if (found) return found.terminal;
+      }
+    } catch {}
+  }
+  return own.at(-1)?.terminal;
+}
 
 // a name given to the pane stays in sight on its tab
 const called = (p) => (p.name && !wasTab(p.terminal).name ? p.name : undefined);
@@ -141,20 +161,25 @@ export class Moves {
     const why = tab ? whyNotSplit(tab, job.shown) : whyNotTab(pane);
     if (why) return say(tab ? "Tab not moved" : "Pane not moved", why, "warning");
     const held = panes().find((p) => (tab ? p.tab === tab && p.terminal : p.pane === pane));
-    if (tab && !panes().some((p) => p.tab === job.shown && p.terminal === job.beside)) return say("Tab not moved", "That pane is closed", "warning");
+    const beside = job.onto ? await rightmost(job.shown) : job.beside;
+    if (tab && !panes().some((p) => p.tab === job.shown && p.terminal === beside)) return say("Tab not moved", "That pane is closed", "warning");
+    const home = homeOf(held.tab);
+    const inView = home.active ? home.tabs.find((t) => t.active && (t.id === tab || t.id === job.shown))?.id : undefined;
     const title = tab ? nameOf(tab) : paneName(held);
-    const r = await ask(on, tab ? { do: "join", tab, way: WAY[job.way], beside: job.beside } : { do: "part", terminal: held.terminal, after: job.after, label: called(held) });
+    const r = await ask(on, tab ? { do: "join", tab, way: WAY[job.way], beside } : { do: "part", terminal: held.terminal, after: job.after, label: called(held) });
     if (!this.took(r, `Not known if ${title} moved`, on)) return;
     const done = JSON.parse(r.stdout);
     const to = tabIn(on, done);
     const there = await this.until(cx, on, () => panes().find((p) => p.terminal === held.terminal && p.tab === to));
-    if (tab || job.follow) {
+    if (job.onto && !inView) {
+      if (home.active && focused()?.pane) run("pane.focus", { pane: focused().pane });
+    } else if (tab || job.follow) {
       if (there) run("pane.focus", { pane: there.pane });
     } else {
       const stays = panes().find((p) => p.pane === job.back && p.tab !== to) ?? lead(job.shown);
       if (stays) run("pane.focus", { pane: stays.pane });
     }
-    this.told(tab ? `${title} moved into the split` : `${title} moved to its own tab`, it, { undo: done.undo });
+    this.told(tab ? `${title} moved into the split` : `${title} moved to its own tab`, it, { undo: done.undo, show: job.onto && inView === tab ? tab : null });
   }
 
   // the view stays where it is, unless the session in view gives its last tab and closes
