@@ -359,6 +359,50 @@ app.panes = app.panes.filter((p) => p.terminal !== "t1");
 await moves.add({ tab: "b", way: "right", beside: "t1", shown: "a" }, cx);
 eq("a pane that closed is not asked for", app.calls, []);
 
+const column = (id, x, y, h) => ({ rect: [x, y, 0.5, h], block_id: `block:${id}` });
+const onto = async (active = "a", list = null) => {
+  reset();
+  app.spaces[0].tabs.forEach((t) => { t.active = t.id === active; });
+  app.panes.splice(1, 0, { ...app.panes[0], pane: "p7", terminal: "t7" });
+  if (list) app.panes[0].tab = app.panes[1].tab = list;
+  moves = new Moves(nav);
+  app.answer = (args) => (args.includes("inspect") ? { code: 0, stdout: JSON.stringify({ layers: [{ layout: { rect: [0, 0, 1, 1], split: { direction: "horizontal", before: column("t7", 0, 0, 1), after: column("t1", 0.5, 0, 1) } } }] }) } : joined(String(args.at(-4)).slice(7), "a")(args));
+  await moves.add({ tab: "b", way: "right", shown: "a", onto: true }, cx);
+  return last().slice(-6);
+};
+eq("a tab let go on another goes right of its right-most pane", await onto(), ["window", "join", "window:b", "right", "block:t1", "--json"]);
+eq("the joined tab in view stays in view", [app.ran, app.notes[0].title], [[["pane.focus", { pane: "p2" }]], "tests moved into the split"]);
+await onto("b");
+eq("a dragged tab that was in view is followed", app.ran, [["pane.focus", { pane: "p2" }]]);
+app.ran = [];
+app.answer = () => { app.panes.find((p) => p.pane === "p2").tab = "b"; return { code: 0, stdout: "", stderr: "" }; };
+moves.run("undo_move", cx);
+await moves.line;
+eq("and undo shows it again", app.ran, [["space.select", { id: "s" }], ["tab.select", { id: "b" }]]);
+await onto("c");
+eq("with neither in view the view stays", app.ran, [["pane.focus", { pane: "p1" }]]);
+reset();
+moves = new Moves(nav);
+app.panes[0].title = "";
+app.answer = joined("b", "a");
+app.spaces[0].tabs[0].settled = false;
+await moves.add({ tab: "x", way: "right", shown: "a", onto: true }, cx);
+eq("a tab of another session is refused", [app.notes.map((n) => [n.title, n.body]), app.calls], [[["Tab not moved", "A tab stays in its own session"]], []]);
+for (const [which, gone] of [["dragged", "b"], ["target", "a"]]) {
+  reset();
+  app.panes.splice(1, 0, { ...app.panes[0], pane: "p7", terminal: "t7" });
+  moves = new Moves(nav);
+  app.calls = [];
+  app.answer = async (args) => {
+    await tick();
+    app.spaces[0].tabs = app.spaces[0].tabs.filter((t) => t.id !== gone);
+    app.panes = app.panes.filter((p) => p.tab !== gone);
+    return { code: 1, stdout: "", stderr: "gone" };
+  };
+  await moves.add({ tab: "b", way: "right", shown: "a", onto: true }, cx);
+  eq(`the ${which} tab closing while the layout is read is told`, [app.notes.map((n) => [n.title, n.body]), app.calls.filter((c) => c.includes("join"))], [[["Tab not moved", "That tab is closed"]], []]);
+}
+
 const pick = (command) => { app.ran = []; moves.run(command, cx); return jobs()[0]; };
 reset();
 eq("another tab goes beside the pane in view", pick("tab_split_down:b"), { tab: "b", way: "down", beside: "t1", shown: "a" });

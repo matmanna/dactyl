@@ -17,10 +17,10 @@ import { tip } from "./dactyl-shortcut.js";
 import { middleCloses, clickedTwice } from "./dactyl-tabclick.js";
 import { eachOnce, listComing, tilde, unlistedSession, folderNow } from "./dactyl-bar.js";
 import { rex, serverIdOf, serverName, serverOf, STATE_WORDS } from "./dactyl-rexhost.js";
-import { pullTab, heldPane, aimRows } from "./dactyl-pull.js";
+import { pullTab, heldPane, aimRows, whyNotSplit } from "./dactyl-pull.js";
 import { markedInto, heldInto, holdInto, startInto, dropInto, seenInto, staleInto, clearInto, aimInto, whyNotInto } from "./dactyl-into.js";
-import { move } from "./dactyl-moves.js";
-import { SLOP } from "./dactyl-tabdrag.js";
+import { move, joinTabs } from "./dactyl-moves.js";
+import { SLOP, middleOf } from "./dactyl-tabdrag.js";
 import { DragHold, openHeld } from "./dactyl-hold.js";
 import { editGroups, regroup } from "./dactyl-groups.js";
 import { Repos, dropPlan, editProjects, groupsOf, mark as setMark, nest, outMoves, projectsFile, readProjects, remembered } from "./dactyl-projects.js";
@@ -102,6 +102,8 @@ export default class DactylStudioSidebar extends View {
     this.lists = new Map();
     this.pressed = null;
     this.over = null;
+    // the tab a dragged one would join
+    this.joining = null;
     this.drag = new DragHold();
     this.carrying = false;
     this.keyed = false;
@@ -115,7 +117,8 @@ export default class DactylStudioSidebar extends View {
       if (first) run("space.select", { id: first });
       this.endFilter(cx);
     });
-    this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
+    this.filter.on("focus", () => { this.typing = true; });
+    this.filter.on("blur", (_e, cx) => { this.typing = false; if (!this.needle() && !this.carrying) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
   }
 
@@ -449,18 +452,19 @@ export default class DactylStudioSidebar extends View {
     cx.notify();
   }
 
-  // after a draw: a marked session has been seen, and only over one does the sidebar need the keyboard, for escape
+  // after a draw: a marked session has been seen. while a tab is carried the sidebar has the keyboard, for escape
   drawn() {
     const late = this.into?.over && seenInto(this.into.over);
     if (late) move(late);
-    const keys = this.carrying && Boolean(heldInto()?.over);
+    const keys = this.carrying;
     if (keys === this.keyed) return;
     this.keyed = keys;
-    if (keys) this.carryKeys.focus();
-    else this.giveBack();
+    if (!keys) return this.giveBack();
+    this.carryKeys.focus();
   }
 
   giveBack() {
+    if (this.fieldHad) return this.filter.focus();
     const pane = focused()?.pane;
     if (pane) run("pane.focus", { pane });
   }
@@ -483,16 +487,18 @@ export default class DactylStudioSidebar extends View {
     if (!this.pressed) return;
     this.pressed = null;
     this.over = null;
+    this.joining = null;
     cx.notify();
   }
 
   // press, move over another row that takes it, release: reorder. release in place: select
   // held: what a drag from another program opens here
-  reorder(el, kind, id, group, index, t, select, move, menu, held) {
+  reorder(el, kind, id, group, index, t, select, move, menu, held, joins = false) {
     const p = this.pressed;
     el = el.on_mouse_down("right", () => menu());
     // a session's line is drawn around the project it lands beside
-    const target = kind !== "space" && p && takes(p, kind, group) && p.id !== id && this.over === id;
+    const target = kind !== "space" && p && takes(p, kind, group) && p.id !== id && this.over === id && this.joining !== id;
+    const joined = Boolean(p) && this.joining === id;
     return el.relative()
       .when(Boolean(p) && p.id === id && this.over !== id, (e) => e.opacity(0.5))
       .when(Boolean(target), (e) => e.child(
@@ -500,10 +506,19 @@ export default class DactylStudioSidebar extends View {
           .when(p.index < index, (line) => line.bottom(0))
           .when(p.index > index, (line) => line.top(0))
       ))
+      .when(joined, (e) => {
+        return e.child(div().id("join-here").absolute().left(0).top(0).right(0).bottom(0).rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F"))
+          .on_window_mouse_move((ev, cx) => {
+            const at = ev.local_position;
+            if (at.x >= 0 && at.y >= 0 && at.x < ev.bounds.width && at.y < ev.bounds.height) return;
+            this.joining = null;
+            cx.notify();
+          });
+      })
       .when(this.drag.lit === id, (e) => e.bg(t.selected).hover((s) => s.bg(t.selected)))
       .when(this.drag.id === id, (e) => e.on_window_mouse_move((ev, cx) => this.drag.track(id, ev, cx)))
       .when(Boolean(held), (e) => e.on_drop((_e, cx) => { this.drag.stop(cx); held.open(); }))
-      .on_mouse_down("left", (e) => { this.pressed = { kind, id, group, index, at: e.position }; this.over = id; })
+      .on_mouse_down("left", (e) => { this.fieldHad = this.typing; this.pressed = { kind, id, group, index, at: e.position }; this.over = id; })
       .on_mouse_move((ev, cx) => {
         if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
         // let go outside the sidebar
@@ -515,13 +530,16 @@ export default class DactylStudioSidebar extends View {
           this.drop = this.plan(cur.id, id);
           if (!this.drop) over = null;
         }
-        if (this.over !== over) { this.over = over; cx.notify(); }
+        const joining = joins && over && cur.id !== id && middleOf(ev.local_position.y, ev.bounds.height) && !whyNotSplit(cur.id, id) ? id : null;
+        if (this.over !== over || this.joining !== joining) { this.over = over; this.joining = joining; cx.notify(); }
       })
       .on_mouse_up("left", (e, cx) => {
-        const from = this.pressed, over = this.over;
+        const from = this.pressed, over = this.over, joining = this.joining;
         this.pressed = null;
         this.over = null;
+        this.joining = null;
         if (from && from.id === id) select(e);
+        else if (from && joining === id && takes(from, kind, group)) joinTabs(from.id, id);
         else if (from && over === id && takes(from, kind, group)) move(from, cx);
         cx.notify();
       });
@@ -618,7 +636,7 @@ export default class DactylStudioSidebar extends View {
         },
         (from) => run("tab.move", { id: from.id, index: tab.index }),
         () => this.menu("tab", { id: tab.id, space: space.id }),
-        away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active });
+        away ? null : { open: () => openHeld(spaces(), run, space.id, tab.id), current: space.active && tab.active }, !away);
       };
       return { id: tab.id, data: (leaving) => row(leaving || closing), size: TAB_H };
     });
@@ -678,7 +696,7 @@ export default class DactylStudioSidebar extends View {
     this.into = markedInto();
     if (staleInto()) cx.timer.after(0, () => { if (staleInto()) clearInto(); });
     const over = this.into?.over;
-    if ((over && this.into.seen !== over) || this.keyed !== (this.carrying && Boolean(over))) cx.timer.after(0, () => this.drawn());
+    if ((over && this.into.seen !== over) || this.keyed !== this.carrying) cx.timer.after(0, () => this.drawn());
     const needle = this.needle();
     const everywhere = eachOnce(drawnSpaces());
     const allPanes = drawnPanes();
