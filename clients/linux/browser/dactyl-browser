@@ -1690,7 +1690,12 @@ class Browser:
             shutil.rmtree(self.spare, ignore_errors=True)
 
     def run(self, binary):
-        self.begin(binary)
+        try:
+            self.begin(binary)
+        except OSError as e:
+            wait_for_key(f"The browser could not start: {termio.plain(str(e))}. Press a key to close.")
+            close_pane("--pane" in self.flags)
+            return 1
         wake_r, wake_w = os.pipe()
         os.set_blocking(wake_w, False)
         signal.set_wakeup_fd(wake_w)
@@ -1798,7 +1803,7 @@ class Browser:
             self.finish()
         if self.code:
             sys.stderr.write("dactyl-browser: chromium stopped\n")
-        elif self.left:
+        if self.left or self.code and not self.tabs:
             close_pane("--pane" in self.flags)
         return self.code
 
@@ -2200,8 +2205,9 @@ def main(argv):
         asked.profile = "own"
         asked.problems.append(f"browser.json: {asked.browser} was not found, using {os.path.basename(binary or '')} and the pane's own profile")
     if not binary:
-        print("Dactyl's browser needs Chrome or Chromium, and none was found.", flush=True)
+        print("Dactyl's browser needs Chrome, Chromium, Brave, Edge or Helium, and none was found.", flush=True)
         wait_for_key("Install one, or set DACTYL_BROWSER_CHROME to its path. Press a key to close.")
+        close_pane()
         return 1
     named()
     return Browser(first, asked, back).run(binary)
