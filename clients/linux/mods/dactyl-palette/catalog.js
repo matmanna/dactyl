@@ -100,6 +100,7 @@ export const LEADS = {
   "set:font": ["font"],
   'cmd:pane.split:{"direction":"right"}': ["split"],
   "cmd:pane.close:{}": ["close", "kill"],
+  "cmd:dactyl-topbar.worktrees:{}": ["worktree", "worktrees"],
   "cmd:terminal.open:{}": ["terminal"],
   'cmd:layout.toggle:{"id":"sidebar"}': ["sidebar", "toggle"],
   "cmd:dactyl-topbar.install_update:{}": ["update", "upgrade", "version"],

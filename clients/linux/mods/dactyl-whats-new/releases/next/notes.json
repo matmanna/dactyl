@@ -1,5 +1,6 @@
 {
   "also": [
-    "Rename session opens a dialog that says session, with the name filled in."
+    "Rename session opens a dialog that says session, with the name filled in.",
+    "The worktree items are in the session's menu itself, and a menu taller than the window scrolls."
   ]
 }

@@ -11,7 +11,7 @@ const NAMES = {
     "space.next": "Next session", "space.prev": "Previous session", "space.select": "Go to session",
     "space.move": "Move session", "dactyl-topbar.host": "New session on a machine",
     "dactyl-topbar.session_menu": "Session menu", "dactyl-topbar.group_menu": "Group menu",
-    "dactyl-topbar.worktrees": "Worktrees", "mod.open:dactyl-worktrees": "Worktrees", "dactyl-topbar.go": "Go to anything",
+    "dactyl-topbar.worktrees": "Open worktree", "mod.open:dactyl-worktrees": "Open worktree", "dactyl-topbar.go": "Go to anything",
     "dactyl-topbar.worktree_new": "New worktree", "dactyl-topbar.worktree_rename": "Rename worktree", "dactyl-topbar.worktree_delete": "Delete worktree",
     "dactyl-topbar.filter": "Filter the session list", "dactyl-topbar.refresh": "Refresh sessions",
   },

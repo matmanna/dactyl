@@ -18,7 +18,7 @@
     { "title": "Go back", "command": "dactyl-topbar.back", "group": "Panes", "words": "history last pane navigate previous recent" },
     { "title": "Go forward", "command": "dactyl-topbar.forward", "group": "Panes", "words": "history navigate next recent pane" },
     { "title": "New session on a machine", "command": "dactyl-topbar.host", "group": "Sessions", "words": "remote server machine ssh host" },
-    { "title": "Worktrees", "command": "dactyl-topbar.worktrees", "group": "Sessions", "words": "git branch checkout list" },
+    { "title": "Open worktree", "command": "dactyl-topbar.worktrees", "group": "Sessions", "words": "git branch checkout list" },
     { "title": "New worktree", "command": "dactyl-topbar.worktree_new", "group": "Sessions", "words": "git branch create add" },
     { "title": "Rename worktree", "command": "dactyl-topbar.worktree_rename", "group": "Sessions", "words": "git branch folder move" },
     { "title": "Delete worktree", "command": "dactyl-topbar.worktree_delete", "group": "Sessions", "words": "git branch remove" },
