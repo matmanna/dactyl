@@ -266,6 +266,7 @@ foreach ($file in [IO.Directory]::GetFiles("$src\layout", "*.json")) {
 $herdr = Read-Json "$src\setup\herdr-keys.json"
 $ours = Read-Json "$src\keys.json"
 $presets = Read-Json "$src\key-presets.json"
+if ($herdr.ContainsKey("global")) { foreach ($key in $dropped.Keys) { [void]$herdr["global"].Remove($key) } }
 # what the settings put a preset on top of
 Write-Json "$appHome\dactyl\key-presets.json" $presets
 Write-Json "$appHome\dactyl\keys-base.json" (Join-Scopes $herdr $ours)
@@ -289,7 +290,6 @@ $keys = Read-Json "$appHome\keys.json"
 $record = Read-Record "$appHome\dactyl\keys-shipped.json"
 if ($null -eq $record) { Write-Host "could not read $appHome\dactyl\keys-shipped.json, so only missing shortcuts were added" }
 foreach ($key in @($dropped.Keys)) {
-    if ($herdr.ContainsKey("global")) { [void]$herdr["global"].Remove($key) }
     if ($null -eq $record) { continue }
     if (-not $record.ContainsKey("global")) { $record["global"] = New-Map }
     if ($record["global"].ContainsKey($key) -and $null -eq $record["global"][$key]) { continue }

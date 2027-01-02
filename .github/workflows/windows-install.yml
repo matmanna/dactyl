@@ -25,7 +25,7 @@ concurrency:
 jobs:
   install:
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       # releases are made on linux
       - name: Keep line endings
