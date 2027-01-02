@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""the parts of Dactyl that ask the system something, on a real mac: processes, ports, notices, launchd, lua, the browser pane
+"""the parts of Dactyl that ask the system something, on a real mac: processes, ports, notices, launchd, lua, the browser pane, terminals
 
   test-macos-parts.py <releases folder> <out> [part]...
 
@@ -12,6 +12,7 @@ import os
 import plistlib
 import pty
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -623,6 +624,121 @@ def suites():
     suite("lua-suite", "sh", LUA / "tests/smoke.sh", env=short, seconds=800)
     suite("bridge", "python3", REPO / "compat/rex-bridge/test.py", env=short, seconds=180)
     suite("rex-serve", "sh", REPO / "compat/rex-serve/test.sh", env=short, seconds=180)
+
+
+# leaves its terminal's session and keeps the slave open
+ESCAPED = """import os, sys, time
+if os.fork():
+    time.sleep(0.3)
+    os._exit(0)
+os.setsid()
+open(sys.argv[1], "a").write("%d\\n" % os.getpid())
+time.sleep(300)"""
+
+HOLDERS = "lsof -n /dev/ptmx | awk 'NR>1{print $1}' | sort | uniq -c | sort -rn | head"
+
+
+@part(120)
+def terminals():
+    """terminals opened and ended in every way give their pseudo terminal back"""
+    home = D / "term"
+    for name in ("h", "r", "s", "c"):
+        (home / name).mkdir(parents=True)
+    env = dict(ENV, HOME=str(home / "h"), DC_SESSION="parts", XDG_RUNTIME_DIR=str(home / "r"), XDG_STATE_HOME=str(home / "s"),
+               XDG_CONFIG_HOME=str(home / "c"), SHELL="/bin/sh")
+    left = home / "left"
+    limit = lambda: int(out("sysctl", "-n", "kern.tty.ptmx_max"))  # noqa: E731
+
+    def shown():
+        print("     $ %s\n%s     $ sysctl kern.tty.ptmx_max\n     %d" % (HOLDERS, run("sh", "-c", HOLDERS)[1], limit()), flush=True)
+
+    def dc(*argv):
+        return run("dactyl-core", *argv, env=env, timeout=30, cwd=home)
+
+    def start(*argv):
+        code, said, wrong = dc("run", "--bg", "--no-parent", "--json", *argv)
+        return (json.loads(said)["address"], "") if not code else ("", said + wrong)
+
+    def masters():
+        # of the holder, which alone opens terminals
+        pids = [line.split()[0] for line in out("ps", "-ax", "-o", "pid=", "-o", "args=").splitlines() if str(home) in line and " hold " in line]
+        return sum(line.endswith("/dev/ptmx") for pid in pids for line in run("lsof", "-n", "-P", "-p", pid)[1].splitlines())
+
+    def end_left():
+        for pid in left.read_text().split() if left.exists() else []:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+        left.unlink(missing_ok=True)
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    held = []
+
+    def fill():
+        """every pseudo terminal there still is, and the error at the end of them"""
+        try:
+            while True:
+                held.append(os.openpty())
+        except OSError as e:
+            return e
+
+    def free():
+        while held:
+            for fd in held.pop():
+                os.close(fd)
+
+    def ways(i):
+        k = i % 9
+        if k < 3:
+            start(*[["--"], ["--keep", "--"], ["--rm", "--"]][k], "true")
+        elif k == 3:
+            dc("kill", start("--", "sleep", "300")[0])
+        elif k == 4:
+            start("--", "/usr/bin/python3", "-c", ESCAPED, str(left))
+        elif k == 5:
+            # never reads what is sent to it
+            t = start("--", "sh", "-c", "stty raw; exec sleep 300")[0]
+            dc("send", t, "x" * 100000)
+            dc("kill", t)
+        elif k == 6:
+            start("--", "head", "-c", "2000000", "/dev/zero")
+        elif k == 7:
+            start("--", "/no/such/program")
+        else:
+            start("--", "sh", "-c", 'trap "" HUP; sleep 300 & echo $! >>"$0"', str(left))
+
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (8192 if hard == resource.RLIM_INFINITY else min(8192, hard), hard))
+        shown()
+        first, wrong = start("--", "sleep", "300")
+        check("a terminal starts", first, wrong)
+        began = masters()
+        check("the holder has its pseudo terminal open", began, began)
+        fill()
+        room = len(held)
+        free()
+        for i in range(99):
+            ways(i)
+        check("99 ended terminals leave the holder what it had", until(lambda: masters() == began, 10), (began, masters()))
+        fill()
+        print("     free pseudo terminals: %d before, %d after, with programs that outlived theirs still running" % (room, len(held)))
+        free()
+        end_left()
+        for _ in range(5):
+            start("--keep", "--", "sleep", "3")
+        dc("server", "restart")
+        check("and so do those that end after the core restarted", until(lambda: masters() == began, 10), (began, masters()))
+        time.sleep(1)
+        fill()
+        check("the mac has as many free as before", len(held) == room, (room, len(held)))
+        free()
+        shown()
+    finally:
+        free()
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        end_left()
+        dc("server", "stop")
 
 
 def main():
