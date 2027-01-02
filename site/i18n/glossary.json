@@ -1,0 +1,26 @@
+{
+  "keep": ["Dactyl", "Herdr", "Rex", "Hack Club", "Claude Code", "GitHub", "Ghostty", "Wayland", "Vulkan", "Rosetta", "Spotlight", "Applications", "OpenSSH", "NixOS", "Home Manager", "Raspberry Pi", "Nix"],
+  "terms": [
+    { "en": "terminal multiplexer", "zh-CN": "终端复用器", "ja": "ターミナルマルチプレクサ", "pt-BR": "multiplexador de terminal", "es": "multiplexor de terminal" },
+    { "en": "coding agent", "zh-CN": "编程 agent", "ja": "コーディングエージェント", "pt-BR": "agente de código", "es": "agente de programación" },
+    { "en": "agent", "zh-CN": "agent", "ja": "エージェント", "pt-BR": "agente", "es": "agente" },
+    { "en": "pane", "zh-CN": "窗格", "ja": "ペイン", "pt-BR": "painel", "es": "panel" },
+    { "en": "tab", "zh-CN": "标签页", "ja": "タブ", "pt-BR": "aba", "es": "pestaña" },
+    { "en": "session", "zh-CN": "会话", "ja": "セッション", "pt-BR": "sessão", "es": "sesión" },
+    { "en": "window", "zh-CN": "窗口", "ja": "ウィンドウ", "pt-BR": "janela", "es": "ventana" },
+    { "en": "server", "zh-CN": "服务器", "ja": "サーバー", "pt-BR": "servidor", "es": "servidor" },
+    { "en": "split", "zh-CN": "分屏", "ja": "分割", "pt-BR": "divisão", "es": "división" },
+    { "en": "sidebar", "zh-CN": "侧边栏", "ja": "サイドバー", "pt-BR": "barra lateral", "es": "barra lateral" },
+    { "en": "command palette", "zh-CN": "命令面板", "ja": "コマンドパレット", "pt-BR": "paleta de comandos", "es": "paleta de comandos" },
+    { "en": "keyboard shortcut", "zh-CN": "快捷键", "ja": "キーボードショートカット", "pt-BR": "atalho de teclado", "es": "atajo de teclado" },
+    { "en": "settings", "zh-CN": "设置", "ja": "設定", "pt-BR": "configurações", "es": "ajustes" },
+    { "en": "theme", "zh-CN": "主题", "ja": "テーマ", "pt-BR": "tema", "es": "tema" },
+    { "en": "plugin", "zh-CN": "插件", "ja": "プラグイン", "pt-BR": "plugin", "es": "plugin" },
+    { "en": "block (custom pane)", "zh-CN": "block", "ja": "ブロック", "pt-BR": "bloco", "es": "bloque" },
+    { "en": "relaunch rule", "zh-CN": "重启规则", "ja": "再起動ルール", "pt-BR": "regra de relançamento", "es": "regla de relanzamiento" },
+    { "en": "resume", "zh-CN": "恢复", "ja": "再開", "pt-BR": "retomar", "es": "reanudar" },
+    { "en": "uninstall", "zh-CN": "卸载", "ja": "アンインストール", "pt-BR": "desinstalar", "es": "desinstalar" },
+    { "en": "worktree", "zh-CN": "worktree", "ja": "worktree", "pt-BR": "worktree", "es": "worktree" },
+    { "en": "window layout", "zh-CN": "布局", "ja": "レイアウト", "pt-BR": "layout", "es": "diseño" }
+  ]
+}

@@ -1,7 +1,6 @@
-import { createFromSource } from 'fumadocs-core/search/server';
-import { source } from '@/lib/source';
+import { searchIn } from '@/lib/search';
 
-export const { staticGET: GET } = createFromSource(source);
+export const GET = searchIn('en');
 
 export const getConfig = async () => ({
   render: 'static' as const,

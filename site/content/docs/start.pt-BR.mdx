@@ -1,0 +1,98 @@
+---
+title: Primeiros passos
+description: O que o Dactyl precisa, a primeira execução, abrir terminais e agentes, pedir ajuda e desinstalar
+---
+
+## O que você precisa [#what-you-need]
+
+- Linux em x86_64 ou ARM de 64 bits (aarch64). Um Raspberry Pi precisa de um sistema de 64 bits
+  - Para a janela: glibc 2.35 ou mais nova, Wayland ou x11 e um driver Vulkan. Não há outro renderizador
+    - Sem gpu, o driver de software do mesa (lavapipe) a desenha. Não espere que pareça rápido
+    - O desfoque do vidro depende do seu compositor; o niri precisa de uma regra de janela para isso
+  - O servidor não precisa de gpu
+  - Para a instalação de uma linha: `curl`, `tar`, `xz`, `bash`, `python3` e `ssh-keygen`
+- macOS: Apple silicon, macOS 12 ou mais novo e um terminal que não rode sob o Rosetta
+  - As ferramentas de linha de comando da Apple, de `xcode-select --install`. Elas trazem o python 3
+- Windows: x86_64 e o cliente OpenSSH, para o `ssh-keygen`
+- NixOS: o flake é `github:matmanna/dactyl`, para x86_64 e aarch64
+  - `nix run github:matmanna/dactyl` permite experimentar sem instalar. [O módulo](https://github.com/matmanna/dactyl#install) o coloca em uma configuração, e o pacote `dactyl.packages.${system}.default` também
+  - Com o Nix em outro Linux a janela não encontra seu driver de vídeo. Use o pacote do próprio sistema ou a instalação de uma linha
+
+[O que falta no macOS e no Windows](/compare#feature-by-feature)
+
+## 1. Sinta-se em casa [#1-make-yourself-at-home]
+
+![A página de boas-vindas, com temas e layout para escolher](/img/welcome.webp)
+
+- [Instale](/#install) e depois abra o Dactyl pelo menu de aplicativos ou pelo menu Iniciar. No macOS, `Dactyl.app` fica na pasta Applications da sua pasta pessoal, e também abre pelo Spotlight
+- Vindo do Herdr ou do Rex? Suas sessões, tema e atalhos podem vir junto. `bring your setup` (traga sua configuração) é a primeira página quando o Dactyl encontra Herdr, Rex ou Ghostty aqui
+  - Ela lista o que encontrou: sessões, tema e fonte, atalhos, máquinas e plugins. `choose` (escolher) seleciona entre eles
+  - Sessões que rodam no Rex podem ficar `live` (ao vivo), mostradas aqui enquanto continuam rodando lá, ou ser copiadas como `new shells` (shells novos)
+  - `start fresh` (começar do zero) pula essa etapa. As configurações podem trazer uma configuração depois
+  - [O que vem de cada um](/setups#bring-your-herdr-or-rex-setup-over)
+- `make it yours` (deixe do seu jeito): escolha um tema com o mouse, ou use `tab` para ir aos cartões e depois `left` e `right`. A janela muda na hora
+  - `add your own` (adicionar o seu) aceita um tema do Ghostty ou as suas próprias cores
+  - A barra lateral começa escondida. Escolha esquerda ou direita para mantê-la aberta, e coloque a barra de abas em cima ou embaixo. As configurações têm as mesmas opções
+- Pressione `done` (pronto) para o seu primeiro terminal, ou para as sessões que você trouxe
+- Para menos movimento: abra a paleta de comandos, execute `reduce motion` (reduzir movimento) e escolha `on` (ativado). Também está em settings > appearance (configurações > aparência). Começa como `follow system` (seguir o sistema)
+
+## 2. Abra terminais e inicie um agente [#2-open-terminals-and-start-an-agent]
+
+- `ctrl-shift-d` divide à direita, `ctrl-alt-d` divide para baixo
+- Inicie um agente de código em um painel e mantenha um shell no outro
+- No Linux e no macOS, `dactyl browser localhost:3000` mostra a página em que você está trabalhando em um [painel de navegador](/browser) ao lado deles
+- `ctrl-shift-n` inicia outra sessão. `ctrl-shift-b` mostra a barra lateral, em que cada uma é uma linha com os ícones do que roda nela
+
+## 3. Feche a janela [#3-close-the-window]
+
+- `ctrl-alt-shift-w` a fecha, depois de perguntar
+- Abra o Dactyl de novo. Seus terminais estão onde você os deixou, e o que estava rodando continua
+
+## 4. Veja qual agente precisa de você [#4-see-which-agent-needs-you]
+
+- `ctrl-shift-.` mostra a activity (atividade): os agentes que precisam de você, estão trabalhando ou acabaram de terminar. [Responda por ali](/agents#activity)
+- Um agente bloqueado também gera um aviso no canto
+
+## 5. Encontre um comando [#5-find-a-command]
+
+- `ctrl-shift-p` abre a paleta de comandos. Todos os comandos estão nela, com seus atalhos
+- `:` na paleta lista temas e ajustes de visual
+- A página de boas-vindas também está lá: digite `welcome`
+
+Na segunda vez que você abre o Dactyl, ele pergunta uma vez se você quer compartilhar [telemetria anônima](/settings#telemetry). Nada é enviado a menos que você diga sim.
+
+A seguir: [todos os atalhos](/keys), [agentes](/agents) ou [configurações](/settings).
+
+## Faça uma pergunta [#ask-a-question]
+
+- [Abra uma issue](https://github.com/matmanna/dactyl/issues) para uma pergunta, um bug ou uma ideia. Para um bug, settings > about (configurações > sobre) > `Debug details` (detalhes de depuração) copia as versões para colar
+- Um problema de segurança vai em um [relato privado](https://github.com/matmanna/dactyl/security/advisories/new)
+
+## Desinstalação [#uninstall]
+
+Feche a janela primeiro. Para a instalação de uma linha, no Linux e no macOS:
+
+```sh
+sh ~/.local/share/dactyl/uninstall.sh
+```
+
+- Remove a janela, os arquivos do Dactyl, a entrada do menu, os comandos `dactyl` e `rex` que ele criou como links, o serviço de retomada e os hooks dele nas configurações do Claude Code e do Bob
+  - Os [plugins](/plugins) que você adicionou também são removidos. `~/.config/dactyl`, com seu `init.lua` e a lista de plugins, fica
+  - Um hook ou arquivo de serviço que você mudou é mantido, e ele avisa
+- Deixa o dactyl-core com seus terminais rodando, e as configurações da janela em `~/.herdr-app-dactyl`
+- `--all` remove esses dois também. Ele para o servidor, o que encerra todos os terminais nele, e pergunta antes. As configurações do próprio dactyl-core em `~/.config/dactyl-core` ficam
+
+No Windows. `-All` no final faz o que `--all` faz acima, e também pergunta antes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"
+```
+
+Um pacote sai do mesmo jeito que entrou. Removê-lo não mexe na sua pasta pessoal, então primeiro desligue as chaves em settings > agents (configurações > agentes), o que remove os hooks e para o serviço de retomada.
+
+| Instalado com | Remova com |
+| --- | --- |
+| apt | `sudo apt remove dactyl dactyl-window` |
+| dnf | `sudo dnf remove dactyl dactyl-window` |
+| `nix profile` | `nix profile remove dactyl`, ou o nome que `nix profile list` mostrar para ele |
+| O módulo do NixOS ou do Home Manager | Tire `programs.dactyl.enable = true` da sua configuração e reconstrua |

@@ -1,0 +1,98 @@
+---
+title: 快速上手
+description: Dactyl 需要什么、首次启动、打开终端和 agent、获取帮助和卸载
+---
+
+## 系统要求 [#what-you-need]
+
+- x86_64 或 64 位 ARM（aarch64）上的 Linux。Raspberry Pi 需要 64 位系统
+  - 窗口需要：glibc 2.35 或更新版本、Wayland 或 x11，以及 Vulkan 驱动。没有其他渲染器
+    - 没有 gpu 时，由 mesa 的软件驱动（lavapipe）绘制。别指望它很流畅
+    - 毛玻璃模糊取决于你的合成器；niri 需要为此添加一条窗口规则
+  - 服务器不需要 gpu
+  - 一行命令安装需要：`curl`、`tar`、`xz`、`bash`、`python3` 和 `ssh-keygen`
+- macOS：Apple 芯片、macOS 12 或更新版本，且终端不在 Rosetta 下运行
+  - Apple 的命令行工具，通过 `xcode-select --install` 安装。其中带有 python 3
+- Windows：x86_64，以及用于 `ssh-keygen` 的 OpenSSH 客户端
+- NixOS：flake 是 `github:matmanna/dactyl`，支持 x86_64 和 aarch64
+  - `nix run github:matmanna/dactyl` 可以不安装直接试用。[模块](https://github.com/matmanna/dactyl#install)可以把它写进系统配置，软件包 `dactyl.packages.${system}.default` 也可以
+  - 在其他 Linux 上用 Nix 时，窗口找不到你的显卡驱动。请使用该系统自己的软件包或一行命令安装
+
+[macOS 和 Windows 上缺少什么](/compare#feature-by-feature)
+
+## 1. 布置成你喜欢的样子 [#1-make-yourself-at-home]
+
+![欢迎页面，可以选择主题和布局](/img/welcome.webp)
+
+- [安装](/#install)，然后从应用菜单或“开始”菜单打开 Dactyl。在 macOS 上，`Dactyl.app` 在个人文件夹下的 Applications 文件夹中，也可以用 Spotlight 打开
+- 从 Herdr 或 Rex 过来？你的会话、主题和快捷键可以一起带过来。当 Dactyl 在这里发现 Herdr、Rex 或 Ghostty 时，第一页是 `bring your setup`（带上你的配置）
+  - 它会列出找到的内容：会话、主题和字体、快捷键、机器和插件。用 `choose`（选择）从中挑选
+  - 在 Rex 里运行的会话可以保持 `live`（实时），在这里显示的同时继续在那边运行；也可以复制为 `new shells`（新 shell）
+  - `start fresh`（从头开始）跳过这一步。之后可以在设置里再导入配置
+  - [每个来源会带过来什么](/setups#bring-your-herdr-or-rex-setup-over)
+- `make it yours`（打造你的风格）：用鼠标选主题，或按 `tab` 移到卡片上，用 `left` 和 `right`。窗口会随之实时变化
+  - `add your own`（添加自己的）可以导入 Ghostty 主题或你自己的配色
+  - 侧边栏默认隐藏。选择左侧或右侧让它保持打开，并把标签栏放在顶部或底部。设置里有同样的选项
+- 按 `done`（完成）打开第一个终端，或打开你带来的会话
+- 想减少动画：打开命令面板，运行 `reduce motion`（减弱动态效果）并选 `on`（开）。也可以在 settings > appearance（设置 > 外观）里设置。默认是 `follow system`（跟随系统）
+
+## 2. 打开终端并启动 agent [#2-open-terminals-and-start-an-agent]
+
+- `ctrl-shift-d` 向右分屏，`ctrl-alt-d` 向下分屏
+- 在一个窗格里启动编程 agent，另一个保留 shell
+- 在 Linux 和 macOS 上，`dactyl browser localhost:3000` 会在它们旁边的[浏览器窗格](/browser)里显示你正在开发的页面
+- `ctrl-shift-n` 开启另一个会话。`ctrl-shift-b` 显示侧边栏，每个会话是其中一行，带有其中运行程序的图标
+
+## 3. 关闭窗口 [#3-close-the-window]
+
+- `ctrl-alt-shift-w` 在确认后关闭窗口
+- 再次打开 Dactyl。终端还在原处，正在运行的东西仍在运行
+
+## 4. 看哪个 agent 需要你 [#4-see-which-agent-needs-you]
+
+- `ctrl-shift-.` 显示 activity（动态）：需要你处理、正在工作或刚刚完成的 agent。[可以在那里回复](/agents#activity)
+- 被阻塞的 agent 还会在角落弹出通知
+
+## 5. 查找命令 [#5-find-a-command]
+
+- `ctrl-shift-p` 打开命令面板。所有命令都在里面，并标有快捷键
+- 在面板里输入 `:` 会列出主题和外观设置
+- 欢迎页面也在里面：输入 `welcome`
+
+第二次打开 Dactyl 时，它会询问一次是否分享[匿名遥测数据](/settings#telemetry)。除非你同意，否则什么都不会发送。
+
+下一步：[全部快捷键](/keys)、[agent](/agents) 或[设置](/settings)。
+
+## 提问 [#ask-a-question]
+
+- 有问题、bug 或想法请[提交 issue](https://github.com/matmanna/dactyl/issues)。报告 bug 时，settings > about（设置 > 关于）里的 `Debug details`（调试信息）会复制版本号，方便粘贴
+- 安全问题请通过[私密报告](https://github.com/matmanna/dactyl/security/advisories/new)提交
+
+## 卸载 [#uninstall]
+
+先关闭窗口。一行命令安装的，在 Linux 和 macOS 上运行：
+
+```sh
+sh ~/.local/share/dactyl/uninstall.sh
+```
+
+- 它会删除窗口、Dactyl 的文件、菜单项、它链接的 `dactyl` 和 `rex` 命令、恢复服务，以及它在 Claude Code 和 Bob 设置中的钩子
+  - 你添加的[插件](/plugins)也会删除。`~/.config/dactyl`（包括你的 `init.lua` 和插件列表）会保留
+  - 你改动过的钩子或服务文件会保留，并会告诉你
+- 它会保留 dactyl-core 和正在运行的终端，以及 `~/.herdr-app-dactyl` 中的窗口设置
+- `--all` 连这两样一起删除。它会停止服务器（其中的所有终端随之结束），并会先询问。dactyl-core 自己在 `~/.config/dactyl-core` 中的设置会保留
+
+在 Windows 上运行下面的命令。在末尾加 `-All` 相当于上面的 `--all`，同样会先询问：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\dactyl\uninstall.ps1"
+```
+
+用软件包装的，就用同样的方式卸载。卸载软件包不会动你的个人文件夹，所以请先关掉 settings > agents（设置 > agent）里的开关，这会移除钩子并停止恢复服务。
+
+| 安装方式 | 卸载命令 |
+| --- | --- |
+| apt | `sudo apt remove dactyl dactyl-window` |
+| dnf | `sudo dnf remove dactyl dactyl-window` |
+| `nix profile` | `nix profile remove dactyl`，或 `nix profile list` 为它显示的名称 |
+| NixOS 或 Home Manager 模块 | 从配置中去掉 `programs.dactyl.enable = true` 并重新构建 |

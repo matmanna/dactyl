@@ -10,14 +10,14 @@ export function S({ v, href }: { v: string; href?: string }) {
   );
 }
 
-export function Hero() {
+export function Hero({ tagline }: { tagline: string }) {
   return (
     <div className="dx-hero not-prose">
       <Mascot size={120} />
       <div>
         <h1>Dactyl</h1>
         <p className="text-fd-muted-foreground text-lg">
-          Open source, cross-compatible terminal multiplexer for coding agents following Herdr's base, Rex's standards, and your flow in mind.
+          {tagline}
         </p>
       </div>
     </div>

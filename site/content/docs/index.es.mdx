@@ -1,0 +1,207 @@
+---
+title: Inicio
+---
+
+<Hero />
+
+<Looks />
+
+## Instalación [#install]
+
+<InstallBlock />
+
+Después, los [primeros pasos](/start). ¿Vienes de Herdr o de Rex? [Tu configuración viene contigo](#bring-over).
+
+## Qué hace [#what-it-does]
+
+- Las terminales siguen en marcha al cerrar la ventana y al reiniciar el servidor
+- [Activity (actividad)](/agents#activity) (<Keys>ctrl-shift-.</Keys>) enumera los agentes que te necesitan, están trabajando o acaban de terminar, cuando informan de su estado. A algunos se les puede responder allí, sin abrir su panel
+- Una sola barra lateral tiene las sesiones de este equipo y de las [máquinas a las que accedes por ssh](/setups#another-computer-over-ssh)
+- Cuando se pierde un programa, por ejemplo en un reinicio del equipo, vuelve a iniciarse si informó de cómo reanudarlo o si tiene una [regla de relanzamiento](/agents#relaunch-rules). Claude Code lo informa mediante [un hook](/agents#claude-code-hook), en Linux y macOS
+- Los atajos, la línea de comandos y los scripts de Lua de Rex funcionan [en parte](/compare#feature-by-feature)
+
+Está en beta. La [hoja de ruta](/roadmap) enumera lo que falta.
+
+## Preguntas frecuentes [#frequently-asked-questions]
+
+### Lo importante [#the-important-stuff]
+
+<Accordions>
+
+<Accordion id="free" title="¿Es gratis de verdad?">
+
+¡Sí! La cerveza gratis es genial
+
+Tiene licencia MIT, y `core/` es Apache-2.0.
+
+</Accordion>
+
+<Accordion id="herdr-paint" title="¿Esto es solo Herdr disfrazado de pterodáctilo?">
+
+En parte. Herdr es la base abierta: Dactyl funciona sobre su aplicación de ventana y un fork de su servidor. Encima van las reglas de relanzamiento, un diseño y mods, y la línea de comandos y los scripts de Lua de Rex. [Configuraciones](/setups) enumera las partes que puedes usar por separado.
+
+</Accordion>
+
+<Accordion id="ready" title="¿Puede ser mi única terminal?">
+
+Sí. Tiene pestañas, divisiones, búsqueda, temas y máquinas por ssh, y lo que ejecutas sigue en marcha al cerrar la ventana.
+
+Sigue siendo una beta: la [comparación](/compare) tiene cada función por sistema, y la [hoja de ruta](/roadmap), lo que viene.
+
+</Accordion>
+
+<Accordion id="no-agents" title="Soy un humano sin agentes. ¿Puedo pasar?">
+
+Sí. Es una terminal con divisiones, pestañas y sesiones que siguen vivas. Los puntos de estado de los agentes simplemente se quedan callados.
+
+</Accordion>
+
+</Accordions>
+
+### Instalación [#installing]
+
+<Accordions>
+
+<Accordion id="systems" title="¿Funcionará en mi equipo?">
+
+En Linux, macOS y Windows: [lo que necesita cada sistema](/start#what-you-need). En macOS y Windows [faltan algunas partes](/compare#feature-by-feature).
+
+</Accordion>
+
+<Accordion id="bring-over" title="Uso Herdr o Rex. ¿Mis cosas vienen conmigo?">
+
+Sí, en Linux y macOS. El primer arranque los encuentra y copia lo que elijas:
+
+- De la ventana de Herdr: sesiones, pestañas y divisiones como shells nuevos, grupos de la barra lateral, tema, fuente, los atajos que cambiaste y máquinas ssh
+- De Herdr en la terminal: sesiones, pestañas y divisiones como shells nuevos, algunos temas y máquinas ssh
+- De Rex: sesiones, aún en marcha o como shells nuevos, los colores de sus terminales, plugins y máquinas ssh. Tu `init.lua` se usa tal cual
+
+Los archivos de Herdr y de Rex solo se leen. ¿Lo omitiste? En settings > about (ajustes > acerca de) están `Copy from Herdr` (copiar de Herdr) y `Copy from Rex` (copiar de Rex), y también se puede devolver una copia. [Qué se trae y qué no](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="update" title="¿Cómo lo actualizo?">
+
+Con `dactyl update`, si usaste la instalación de una línea. Los paquetes los actualizan apt, dnf o nix.
+
+</Accordion>
+
+<Accordion id="everyone" title="¿Se instala para todos en el equipo?">
+
+La instalación de una línea es para un usuario. Los paquetes de apt y dnf son para todo el sistema.
+
+</Accordion>
+
+<Accordion id="remove" title="¿Cómo me deshago de él?">
+
+[Desinstalación](/start#uninstall) tiene el comando para cada forma de instalar.
+
+</Accordion>
+
+</Accordions>
+
+### Gente de Rex [#rex-people]
+
+<Accordions>
+
+<Accordion id="rex-server" title="¿Puedo conectarme a servidores Rex desde Dactyl?">
+
+Sí, por ssh. Sus sesiones aparecen en la barra lateral bajo el nombre del servidor, y las divisiones y los nombres se siguen en ambos sentidos. [Cómo, y qué falta](/setups#a-rex-server)
+
+</Accordion>
+
+<Accordion id="rex-clients" title="¿Pueden las aplicaciones de Rex conectarse a Dactyl, incluso desde mi teléfono?">
+
+Experimental, pero sí: por ssh, a un equipo con Linux o macOS, y viene desactivado. Un puente responde a la api de servidor de Rex con tus terminales de Dactyl. [Cómo, y qué falta](/setups#with-rexs-app)
+
+</Accordion>
+
+<Accordion id="rex-integrations" title="¿Siguen funcionando mis scripts, skills y servidores mcp de Rex?">
+
+En parte.
+
+- Scripts: `dactyl` acepta los comandos de Rex, la mayoría por completo
+- Lua: la mayor parte de la api de Rex funciona entera o en parte. Necesita `luajit` o `lua5.1`
+- Skills: `dactyl skill setup` instala la versión de Dactyl. Los archivos de skill de Rex no se tocan, y llaman a `rex`
+- Mcp: la documentación de Rex enumera un [servidor mcp de la comunidad](https://www.superlogical.com/rex/docs/community/community-mcp.md), que busca en la documentación y en discord y nunca toca tus terminales. El servidor mcp propio de Dactyl está en una fase temprana. Maneja dactyl-core, así que una aplicación conectada a él puede leer y escribir en tus terminales
+- Las cifras están en la [comparación](/compare)
+
+En Linux y macOS el instalador ya enlaza `dactyl` como `rex` cuando no hay otro `rex` en tu `PATH`. Con ambos instalados, [un pequeño script `rex`](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/README.md#as-rex-beside-a-real-rex) envía a Dactyl lo que llama a `rex`.
+
+</Accordion>
+
+<Accordion id="rex-blocks" title="¿Se mudan conmigo mis bloques de Rex?">
+
+Sí, experimental. Los bloques personalizados escritos en Lua se ejecutan en una terminal de Dactyl, y también los plugins de un repositorio git. Cuenta con editar algunos. [Cómo, y qué falta](/plugins#coming-from-rex)
+
+</Accordion>
+
+<Accordion id="rex-keys" title="¿Tendrán que reaprender mis dedos?">
+
+En parte. La mayoría de los atajos predeterminados de Rex están asignados; [atajos de teclado](/keys#different-from-rex) enumera las diferencias.
+
+</Accordion>
+
+<Accordion id="faster" title="¿Es más rápido que Rex?">
+
+En parte. En [nuestros benchmarks](/benchmarks) el servidor arrancó en 17 ms (Rex 92), tuvo 50 terminales listas en 224 ms (Rex 1344) y usó 23 MB con ellas abiertas (Rex 83).
+
+No es más rápido en todo: la salida en bruto quedó igualada allí y por detrás en un runner de GitHub (19 MB/s, Rex 22), y enviar una línea desde la línea de comandos es más lento, en parte porque `send` espera a propósito.
+
+</Accordion>
+
+</Accordions>
+
+### Gente de Herdr [#herdr-sheeple]
+
+<Accordions>
+
+<Accordion id="herdr-beside" title="¿Se peleará con mi instalación de Herdr?">
+
+No. Dactyl tiene su propia carpeta de ventana (`~/.herdr-app-dactyl`), su propio servidor, sockets y ajustes. Tu herdr-app y herdr-core quedan como estaban.
+
+En Linux y macOS el instalador sí añade hooks de reanudación a los ajustes de Claude Code y de Bob (cuando existen) e inicia un servicio de usuario que ayuda a los agentes a volver.
+
+</Accordion>
+
+<Accordion id="drop-in" title="¿Puede Dactyl ser un servidor al estilo de Rex detrás de mi propia ventana de Herdr?">
+
+Sí. Tu ventana sigue siendo la de Herdr, y dactyl-core ejecuta las terminales, con reglas de relanzamiento, el comando `rex` y Lua. [Cómo](/setups#dactyl-core-behind-herdr)
+
+</Accordion>
+
+<Accordion id="herdr-mods" title="¿Funcionan los temas, diseños y mods de Herdr?">
+
+Sí, es la misma aplicación de ventana. Ponlos en las carpetas `themes`, `layouts` o `mods` dentro de `~/.herdr-app-dactyl`.
+
+Un diseño de Herdr sustituye la barra lateral y las barras de Dactyl por las suyas. Los mods son código con tus permisos, así que léelos antes de instalarlos.
+
+</Accordion>
+
+<Accordion id="herdr-sessions" title="¿Pueden venir conmigo mis spaces de Herdr?">
+
+En parte. Se vuelven a crear como shells vacíos con los mismos nombres, pestañas y divisiones. Los programas en ejecución se quedan donde están. [Cómo](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="herdr-changes" title="¿Y si Herdr cambia algo?">
+
+En parte es problema tuyo, sobre todo nuestro. Dactyl incluye su propia copia de la aplicación de ventana con las actualizaciones desactivadas, y su servidor es un fork en un commit fijo, así que una versión de Herdr no cambia nada hasta que una versión de Dactyl la incorpora.
+
+Si ejecutas tu propia ventana de Herdr sobre dactyl-core, una actualización de Herdr puede cambiar lo que espera de un servidor.
+
+</Accordion>
+
+</Accordions>
+
+### Fuera de casa [#grass-touchers]
+
+<Accordions>
+
+<Accordion id="mobile" title="¿Cómo uso Dactyl desde mi teléfono?">
+
+Con la [aplicación oficial de Herdr](https://herdr.dev/mobile/): sí, por ssh. ¿Prefieres cómo lo hace Rex? La aplicación de Rex también puede conectarse: experimental, pero sí. Hay prevista una aplicación de Dactyl para teléfono. [Cómo, para las dos](/setups#a-phone)
+
+</Accordion>
+
+</Accordions>

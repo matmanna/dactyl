@@ -25,6 +25,7 @@ def check(what, got, want):
 for what, paths, want in (
     ("docs only", ["README.md", "CONTRIBUTING.md", "compat/rex-cli/PARITY.md", "site/img/hero.webp", "brand/icons/omp.svg"], set()),
     ("a page of the docs", ["site/content/docs/keys.mdx"], {"site"}),
+    ("a translated readme", ["README.zh-CN.md"], {"site"}),
     ("one mod", ["clients/linux/mods/dactyl-topbar/main.js"], CODE),
     ("a mod and the notes of what is new", ["clients/linux/mods/dactyl-topbar/main.js", "clients/linux/mods/dactyl-whats-new/releases/next/notes.json"], CODE | {"site"}),
     ("the list of settings", ["clients/linux/shared/dactyl-open-settings.js"], CODE | {"site"}),

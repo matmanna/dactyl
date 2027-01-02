@@ -1,5 +1,6 @@
 import { loader } from 'fumadocs-core/source';
 import { docsRoute } from './shared';
+import { i18n } from './i18n';
 import { remarkFaqSearch } from './faq-search';
 import { applyMdxPreset } from 'fumadocs-mdx/config';
 import { defineDocs } from 'fumadocs-mdx/macro';
@@ -13,4 +14,5 @@ const docs = defineDocs({
 
 export const source = loader(docs.toFumadocsSource(), {
   baseUrl: docsRoute,
+  i18n,
 });

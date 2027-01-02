@@ -1,0 +1,207 @@
+---
+title: 首页
+---
+
+<Hero />
+
+<Looks />
+
+## 安装 [#install]
+
+<InstallBlock />
+
+接下来看[快速上手](/start)。从 Herdr 或 Rex 过来？[你的配置会跟着你](#bring-over)。
+
+## 功能 [#what-it-does]
+
+- 窗口关闭后、服务器重启时，终端都继续运行
+- [activity（动态）](/agents#activity)（<Keys>ctrl-shift-.</Keys>）列出需要你处理、正在工作或刚刚完成的 agent（前提是它们上报自己的状态）。有些可以直接在那里回复，不必打开它们的窗格
+- 一个侧边栏里有本机上的会话，以及[通过 ssh 访问的机器](/setups#another-computer-over-ssh)上的会话
+- 当程序丢失时（例如电脑重启），如果它上报过恢复方式，或设有[重启规则](/agents#relaunch-rules)，它会重新启动。在 Linux 和 macOS 上，Claude Code 通过[一个钩子](/agents#claude-code-hook)上报
+- Rex 的快捷键、命令行和 Lua 脚本[部分可用](/compare#feature-by-feature)
+
+目前是测试版。[路线图](/roadmap)列出了还缺少的内容。
+
+## 常见问题 [#frequently-asked-questions]
+
+### 重要的事 [#the-important-stuff]
+
+<Accordions>
+
+<Accordion id="free" title="是真的免费吗？">
+
+是的！免费啤酒太棒了
+
+采用 MIT 许可证，`core/` 采用 Apache-2.0。
+
+</Accordion>
+
+<Accordion id="herdr-paint" title="这不就是披着翼龙外衣的 Herdr 吗？">
+
+部分是。Herdr 是开源的底座：Dactyl 运行在它的窗口应用和其服务器的一个分支上。在此之上增加了重启规则、一套布局和 mod、Rex 的命令行和 Lua 脚本。[各种搭配](/setups)列出了可以单独使用的部分。
+
+</Accordion>
+
+<Accordion id="ready" title="能把它当作我唯一的终端吗？">
+
+可以。它有标签页、分屏、搜索、主题和通过 ssh 访问的机器，窗口关闭后你运行的东西会继续运行。
+
+它仍是测试版：[对比](/compare)按系统列出了每项功能，[路线图](/roadmap)列出了接下来的计划。
+
+</Accordion>
+
+<Accordion id="no-agents" title="我是个没有 agent 的人类。我能用吗？">
+
+能。它是一个终端，带分屏、标签页和持续存活的会话。agent 状态点只是保持安静。
+
+</Accordion>
+
+</Accordions>
+
+### 安装 [#installing]
+
+<Accordions>
+
+<Accordion id="systems" title="能在我的电脑上运行吗？">
+
+支持 Linux、macOS 和 Windows：[各系统的要求](/start#what-you-need)。macOS 和 Windows [缺少一些部分](/compare#feature-by-feature)。
+
+</Accordion>
+
+<Accordion id="bring-over" title="我在用 Herdr 或 Rex。我的东西能带过来吗？">
+
+能，在 Linux 和 macOS 上。首次启动时会找到它们，并复制你选择的内容：
+
+- 来自 Herdr 的窗口版：会话、标签页和分屏（以新 shell 打开）、侧边栏分组、主题、字体、你改过的快捷键和 ssh 机器
+- 来自终端里的 Herdr：会话、标签页和分屏（以新 shell 打开）、部分主题和 ssh 机器
+- 来自 Rex：会话（保持运行，或以新 shell 打开）、其终端的配色、插件和 ssh 机器。你的 `init.lua` 会原样使用
+
+Herdr 和 Rex 自己的文件只会被读取。跳过了？settings > about（设置 > 关于）里有 `Copy from Herdr`（从 Herdr 复制）和 `Copy from Rex`（从 Rex 复制），也可以把副本复制回去。[哪些会带过来，哪些不会](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="update" title="怎么更新？">
+
+如果用的是一行命令安装，运行 `dactyl update`。软件包由 apt、dnf 或 nix 更新。
+
+</Accordion>
+
+<Accordion id="everyone" title="会为电脑上的所有人安装吗？">
+
+一行命令安装只为一个用户。apt 和 dnf 软件包为整个系统安装。
+
+</Accordion>
+
+<Accordion id="remove" title="怎么把它删掉？">
+
+[卸载](/start#uninstall)里有每种安装方式对应的命令。
+
+</Accordion>
+
+</Accordions>
+
+### Rex 用户 [#rex-people]
+
+<Accordions>
+
+<Accordion id="rex-server" title="能从 Dactyl 连接 Rex 服务器吗？">
+
+能，通过 ssh。它的会话会出现在侧边栏中该服务器名称之下，分屏和名称双向同步。[方法，以及缺少什么](/setups#a-rex-server)
+
+</Accordion>
+
+<Accordion id="rex-clients" title="Rex 的应用能连接 Dactyl 吗，哪怕从我的手机上？">
+
+实验性的，但可以：通过 ssh 连接到 Linux 或 macOS 电脑，默认关闭。一个桥接程序用你的 Dactyl 终端响应 Rex 的服务器 api。[方法，以及缺少什么](/setups#with-rexs-app)
+
+</Accordion>
+
+<Accordion id="rex-integrations" title="我的 Rex 脚本、skill 和 mcp 服务器还能用吗？">
+
+部分可以。
+
+- 脚本：`dactyl` 接受 Rex 的命令，大部分完整支持
+- lua：Rex 的大部分 api 完整或部分可用。需要 `luajit` 或 `lua5.1`
+- skill：`dactyl skill setup` 安装 Dactyl 版本。Rex 自己的 skill 文件保持不动，它们调用的是 `rex`
+- mcp：Rex 的文档列出了一个[社区 mcp 服务器](https://www.superlogical.com/rex/docs/community/community-mcp.md)，它搜索文档和 discord，从不碰你的终端。Dactyl 自己的 mcp 服务器还处于早期。它驱动 dactyl-core，因此连接到它的应用可以读写你的终端
+- 具体数量见[对比](/compare)
+
+在 Linux 和 macOS 上，如果 `PATH` 上没有其他 `rex`，安装程序已经把 `dactyl` 链接为 `rex`。两者都装了时，[一个小小的 `rex` 脚本](https://github.com/matmanna/dactyl/blob/main/compat/rex-cli/README.md#as-rex-beside-a-real-rex)可以把调用 `rex` 的内容转给 Dactyl。
+
+</Accordion>
+
+<Accordion id="rex-blocks" title="我的 Rex block 能一起搬进来吗？">
+
+能，实验性。用 Lua 编写的自定义 block 可以在 Dactyl 终端里运行，来自 git 仓库的插件也可以。估计需要改一些。[方法，以及缺少什么](/plugins#coming-from-rex)
+
+</Accordion>
+
+<Accordion id="rex-keys" title="我的手指需要重新训练吗？">
+
+部分需要。Rex 的大多数默认快捷键都已绑定；[快捷键](/keys#different-from-rex)列出了差异。
+
+</Accordion>
+
+<Accordion id="faster" title="比 Rex 快吗？">
+
+部分是。在[我们的基准测试](/benchmarks)中，服务器启动用时 17 ms（Rex 92），50 个终端就绪用时 224 ms（Rex 1344），打开它们时占用 23 MB（Rex 83）。
+
+它并非样样更快：原始输出在那里持平，在 GitHub runner 上落后（19 MB/s，Rex 22），从命令行发送一行也更慢，部分原因是 `send` 会有意等待。
+
+</Accordion>
+
+</Accordions>
+
+### Herdr 用户 [#herdr-sheeple]
+
+<Accordions>
+
+<Accordion id="herdr-beside" title="会和我装的 Herdr 打架吗？">
+
+不会。Dactyl 有自己的窗口文件夹（`~/.herdr-app-dactyl`）、自己的服务器、套接字和设置。你的 herdr-app 和 herdr-core 保持原样。
+
+在 Linux 和 macOS 上，安装程序会向 Claude Code 和 Bob 的设置里添加恢复钩子（如果这些设置存在），并启动一个帮助 agent 恢复的用户服务。
+
+</Accordion>
+
+<Accordion id="drop-in" title="Dactyl 能在我自己的 Herdr 窗口后面当一个类似 Rex 的服务器吗？">
+
+能。窗口仍是 Herdr 的，由 dactyl-core 运行终端，并提供重启规则、`rex` 命令和 Lua。[方法](/setups#dactyl-core-behind-herdr)
+
+</Accordion>
+
+<Accordion id="herdr-mods" title="Herdr 的主题、布局和 mod 能用吗？">
+
+能，它是同一个窗口应用。把它们放进 `~/.herdr-app-dactyl` 下的 `themes`、`layouts` 或 `mods` 文件夹。
+
+Herdr 布局会用它自己的侧边栏和状态栏替换 Dactyl 的。mod 是以你的权限运行的代码，安装前请先读一读。
+
+</Accordion>
+
+<Accordion id="herdr-sessions" title="我的 Herdr space 能跟过来吗？">
+
+部分可以。它们会以空 shell 重新创建，名称、标签页和分屏相同。正在运行的程序留在原处。[方法](/setups#bring-your-herdr-or-rex-setup-over)
+
+</Accordion>
+
+<Accordion id="herdr-changes" title="如果 Herdr 改了什么怎么办？">
+
+一部分是你的问题，大部分是我们的。Dactyl 自带一份关闭了更新的窗口应用，服务器是固定在某个提交上的分支，所以 Herdr 发布新版本不会带来任何变化，直到某个 Dactyl 版本采纳它。
+
+如果你让自己的 Herdr 窗口运行在 dactyl-core 上，Herdr 的更新可能改变它对服务器的期望。
+
+</Accordion>
+
+</Accordions>
+
+### 出门在外 [#grass-touchers]
+
+<Accordions>
+
+<Accordion id="mobile" title="怎么在手机上使用 Dactyl？">
+
+用 [Herdr 官方应用](https://herdr.dev/mobile/)：可以，通过 ssh。更喜欢 Rex 的做法？Rex 的应用也能连接：实验性的，但可以。Dactyl 手机应用在计划中。[两者的方法](/setups#a-phone)
+
+</Accordion>
+
+</Accordions>

@@ -27,6 +27,8 @@ RULES = (
     (("core/", "packaging/", "flake.nix", "flake.lock"), ()),
     (("brand/", ".github/ISSUE_TEMPLATE/"), ()),
 )
+# the site check compares these with README.md
+TRANSLATED = "README.*.md"
 # no part reads them, wherever they are
 UNREAD = ("*.md", "site/img/*")
 
@@ -36,6 +38,8 @@ def fits(path, pattern):
 
 
 def parts_of(path):
+    if fnmatch.fnmatchcase(path, TRANSLATED) and "/" not in path:
+        return {"site"}
     # rex prints its SKILL.md, so that one is code
     if not path.startswith("tools/") and not path.endswith("/SKILL.md") and any(fnmatch.fnmatchcase(path, p) for p in UNREAD):
         return set()
