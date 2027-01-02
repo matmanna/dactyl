@@ -8,7 +8,7 @@ BLOCK = os.path.join(HERE, "..", "dactyl-block")
 REX = os.path.join(HERE, "..", "..", "rex-cli", "rex")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from harness import check, finish, run, until, pids, program
+from harness import check, finish, run, until as wait, pids, program
 from screen import Screen
 if os.environ.get("DC_SESSION") != "rexlua" or os.environ["XDG_RUNTIME_DIR"].startswith("/run/"):
     sys.exit("run this through smoke.sh")
@@ -18,6 +18,17 @@ shutil.copytree(os.path.join(HERE, "shared"), FOLDER)
 os.chdir(FOLDER)
 CONFIG = os.path.join(FOLDER, "init.lua")
 terms = []
+
+
+def read_all():
+    for t in terms:
+        if t.code is None:
+            t.pump()
+
+
+def until(test, seconds=10):
+    # a block whose terminal nobody reads waits there, also while it starts again, and macos's holds little
+    return wait(lambda: (read_all(), test())[1], seconds)
 
 
 class Term:
@@ -44,12 +55,7 @@ class Term:
             self.screen.feed(data)
 
     def has(self, want, seconds=8):
-        def look():
-            for t in terms:
-                if t.code is None:
-                    t.pump()
-            return want in self.screen.text()
-        return until(look, seconds)
+        return until(lambda: want in self.screen.text(), seconds)
 
     def lacks(self, want, seconds=8):
         return until(lambda: not self.has(want, 0), seconds)
@@ -254,7 +260,8 @@ count = call("calm", "count")
 os.kill(hosts("team")[0], signal.SIGKILL)
 check("a killed process is reported in each block", left.has("team crashed (its process was killed)") and
       right.has("team crashed (its process was killed)"), (left.frame(), right.frame()))
-check("a call says so", "stopped" in str(call("left", "add")) or "crashed" in str(call("left", "add")), call("left", "add"))
+said = str(call("left", "add"))
+check("a call says so", "stopped" in said or "crashed" in said, said)
 check("the blocks come back with their state", left.lacks("crashed") and right.lacks("crashed") and left.has("left taps 4 open 2") and right.has("right taps 1 open 2"),
       (left.frame(), right.frame()))
 check("in one process", len(hosts("team")) == 1 and len(luas()) == 2, (hosts("team"), luas()))
@@ -307,10 +314,7 @@ ids = [subprocess.run([REX, "block", "new", "-b", anchor, "test.team." + side], 
 
 
 def shown(ident):
-    # a block whose terminal nobody reads waits there, and macos's holds little
-    for t in terms:
-        if t.code is None:
-            t.pump()
+    read_all()
     return run("dcore", "read", ident.split(":")[-1])[1]
 
 

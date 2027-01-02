@@ -1,4 +1,4 @@
-rex.set("dactyl.plugin_backoff", "0.5,0.5")
+rex.set("dactyl.plugin_backoff", "2,2")
 rex.plugin{ name = "team", module = "team" }
 rex.plugin{ name = "calm", module = "calm" }
 rex.plugin{ name = "late", module = "late" }
