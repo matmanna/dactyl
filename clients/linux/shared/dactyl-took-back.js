@@ -10,5 +10,6 @@ export function tookBack(verb, said) {
   if (said.state === "failed") return { title: "Not undone", body: said.message, failed: true };
   if (verb === "remove") return { title: said.removed ? `Removed ${sessions(said.removed)}` : "Nothing removed", body: stayed(said) };
   return { title: said.restored ? "Theme and settings restored" : "Nothing restored",
-    body: said.kept?.length ? `Kept what you changed since: ${said.kept.join(", ")}` : "" };
+    body: [said.kept?.length && `Kept what you changed since: ${said.kept.join(", ")}`,
+      said.unread?.length && `Left alone, could not be read: ${said.unread.join(", ")}`].filter(Boolean).join(". ") };
 }

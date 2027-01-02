@@ -48,7 +48,7 @@ out = {}
 if sys.argv[1] == "status":
     out = {"layout": w["layout"]}
 elif sys.argv[1] == "ls":
-    out = {"spaces": w["spaces"]}
+    out = None if w.get("muted") else {"spaces": w["spaces"]}
 else:
     name = sys.argv[2]
     a = json.loads(sys.argv[3]) if sys.argv[3].startswith("{") else {sys.argv[3][2:]: sys.argv[4]}
@@ -73,6 +73,9 @@ else:
         out = {"pane": t["terminals"][-1]["pane"]}
     elif name == "space.close":
         w["spaces"] = [s for s in w["spaces"] if s["id"] != a["id"]]
+        w["muted"] = w.get("mute")
+        if w.get("hang"):
+            json.dump(w["hang"], open(os.environ["HOME"] + "/extra.json", "w"))
     elif name == "app.theme" and a["name"] == "ink" and w.get("no_ink"):
         sys.exit("no theme named ink")
     elif name == "app.theme" and os.path.exists(os.path.join(home, f"layouts/{w['layout']}.json")):
@@ -865,6 +868,27 @@ class BringOver(unittest.TestCase):
         self.assertEqual(self.removed(), {"removed": 1, "used": 0, "changed": 2, "unknown": 0})
         self.assertEqual([s["id"] for s in self.window()["spaces"]], [made[2], made[0]])
 
+    def test_one_moved_session_does_not_keep_the_others(self):
+        self.many(5)
+        self.tool("apply", "herdr-terminal.sessions", "--run", "1")
+        self.change(lambda spaces: spaces.insert(0, spaces.pop()))
+        said = {"removed": 4, "used": 0, "changed": 1, "unknown": 0}
+        self.assertEqual((self.removed("--dry-run"), self.removed()), (said, said))
+
+    def test_what_was_closed_is_noted_when_the_window_stops_answering(self):
+        self.many(3)
+        self.tool("apply", "herdr-terminal.sessions", "--run", "1")
+        write(self.app / "window.json", {**self.window(), "mute": True})
+        self.assertEqual(self.removed(), {"removed": 1, "used": 0, "changed": 0, "unknown": 2})
+        self.assertEqual(len(self.copied()["sessions"]), 2)
+
+    def test_something_opened_over_a_session_meanwhile_keeps_it(self):
+        self.many(3)
+        self.tool("apply", "herdr-terminal.sessions", "--run", "1")
+        last = self.window()["spaces"][2]["id"]
+        write(self.app / "window.json", {**self.window(), "hang": {"t901": {"address": "t901", "labels": {"herdr.space": last}}}})
+        self.assertEqual(self.removed(), {"removed": 2, "used": 0, "changed": 1, "unknown": 0})
+
     def test_another_process_under_the_same_number_stays(self):
         self.many(2)
         boot = self.home / "proc/sys/kernel/random/boot_id"
@@ -1027,7 +1051,7 @@ class BringOver(unittest.TestCase):
             broken[name] = path.read_text().rstrip()[:-1] + ",}"
             path.write_text(broken[name])
         back = json.loads(self.tool("restore").stdout)
-        self.assertEqual((back["restored"], back["kept"]), (0, ["keys.json", "settings.json"]))
+        self.assertEqual((back["restored"], back["kept"], back["unread"]), (0, [], ["settings", "shortcuts"]))
         self.assertEqual({name: (self.app / name).read_text() for name in broken}, broken)
         self.assertEqual(sorted(self.copied()["files"]), ["keys.json", "settings.json"])
 

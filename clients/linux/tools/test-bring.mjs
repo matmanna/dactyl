@@ -178,6 +178,12 @@ rowsOf(screen)[0].aside.press(cx);
 await settle();
 eq("and says when nothing was put back", told[0]?.title, "Nothing restored");
 
+answers.restore = { restored: 0, kept: [], unread: ["settings"] };
+told = [];
+rowsOf(screen)[0].aside.press(cx);
+await settle();
+eq("and names a file that could not be read", told[0]?.body, "Left alone, could not be read: settings");
+
 answers.state = idle({ running: true, copied: 2, run: "7" });
 await loadBringRows(screen, cx);
 last = rowsOf(screen)[0];

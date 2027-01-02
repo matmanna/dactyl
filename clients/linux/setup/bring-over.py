@@ -1112,16 +1112,17 @@ def back(now, before, after, name, kept):
 def restore(places):
     copy = Copy(places)
     record = maybe(copy.path)
-    files, restored, kept, backup = record.get("files") or {}, 0, set(), Backup(places)
+    files, restored, kept, unread, backup = record.get("files") or {}, 0, set(), set(), Backup(places)
     for name, steps in list(files.items()):
         path, left = places.own(name), set()
+        theme = theme_file(name)
+        what = "theme" if theme else "shortcuts" if name.endswith("keys.json") else "settings"
         try:
             now = read(path)
         except (ValueError, OSError):
             # a file that can not be read would be replaced by the little that is known of it
-            kept.add(os.path.basename(name))
+            unread.add(what)
             continue
-        theme = theme_file(name)
         was = (now or {}).get("theme") if theme else now
         value = was
         for step in reversed(steps):
@@ -1147,12 +1148,11 @@ def restore(places):
                 script("merge").save(path, value)
             restored += 1
         if left:
-            kept |= {"theme"} if theme else {"shortcuts"} if name.endswith("keys.json") else {k.replace("_", " ") for k in left}
+            kept |= {k.replace("_", " ") for k in left} if what == "settings" else {what}
         # what was kept is theirs now, and another restore must not take it
         del files[name]
-    if record:
         copy.save({**record, "files": files})
-    return {"restored": restored, "kept": sorted(kept), **backup.said()}
+    return {"restored": restored, "kept": sorted(kept), "unread": sorted(unread), **backup.said()}
 
 
 def parents():
@@ -1240,29 +1240,40 @@ def remove(places, dry=False):
     made = [m for m in items_in(record.get("sessions")) if isinstance(m.get("terminals"), dict)]
     migrate = script("migrate-to-dactyl-core")
     hung, shown = tied(made), panes_shown(places)
+    first = [s.get("id") for s in open_spaces(places)]
     out = {"removed": 0, "used": 0, "changed": 0, "unknown": 0}
     closed, gone = set(), set()
-    for m in made:
-        ident = m["space"]
-        if ident not in shown:
-            gone.add(ident)
-            continue
+    try:
+        for at, m in enumerate(made):
+            ident = m["space"]
+            if ident not in shown:
+                gone.add(ident)
+                continue
+            try:
+                if closed:
+                    # closing many takes seconds, in which the person goes on working
+                    hung, shown = tied(made), panes_shown(places)
+                docs = {s.get("id"): s for s in open_spaces(places)}
+                # the ones closed here keep their place, so the rest do not look moved
+                order = first if list(docs) == [i for i in first if i not in closed] else list(docs)
+                groups = maybe(places.own("dactyl", "groups.json")).get("of") or {}
+                why = standing(m, docs.get(ident), shown.get(ident), groups, order, hung, parents(), migrate)
+                if not why and not dry:
+                    if app(places, "do", "space.close", json.dumps({"id": ident, "confirmed": True})).returncode:
+                        why = "changed"
+                    else:
+                        closed.add(ident)
+            except Failed:
+                if not closed:
+                    raise
+                out["unknown"] += sum(x["space"] in shown for x in made[at:])
+                break
+            out[why or "removed"] += 1
+    finally:
         if not dry:
-            # closing many takes seconds, in which the person goes on working
-            shown = panes_shown(places)
-        docs = {s.get("id"): s for s in open_spaces(places)}
-        groups = maybe(places.own("dactyl", "groups.json")).get("of") or {}
-        why = standing(m, docs.get(ident), shown.get(ident), groups, list(docs), hung, parents(), migrate)
-        if not why and not dry:
-            if app(places, "do", "space.close", json.dumps({"id": ident, "confirmed": True})).returncode:
-                why = "changed"
-            else:
-                closed.add(ident)
-        out[why or "removed"] += 1
-    if not dry:
-        forget(places, closed, [m for m in made if m["space"] in closed])
-        if record:
-            copy.save({**record, "sessions": [m for m in made if m["space"] not in closed | gone]})
+            forget(places, closed, [m for m in made if m["space"] in closed])
+            if record:
+                copy.save({**record, "sessions": [m for m in made if m["space"] not in closed | gone]})
     return out
 
 
