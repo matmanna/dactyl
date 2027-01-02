@@ -127,6 +127,8 @@ site() {
   cd site
   node --version
   node tools/whats-new.mjs --check
+  node --test tools/i18n/test.mjs
+  node tools/i18n/check.mjs
   npx --yes pnpm@11.28.5 install --frozen-lockfile
   npx --yes pnpm@11.28.5 types:check
 }

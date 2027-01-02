@@ -8,6 +8,17 @@ _the Dactyl docs, built with waku and fumadocs_
 - the mascot is `src/components/mascot.tsx`, redrawn from `brand/app-icon.svg`
 - search is static: the index is built to `/api/search` and searched in the browser
 
+## translations
+
+- languages and translated files are listed in `i18n/config.json`: the README, the home page, getting started and the site's own strings in `i18n/ui.json`
+- other pages show the English text. `/start` stays English, `/zh-CN/start` is the translation
+- `i18n/record/<language>.json` has a hash of the English block each translated block was made from. blank lines part the blocks
+- `node tools/i18n/changed.mjs [language]` prints the changed, new and removed blocks as json
+- fill in each `translation` and run `node tools/i18n/apply.mjs filled.json` (`-` reads stdin). it keeps the other blocks byte for byte, and writes nothing if a command, link, number, component or anchor does not match
+- after editing a translation file by hand to match the English, run `node tools/i18n/apply.mjs --adopt <language> [file]`
+- `node tools/i18n/check.mjs`, part of `tools/check.sh site`, lists outdated translations and fails on a bad or unrecorded one
+- `i18n/glossary.json` has the names that stay as they are and the terms each language uses
+
 ## what's new
 
 - `content/docs/whats-new.mdx` is made from the notes of the app, `clients/linux/mods/dactyl-whats-new/releases/<version>/`, by `node site/tools/whats-new.mjs`. change the notes, not the page
