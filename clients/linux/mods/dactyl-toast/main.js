@@ -4,7 +4,7 @@ import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextC
 import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
 import { noticeOf, kindOf, wanted, MOVING } from "./dactyl-notice.js";
-import { keepMissed, noDesktop } from "./dactyl-missed.js";
+import { keepMissed, noDesktop, asksOutside, noticeKey } from "./dactyl-missed.js";
 import { onPopover } from "./dactyl-look.js";
 import { WELCOME } from "./dactyl-welcome.js";
 import { onMac, noticeArgs, notifyOutside } from "./dactyl-desktop.js";
@@ -16,7 +16,7 @@ const DOT = { error: "failed", warning: "blocked", success: "done", info: "accen
 function desktop(notice, action) {
   if (onMac()) return notifyOutside(notice, action?.name === "agent.focus" ? String(action.args?.terminal ?? "") : "");
   if (!action?.name) return notifyOutside(notice);
-  const key = String(action.args?.terminal ?? action.name).replace(/[^\w.-]/g, "_");
+  const key = noticeKey(action.args?.terminal ?? action.name);
   return exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, key, action.name, JSON.stringify(action.args ?? {}), ...noticeArgs(notice)]);
 }
 
@@ -74,11 +74,14 @@ export default class DactylToast extends View {
       closeOverlay(p.overlay);
       return;
     }
+    const about = p.action?.name === "agent.focus" ? p.action.args?.terminal : null;
+    const asks = about && reportOf(about)?.state === "blocked" ? about : null;
     if (noDesktop()) {
-      if (wanted(shared("dactyl.notify"), kind, false)) keepMissed(p);
+      if (wanted(shared("dactyl.notify"), kind, false)) keepMissed({ ...p, asks });
       closeOverlay(p.overlay);
       return;
     }
+    if (about && !onMac()) asksOutside(about, Boolean(asks));
     const body = [p.body, said(p)].filter(Boolean).join("\n");
     desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, noticeOf(p, null).act ? null : p.action).catch(() => {});
     closeOverlay(p.overlay);

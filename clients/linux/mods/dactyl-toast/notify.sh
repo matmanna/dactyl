@@ -1,8 +1,19 @@
 #!/bin/sh
 # notify.sh <key> <command> <json args> <notify-send args>...
 # shows a desktop notification and runs the command if the person clicks it
+# notify.sh --drop <key>: takes back the one still waiting for that key
 # detached, because a mod's pending exec never settles once its view has closed
 home=${0%/mods/dactyl-toast/notify.sh}
+if [ "$1" = --drop ]; then
+  f=$home/dactyl/notify/$2
+  read -r old out 2>/dev/null <"$f" && grep -qa notify-send "/proc/$old/cmdline" 2>/dev/null || exit 0
+  id=$(head -n 1 "$out")
+  kill "$old"
+  rm -f "$f"
+  case $id in "" | *[!0-9]*) exit 0 ;; esac
+  exec gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+    --method org.freedesktop.Notifications.CloseNotification "$id" >/dev/null 2>&1
+fi
 if [ "$1" != --wait ]; then
   app=$(readlink "/proc/$PPID/exe" 2>/dev/null)
   if [ -x "$app" ] && [ "${app##*/}" = herdr-app ]; then window=$PPID; else app=herdr-app window=; fi

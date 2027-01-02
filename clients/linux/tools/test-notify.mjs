@@ -1,8 +1,8 @@
 // run: node clients/linux/tools/test-notify.mjs
 // a notification's title comes from whatever a terminal program sent
 import { register } from "node:module";
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
 const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
   exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", home = () => "/h", readTextFile = async () => null, writeTextFile = async () => {}, checking = () => false,
-  closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => [],
+  closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => globalThis.terms ?? [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
 const stubs = {
   herdr: stub(herdr),
@@ -64,7 +64,7 @@ check("a notice that leads somewhere waits for the click", shell === "sh" && arg
   && argv.indexOf("--") > 3);
 
 // a computer without notify-send
-const { findDesktop, noDesktop, showMissed } = await import("../shared/dactyl-missed.js");
+const { findDesktop, noDesktop, showMissed, closeAnswered, answered } = await import("../shared/dactyl-missed.js");
 const missed = () => globalThis.kept["dactyl.notices.missed"] ?? [];
 await findDesktop();
 check("a notice the desktop can show is not kept", !noDesktop() && missed().length === 0);
@@ -87,6 +87,62 @@ showMissed();
 showMissed();
 check("and are shown once when it is in front", globalThis.told.map((n) => n.title).join() === "First,New" && missed().length === 0
   && globalThis.told[1].action.name === "agent.focus");
+// a question that is over takes its notices back
+const asking = () => globalThis.kept["dactyl.notices.asking"] ?? [];
+const drops = () => globalThis.ran.filter(([, a]) => a[1] === "--drop").map(([, a]) => a[2]).join();
+const says = (state) => [{ address: "t1", report: state && { state, app: "omp" } }];
+const ask = { title: "omp needs you", level: "warning", action: focus };
+globalThis.prefs = {};
+globalThis.front = false;
+globalThis.terms = says("blocked");
+await new Promise((done) => setTimeout(done, 200));
+post(ask);
+check("a question kept for later knows it is one", missed()[0].asks === "t1");
+globalThis.terms = says("working");
+globalThis.front = true;
+globalThis.told = [];
+showMissed();
+check("and is not shown once it is answered", globalThis.told.length === 0 && missed().length === 0);
+globalThis.front = false;
+globalThis.terms = says("blocked");
+await new Promise((done) => setTimeout(done, 200));
+post(ask);
+globalThis.front = true;
+globalThis.told = [];
+showMissed();
+check("one still asked is shown", globalThis.told.length === 1);
+globalThis.front = false;
+globalThis.missing = false;
+await findDesktop();
+await new Promise((done) => setTimeout(done, 200));
+globalThis.ran = [];
+post(ask);
+closeAnswered();
+check("a desktop notice stays while the question does", asking().join() === "t1" && drops() === "");
+globalThis.terms = [];
+closeAnswered();
+check("and while the window lists no terminal at all", asking().join() === "t1" && drops() === "");
+check("an unlisted terminal of another machine says nothing", !answered("studio/t1", says("done")) && answered("t9", says("blocked")));
+globalThis.terms = says("done");
+closeAnswered();
+closeAnswered();
+check("it is taken back once, when the program reports something else", asking().length === 0 && drops() === "t1");
+globalThis.terms = says("blocked");
+await new Promise((done) => setTimeout(done, 200));
+globalThis.ran = [];
+post(ask);
+globalThis.terms = says(null);
+closeAnswered();
+check("and when the program ends", drops() === "t1");
+globalThis.terms = says("blocked");
+await new Promise((done) => setTimeout(done, 200));
+post(ask);
+globalThis.terms = says("done");
+await new Promise((done) => setTimeout(done, 200));
+globalThis.ran = [];
+post({ title: "omp finished", level: "info", action: focus });
+closeAnswered();
+check("a newer notice in its place is left alone", asking().length === 0 && drops() === "");
 globalThis.missing = false;
 await findDesktop();
 check("installing notify-send is noticed at the next start", !noDesktop());
@@ -111,6 +167,15 @@ const wait = (click, env = {}) => {
 };
 check("a click raises the window and opens the agent", wait("yes") === 'do mod.open --name dactyl-raise\ndo agent.focus {"terminal":"t1"}\n');
 check("a closed or expired notice opens nothing", wait("no") === "");
+stubbed("gdbus", `echo "$@" >>"${home}/closed"`);
+mkdirSync(join(home, "dactyl/notify"), { recursive: true });
+const held = spawn("sh", ["-c", "sleep 30; :", "notify-send"]);
+writeFileSync(join(home, "id"), "7\n");
+writeFileSync(join(home, "dactyl/notify/t1"), `${held.pid} ${join(home, "id")}\n`);
+const gone = new Promise((done) => held.on("exit", (_code, signal) => done(signal)));
+spawnSync("sh", [script, "--drop", "t1"], { env: { PATH: `${home}:${process.env.PATH}` } });
+check("a drop ends the wait and closes the notification", await gone === "SIGTERM" && readFileSync(join(home, "closed"), "utf8").trim().endsWith("CloseNotification 7")
+  && !existsSync(join(home, "dactyl/notify/t1")));
 const asked = (env) => wait("yes", { DACTYL_WINDOW_PID: "42", ...env }).split("\n")[1];
 check("sway, hyprland and niri are asked to focus the window", asked({ SWAYSOCK: "s" }) === "swaymsg [pid=42] focus"
   && asked({ HYPRLAND_INSTANCE_SIGNATURE: "h" }) === "hyprctl dispatch focuswindow pid:42" && asked({ NIRI_SOCKET: "n" }) === "niri msg action focus-window --id 9");
