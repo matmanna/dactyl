@@ -400,12 +400,11 @@ export default class DactylTopbar extends View {
     const entries = this.slots.update(active?.id, shownTabs, cx, still);
     const { ids, widths, offset } = this.tabsAt();
     const dragging = this.tabDrag.on;
-    this.tabDrag.aim(active?.id, ids, widths, offset);
+    this.tabDrag.aim(active?.id, ids, widths, offset, (id) => !whyNotSplit(this.tabDrag.id, id));
     if (dragging && !this.tabDrag.on) cx.timer.after(0, () => this.endTabDrag());
     const moving = this.tabDrag.on ? this.tabDrag.id : null;
     const gap = this.tabDrag.gap;
     const onto = moving ? this.tabDrag.onto : null;
-    const refused = onto ? whyNotSplit(moving, onto) : null;
     // a tab shown or moved from the keyboard comes into view
     const place = `${active?.id} ${activeTab?.id} ${ids.indexOf(activeTab?.id)}`;
     if (place !== this.tabPlace && !moving) {
@@ -436,7 +435,7 @@ export default class DactylTopbar extends View {
         .when(tab.active, (e) => e.bg(t.raised))
         .when(this.drag.lit === tab.id, (e) => e.bg(t.selected))
         .when(moving === tab.id, (e) => e.opacity(0.5))
-        .when(onto === tab.id, (e) => (refused ? e.border_color(t.border) : e.border_color(t.accent).bg(t.accent + "1F")))
+        .when(onto === tab.id, (e) => e.border_color(t.accent).bg(t.accent + "1F"))
         .when(Boolean(numbered), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child(String(at + 1))))
         .when(icons, (e) => e.child(icon))
         .child(div().text_size(13).when(tab.active, (e) => e.font_medium()).text_color(tab.active ? t.foreground : t.muted).truncate()

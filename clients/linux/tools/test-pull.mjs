@@ -388,6 +388,20 @@ app.answer = joined("b", "a");
 app.spaces[0].tabs[0].settled = false;
 await moves.add({ tab: "x", way: "right", shown: "a", onto: true }, cx);
 eq("a tab of another session is refused", [app.notes.map((n) => [n.title, n.body]), app.calls], [[["Tab not moved", "A tab stays in its own session"]], []]);
+for (const [which, gone] of [["dragged", "b"], ["target", "a"]]) {
+  reset();
+  app.panes.splice(1, 0, { ...app.panes[0], pane: "p7", terminal: "t7" });
+  moves = new Moves(nav);
+  app.calls = [];
+  app.answer = async (args) => {
+    await tick();
+    app.spaces[0].tabs = app.spaces[0].tabs.filter((t) => t.id !== gone);
+    app.panes = app.panes.filter((p) => p.tab !== gone);
+    return { code: 1, stdout: "", stderr: "gone" };
+  };
+  await moves.add({ tab: "b", way: "right", shown: "a", onto: true }, cx);
+  eq(`the ${which} tab closing while the layout is read is told`, [app.notes.map((n) => [n.title, n.body]), app.calls.filter((c) => c.includes("join"))], [[["Tab not moved", "That tab is closed"]], []]);
+}
 
 const pick = (command) => { app.ran = []; moves.run(command, cx); return jobs()[0]; };
 reset();

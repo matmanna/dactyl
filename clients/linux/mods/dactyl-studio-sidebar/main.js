@@ -116,7 +116,8 @@ export default class DactylStudioSidebar extends View {
       if (first) run("space.select", { id: first });
       this.endFilter(cx);
     });
-    this.filter.on("blur", (_e, cx) => { if (!this.needle()) { this.filtering = false; cx.notify(); } });
+    this.filter.on("focus", () => { this.typing = true; });
+    this.filter.on("blur", (_e, cx) => { this.typing = false; if (!this.needle() && !this.carrying) { this.filtering = false; cx.notify(); } });
     watchUserPrograms(cx);
   }
 
@@ -448,11 +449,12 @@ export default class DactylStudioSidebar extends View {
     const keys = this.carrying;
     if (keys === this.keyed) return;
     this.keyed = keys;
-    if (keys) this.carryKeys.focus();
-    else this.giveBack();
+    if (!keys) return this.giveBack();
+    this.carryKeys.focus();
   }
 
   giveBack() {
+    if (this.fieldHad) return this.filter.focus();
     const pane = focused()?.pane;
     if (pane) run("pane.focus", { pane });
   }
@@ -495,8 +497,7 @@ export default class DactylStudioSidebar extends View {
           .when(p.index > index, (line) => line.top(0))
       ))
       .when(joined, (e) => {
-        const box = div().id("join-here").absolute().left(0).top(0).right(0).bottom(0).rounded(12).border(1);
-        return e.child(whyNotSplit(p.id, id) ? box.border_color(t.border) : box.border_color(t.accent).bg(t.accent + "1F"))
+        return e.child(div().id("join-here").absolute().left(0).top(0).right(0).bottom(0).rounded(12).border(1).border_color(t.accent).bg(t.accent + "1F"))
           .on_window_mouse_move((ev, cx) => {
             const at = ev.local_position;
             if (at.x >= 0 && at.y >= 0 && at.x < ev.bounds.width && at.y < ev.bounds.height) return;
@@ -507,7 +508,7 @@ export default class DactylStudioSidebar extends View {
       .when(this.drag.lit === id, (e) => e.bg(t.selected).hover((s) => s.bg(t.selected)))
       .when(this.drag.id === id, (e) => e.on_window_mouse_move((ev, cx) => this.drag.track(id, ev, cx)))
       .when(Boolean(held), (e) => e.on_drop((_e, cx) => { this.drag.stop(cx); held.open(); }))
-      .on_mouse_down("left", (e) => { this.pressed = { kind, id, group, index, at: e.position }; this.over = id; })
+      .on_mouse_down("left", (e) => { this.fieldHad = this.typing; this.pressed = { kind, id, group, index, at: e.position }; this.over = id; })
       .on_mouse_move((ev, cx) => {
         if (held) this.drag.move(id, ev.pressed_button, held.current ? null : held.open, cx);
         // let go outside the sidebar
@@ -519,7 +520,7 @@ export default class DactylStudioSidebar extends View {
           this.drop = this.plan(cur.id, id);
           if (!this.drop) over = null;
         }
-        const joining = joins && over && cur.id !== id && middleOf(ev.local_position.y, ev.bounds.height) ? id : null;
+        const joining = joins && over && cur.id !== id && middleOf(ev.local_position.y, ev.bounds.height) && !whyNotSplit(cur.id, id) ? id : null;
         if (this.over !== over || this.joining !== joining) { this.over = over; this.joining = joining; cx.notify(); }
       })
       .on_mouse_up("left", (e, cx) => {

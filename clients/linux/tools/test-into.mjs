@@ -201,6 +201,11 @@ go(600, 400);
 eq("over the panes the drag is the overlay's, keyboard too", [app.open.length, side.carrying, app.ran], [1, false, []]);
 up();
 
+side.filter.focus = () => app.ran.push(["filter.keys"]);
+side.filter.fire("focus", cx);
+press("tab-b"); side.filter.fire("blur", cx); app.ran = []; go(100, 140); go(100, 150); up();
+eq("a tab dragged while the filter had the keyboard gives it back there", app.ran.filter(([c]) => c !== "tab.move"), [["sidebar.keys"], ["filter.keys"]]);
+
 // over the whole window
 const { default: Pull } = await load("pull.js");
 reset();

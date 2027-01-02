@@ -158,10 +158,11 @@ export class Moves {
       run("pane.focus", { pane });
       return this.told(`${paneName(both[0])} swapped with ${paneName(both[1])}`, it, { swap: job });
     }
+    // a tab can close while the layout is read
+    const beside = job.onto ? await rightmost(job.shown) : job.beside;
     const why = tab ? whyNotSplit(tab, job.shown) : whyNotTab(pane);
     if (why) return say(tab ? "Tab not moved" : "Pane not moved", why, "warning");
     const held = panes().find((p) => (tab ? p.tab === tab && p.terminal : p.pane === pane));
-    const beside = job.onto ? await rightmost(job.shown) : job.beside;
     if (tab && !panes().some((p) => p.tab === job.shown && p.terminal === beside)) return say("Tab not moved", "That pane is closed", "warning");
     const home = homeOf(held.tab);
     const inView = home.active ? home.tabs.find((t) => t.active && (t.id === tab || t.id === job.shown))?.id : undefined;

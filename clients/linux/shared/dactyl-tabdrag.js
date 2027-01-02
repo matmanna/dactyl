@@ -78,15 +78,15 @@ export class TabDrag {
     return began;
   }
 
-  // ids and widths of the tabs as they are drawn now
-  aim(space, ids, widths, offset) {
+  // ids and widths of the tabs as they are drawn now. joins says which tab the dragged one can go into
+  aim(space, ids, widths, offset, joins = () => true) {
     if (this.id === null) return;
     const from = ids.indexOf(this.id);
     if (space !== this.space || from < 0) return this.stop();
     if (!this.on || !this.at) return;
     const x = Math.min(Math.max(this.at.x, 0), this.at.view);
     const over = this.at.on ? joinAt(widths, x + offset) : null;
-    this.onto = over === null || over === from || ids[over] === "held" ? null : ids[over];
+    this.onto = over === null || over === from || ids[over] === "held" || !joins(ids[over]) ? null : ids[over];
     const gap = this.at.inside && this.onto === null ? gapAt(widths, x + offset) : null;
     this.gap = gap === from || gap === from + 1 ? null : gap;
   }
