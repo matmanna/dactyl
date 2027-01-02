@@ -3,7 +3,7 @@ import { keys, shared } from "herdr";
 import { once } from "./dactyl-once.js";
 
 const NAMES = { pageup: "PageUp", pagedown: "PageDown", escape: "Esc", enter: "Enter", space: "Space" };
-const OURS = { "window.close": "dactyl-topbar.close_window", "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab" };
+const OURS = { "window.close": "dactyl-topbar.close_window", "pane.close": "dactyl-topbar.close_pane", "tab.close": "dactyl-topbar.close_tab", "space.rename": "dactyl-topbar.rename_session" };
 
 function press(chord) {
   const parts = chord.endsWith("-") ? [...chord.slice(0, -1).split("-").filter(Boolean), "-"] : chord.split("-");

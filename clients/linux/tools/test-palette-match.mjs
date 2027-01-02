@@ -127,9 +127,9 @@ const cases = [
   ["website", "website"],
   ["@api", "api", ["api / server", "api / claude"]],
   ["claude", "api / claude"],
-  ["worktree", "Worktrees"],
-  ["wor", "Worktrees"],
-  ["branch", "Worktrees"],
+  ["worktree", "Open worktree"],
+  ["wor", "Open worktree"],
+  ["branch", "Open worktree"],
   ["unread", "Mark tab unread or read"],
   // terminal
   ["terminal", "New terminal", ["Terminal font"]],

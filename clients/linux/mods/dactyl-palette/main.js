@@ -25,6 +25,7 @@ import { titleWithHits } from "./dactyl-hits.js";
 import { SECTIONS, openSettings } from "./dactyl-open-settings.js";
 import { REVEALS, canReveal } from "./dactyl-reveal.js";
 import { COMMANDS, HIDDEN, LEADS, KEYED, FOREIGN_LAYOUTS, SECTION_TOPICS, SECTION_WORDS, OPTION_WORDS, SETTINGS, SETTING_ROWS, aliasesFor, topicsIn, readSetting, writeSetting, valueLabel, same } from "./catalog.js";
+import { askRename } from "./dactyl-rename.js";
 import { Appear } from "./dactyl-motion.js";
 import { BACK_CONTEXT, bindTabs, onBack, onTab } from "./dactyl-tabs.js";
 import { onPopover, popupCard } from "./dactyl-look.js";
@@ -719,6 +720,7 @@ export default class DactylPalette extends View {
       this.dismiss();
       for (const [name, args] of e.steps ?? []) {
         if (isClose(name)) askClose(name, args);
+        else if (name === "space.rename") askRename();
         else run(name, args);
         if (name === "terminal.copy") copiedSelection();
       }

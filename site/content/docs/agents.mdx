@@ -169,7 +169,7 @@ a background reporter looks at the terminals every 5 seconds and reports how to 
 
 ## worktrees
 
-a session per git branch, so two agents do not edit the same files. <Keys>ctrl-alt-g</Keys> opens the list. `Worktrees...` in a session's right-click menu opens, creates, renames or deletes one from that session, without switching to it first.
+a session per git branch, so two agents do not edit the same files. <Keys>ctrl-alt-g</Keys> opens the list. a session's right-click menu opens, creates, renames or deletes one from that session, without switching to it first.
 
 - lists the repository's worktrees with their uncommitted changes, starting on the one you are in. <Keys>enter</Keys> goes to the worktree's session, or starts one named after the branch
 - type a branch to find it. a branch without a worktree gets one, and a name that does not exist yet becomes a new branch from the commit you are on. spaces turn into dashes
@@ -187,8 +187,8 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - <Keys>ctrl-b</Keys> as the second key deletes the branch too. it is offered when every commit on the branch is also on another branch, a tag or a remote, and no other worktree uses it
   - refused: a worktree with uncommitted changes, a locked one, the main one, the one you are in, one with submodules, one with another worktree inside its folder, and one with commits on no branch
   - the answer has to be a new press: a key still held, a double click or a click right after the question does nothing
-- a session's right-click menu starts from the worktree that session is in
-  - the menu has no `Worktrees...` outside a git repository, and no rename or delete for the main worktree, a locked one, or a session with terminals in more than one worktree. delete is also left out for the worktree you are in
+- a session's right-click menu has `New worktree`, `Open worktree...`, `Rename worktree` and `Delete worktree`, and starts from the worktree that session is in
+  - the menu has none of them outside a git repository, and no rename or delete for the main worktree, a locked one, or a session with terminals in more than one worktree. delete is also left out for the worktree you are in
   - delete opens the list with the question already asked; <Keys>ctrl-d</Keys> answers it
 - in the sidebar a worktree's session sits under the session of its repository, wherever its folder is. an arrow on that session hides and shows them
   - with no session for the repository itself, its worktrees sit under the repository's name
