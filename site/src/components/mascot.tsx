@@ -170,13 +170,17 @@ export function Mascot({ size = 160, label = 'Dactyl, a small pterodactyl' }: { 
   );
 }
 
-// the head alone, for an edge it can look out from
+const CHEST = 'M8 56L41 56C43.5 62 45 69 45 78L45 92L8 92Z';
+const HEART = 'M48 75C42.5 71 37.5 66.8 37.5 61.8C37.5 58.2 40.2 55.8 43.2 55.8C45.3 55.8 47.1 57 48 58.9C48.9 57 50.7 55.8 52.8 55.8C55.8 55.8 58.5 58.2 58.5 61.8C58.5 66.8 53.5 71 48 75Z';
+const ARM = 'M25 62C27 59.5 30.5 60 32.5 62.5C35.5 66.5 40 68.6 45.5 68.4C47.4 68.3 48.3 69.3 47.7 70.5C48.9 70.7 49.2 72.2 48 72.9C48.5 74 47.6 75 46.3 75C37.5 75.8 29.5 72.8 25.5 67.5C24 65.5 23.8 63.5 25 62Z';
+
+// looks out from an edge with a heart in its arms
 export function Peek() {
   const id = useId();
   return (
-    <svg className="dx-peek" viewBox="22 10 42 50" width="84" height="100" aria-hidden="true">
+    <svg className="dx-peek" viewBox="22 10 42 66" width="80" height="126" aria-hidden="true">
       <defs>
-        <linearGradient id={`${id}w`} x1="54" y1="10" x2="18" y2="62" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}w`} x1="54" y1="10" x2="22" y2="84" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#fff" />
           <stop offset=".5" stopColor="#FBFAFF" />
           <stop offset=".8" stopColor="#E6DEFF" />
@@ -186,11 +190,28 @@ export function Peek() {
           <stop offset="0" stopColor="#1A2478" />
           <stop offset="1" stopColor="#4A5BD6" />
         </linearGradient>
+        <linearGradient id={`${id}h`} x1="54" y1="55" x2="42" y2="75" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#FF8095" />
+          <stop offset="1" stopColor="#EE3F62" />
+        </linearGradient>
       </defs>
-      <g transform="rotate(-8 22 60)">
-        <path d="M45 38L57 38.2Q54.6 40.4 55.8 43.2L45 43Z" fill="#4A5BD6" />
-        <path d={BODY} fill={`url(#${id}w)`} />
-        <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
+      <g fill={`url(#${id}w)`}>
+        <path d={CHEST} />
+        <g transform="rotate(-8 22 60)">
+          <path d="M45 38L57 38.2Q54.6 40.4 55.8 43.2L45 43Z" fill="#4A5BD6" />
+          <path d={BODY} />
+          <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
+        </g>
+        <path className="dx-peek-heart" d={HEART} fill={`url(#${id}h)`} />
+        <g className="dx-peek-arm">
+          <path d={ARM} transform="translate(0 1.2)" fill="#1B2A8C" fillOpacity=".22" />
+          <path d={ARM} />
+        </g>
+        <g className="dx-peek-hand">
+          <ellipse cx="57.6" cy="61.4" rx="2.7" ry="1.25" transform="rotate(-14 57.6 61.4)" />
+          <ellipse cx="57.5" cy="64" rx="2.7" ry="1.25" />
+          <ellipse cx="56.3" cy="66.5" rx="2.5" ry="1.2" transform="rotate(14 56.3 66.5)" />
+        </g>
       </g>
     </svg>
   );
