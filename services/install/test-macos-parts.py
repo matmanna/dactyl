@@ -358,6 +358,8 @@ def notices():
         code, _, wrong = run(exe, "post", "t1", 'a "title"', "body", "/h", "t1", env=dict(ENV, DACTYL_NOTIFY_QUIET="1"))
         check("macos takes a notification", code == 0, wrong)
         check("and knows it as allowed quietly", out(exe, "status").strip() == "quiet", out(exe, "status"))
+        code, _, wrong = run(exe, "remove", "t1", str(time.time()))
+        check("and takes it back", code == 0, wrong)
         code, _, wrong = run(exe, "focus", "/h o", 't"1')
         asked = said.read_text() if said.exists() else ""
         check("a click's handler asks the window for that terminal", code == 0 and asked == '/h o do agent.focus {"terminal":"t\\"1"}\n', (code, wrong, asked))

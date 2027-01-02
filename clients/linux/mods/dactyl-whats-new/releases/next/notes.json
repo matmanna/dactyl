@@ -1,5 +1,5 @@
 {
   "also": [
-    "On Linux, the desktop notice about an agent's question is taken back once the question is answered, times out or its program ends."
+    "On Linux and macOS, the desktop notice about an agent's question is taken back once the question is answered, times out or its program ends."
   ]
 }

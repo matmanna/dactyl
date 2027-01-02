@@ -1,6 +1,7 @@
 // shows notifications as Dactyl. macos starts it again, with no arguments, when one is clicked
 //   Dactyl post <key> <title> <body> <app home> <terminal>   0 when macos took it, 3 when the person said no, 1 otherwise
 //   Dactyl focus <app home> <terminal>                       what a click does: the window comes forward, on that terminal
+//   Dactyl remove <key> <before>                             takes back the notice of a key, unless it was posted after that time (seconds)
 //   Dactyl ask                                               asks the person and stays until there is an answer: 0 yes, 3 no
 //   Dactyl status                                            the person's answer: unasked, denied, allowed or quiet
 // DACTYL_NOTIFY_QUIET=1 posts to the notification center only, which asks the person nothing
@@ -32,7 +33,14 @@ func within(_ seconds: Double) {
     DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { finish(1, "no answer from macos") }
 }
 
+// when a key was last taken back, for a post that still waits to be sent
+func takenBack(_ key: String) -> String { "taken back " + key }
+
+func posted(_ content: UNNotificationContent) -> Double { content.userInfo["posted"] as? Double ?? 0 }
+
 func send(_ center: UNUserNotificationCenter, _ key: String, _ content: UNNotificationContent) {
+    UserDefaults.standard.synchronize()
+    if !key.isEmpty && UserDefaults.standard.double(forKey: takenBack(key)) >= posted(content) { finish(0) }
     // a newer one with the same key takes the older one's place
     center.add(UNNotificationRequest(identifier: key.isEmpty ? UUID().uuidString : key, content: content, trigger: nil)) { wrong in
         finish(wrong == nil ? 0 : 1, wrong.map { "\($0)" } ?? "")
@@ -43,7 +51,7 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
-    content.userInfo = ["home": home, "terminal": terminal]
+    content.userInfo = ["home": home, "terminal": terminal, "posted": Date().timeIntervalSince1970]
     if ProcessInfo.processInfo.environment["DACTYL_NOTIFY_QUIET"] == "1" {
         center.requestAuthorization(options: [.alert, .provisional]) { granted, problem in
             if granted { send(center, key, content) } else { finish(1, problem.map { "\($0)" } ?? "not allowed") }
@@ -79,6 +87,23 @@ func post(_ center: UNUserNotificationCenter, _ key: String, _ title: String, _ 
         }
     }
     look()
+}
+
+func remove(_ center: UNUserNotificationCenter, _ key: String, _ before: Double) {
+    UserDefaults.standard.set(before, forKey: takenBack(key))
+    UserDefaults.standard.synchronize()
+    center.getPendingNotificationRequests { waiting in
+        if waiting.contains(where: { $0.identifier == key && posted($0.content) <= before }) {
+            center.removePendingNotificationRequests(withIdentifiers: [key])
+        }
+        center.getDeliveredNotifications { shown in
+            if shown.contains(where: { $0.request.identifier == key && posted($0.request.content) <= before }) {
+                center.removeDeliveredNotifications(withIdentifiers: [key])
+            }
+            // macos removes after the call returns: a second question gets it there before this process ends
+            center.getDeliveredNotifications { _ in exit(0) }
+        }
+    }
 }
 
 func keep(_ said: Bool) {
@@ -158,6 +183,9 @@ center.delegate = clicks
 if words.count == 6, words[0] == "post" {
     within(patience + 10)
     post(center, words[1], words[2], words[3], words[4], words[5])
+} else if words.count == 3, words[0] == "remove", let before = Double(words[2]) {
+    within(10)
+    remove(center, words[1], before)
 } else if words == ["ask"] {
     ask(center)
 } else if words == ["status"] {
@@ -169,6 +197,6 @@ if words.count == 6, words[0] == "post" {
 } else if words.isEmpty || words[0].hasPrefix("-") {
     DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(0) }
 } else {
-    finish(2, "Dactyl post | focus | ask | status")
+    finish(2, "Dactyl post | focus | remove | ask | status")
 }
 app.run()

@@ -2,7 +2,7 @@
 // and the taking back of a question's notice once nothing is asked any more
 import { shared, setShared, notify, window, checking, terminals, exec, appHome } from "herdr";
 import { behind, repeat } from "./dactyl-repeat.js";
-import { canNotifyOutside } from "./dactyl-desktop.js";
+import { canNotifyOutside, onMac } from "./dactyl-desktop.js";
 
 const KEY = "dactyl.notices.missed";
 const NONE = "dactyl.notices.no_desktop";
@@ -44,7 +44,10 @@ export function closeAnswered() {
   const over = open.filter((a) => answered(a, known));
   if (!over.length) return;
   setShared(ASKING, open.filter((a) => !over.includes(a)));
-  for (const a of over) exec("sh", [`${appHome()}/mods/dactyl-toast/notify.sh`, "--drop", noticeKey(a)]).catch(() => {});
+  // macos leaves one posted after this moment, which is a newer question
+  const now = String(Date.now() / 1000);
+  const scripts = `${appHome()}/mods/dactyl-toast`;
+  for (const a of over) exec("sh", onMac() ? [`${scripts}/notify-mac.sh`, "--drop", a, now] : [`${scripts}/notify.sh`, "--drop", noticeKey(a)]).catch(() => {});
 }
 
 export function keepMissed({ title, body, level, icon, action, asks }) {

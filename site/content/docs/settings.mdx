@@ -177,6 +177,7 @@ an agent's notice shows its program icon, where it is and what it said. it is on
 - on macos a click brings the window forward and goes to the terminal that sent it
   - macos asks whether Dactyl may notify. after `Don't Allow` nothing is shown
   - until you have answered, macos shows them under script editor, and a click on one of those does not go to the terminal
+- a desktop notice about a question is taken back once the question is over, on macos, and on linux when the notification service has actions and `gdbus` is there
 - on linux, desktop notifications need `notify-send`. without `notify-send`, and on windows, a notice is kept and shown in the window once it is in front, the last five at most
 - in the window: bottom right, one size (longer text scrolls), about 5 s or 8 s for errors, and hovering does not pause it
   - errors with nowhere to go, and machine logins, have a Copy button

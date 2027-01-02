@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 const shared = new URL("../shared/", import.meta.url).href;
 const stub = (source) => `data:text/javascript,${encodeURIComponent(source)}`;
-const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true }),
+const herdr = `export const props = () => globalThis.shown, window = () => ({ active: globalThis.front === true, visible: globalThis.front === true, platform: globalThis.platform }),
   exec = async (cmd, args) => { globalThis.ran.push([cmd, args]); if (globalThis.missing) throw new Error("not installed"); return { code: 0 }; }, appHome = () => "/app", home = () => "/h", readTextFile = async () => null, writeTextFile = async () => {}, checking = () => false,
   closeOverlay = () => { globalThis.closed = (globalThis.closed ?? 0) + 1; }, notify = (n) => { globalThis.told.push(n); }, run = () => {}, layout = () => ({}), theme = () => ({}), nextCommand = () => {}, terminals = () => globalThis.terms ?? [],
   settings = () => ({}), spaces = () => [], panes = () => [], agents = () => [], shared = (k) => (k === "dactyl.notify" ? globalThis.prefs : globalThis.kept[k]), setShared = (k, v) => { globalThis.kept[k] = v; }, layoutOptions = () => ({});`;
@@ -143,6 +143,18 @@ globalThis.ran = [];
 post({ title: "omp finished", level: "info", action: focus });
 closeAnswered();
 check("a newer notice in its place is left alone", asking().length === 0 && drops() === "");
+globalThis.platform = "macos";
+globalThis.terms = says("blocked");
+await new Promise((done) => setTimeout(done, 200));
+globalThis.ran = [];
+post(ask);
+globalThis.terms = says("working");
+const from = Date.now() / 1000;
+closeAnswered();
+const [, mac] = globalThis.ran.at(-1);
+check("macos: it is taken back by its terminal, up to that moment", mac.slice(0, 3).join() === "/app/mods/dactyl-toast/notify-mac.sh,--drop,t1"
+  && Number(mac[3]) >= from && Number(mac[3]) <= Date.now() / 1000);
+globalThis.platform = undefined;
 globalThis.missing = false;
 await findDesktop();
 check("installing notify-send is noticed at the next start", !noDesktop());
@@ -198,6 +210,11 @@ const onMac = (code) => {
 };
 const posted = `post|t1|-title|a "q"|${home}|t1|`;
 check("macos: Dactyl's own app shows it and knows the terminal", onMac(0) === posted);
+writeFileSync(join(home, "ran"), "");
+spawnSync("sh", [macScript, "--drop", "t1", "12.5"], { env: { PATH: `${home}:${process.env.PATH}`, XDG_DATA_HOME: join(home, "share") } });
+check("macos: a drop asks Dactyl's app to remove it", readFileSync(join(home, "ran"), "utf8") === "remove|t1|12.5|");
+rmSync(join(home, "share"), { recursive: true });
+check("macos: and does nothing without that app", spawnSync("sh", [macScript, "--drop", "t1", "12.5"], { env: { PATH: `${home}:${process.env.PATH}`, XDG_DATA_HOME: join(home, "share") } }).status === 0);
 check("macos: osascript shows it when that fails", onMac(1).startsWith(`${posted}osascript|-e|`) && onMac(1).endsWith('|--|-title|a "q"|'));
 check("macos: and when that app is not there", onMac(null).startsWith("osascript|-e|"));
 check("macos: a person who said no sees nothing, and the script tells", onMac(3) === posted && ended === 3, ended);

@@ -81,7 +81,7 @@ export default class DactylToast extends View {
       closeOverlay(p.overlay);
       return;
     }
-    if (about && !onMac()) asksOutside(about, Boolean(asks));
+    if (about) asksOutside(about, Boolean(asks));
     const body = [p.body, said(p)].filter(Boolean).join("\n");
     desktop({ title: p.title ?? "Dactyl", body, level: p.level ?? "" }, noticeOf(p, null).act ? null : p.action).catch(() => {});
     closeOverlay(p.overlay);

@@ -173,6 +173,7 @@ curl -fsSL https://get.dactyl.fly | sh
 - what stands in for the linux parts
   - ports: `lsof` and `netstat`
   - desktop notifications: the notifier. a click brings the window forward and goes to the terminal that sent it
+    - a notice about a question is taken back once the question is over
     - macos asks whether Dactyl may notify. after "don't allow" nothing is shown
     - it may ask again after an update that changes the notifier, because its signature changes with it
     - `osascript` shows them when the notifier is missing or fails, and until that question is answered. the first one waits 30 seconds for the answer. macos files those under script editor, and a click on one does not go to the terminal
