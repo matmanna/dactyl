@@ -78,7 +78,11 @@ check("a failed command leaves the link to the caller", (await openInBrowser("ba
 reset();
 world.reply = { open: "pane", argv: ["/usr/bin/surf"], title: "surf" };
 check("open browser starts the chosen program where it is asked to", (await startBrowser({ place: "tab" })) === null
-  && world.calls[0].endsWith("open --among=") && world.ran[0][0] === "tab.new" && world.ran[0][1].argv[0] === "/usr/bin/surf", world);
+  && world.calls[0].endsWith("open --among=") && world.calls[1].endsWith("window new -s s --shell none --cwd /h --focus -- /usr/bin/surf") && !world.ran.length, world);
+reset();
+world.reply = { open: "pane", argv: ["/usr/bin/surf"], title: "surf" };
+await startBrowser({ pane: "p1" });
+check("a split is the window's, which starts no shell for it", world.ran[0][0] === "pane.split" && world.calls.length === 1, world);
 
 const cx = { write_to_clipboard: (text) => world.copied.push(text) };
 reset();

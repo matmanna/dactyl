@@ -835,11 +835,13 @@ def session_view(s):
 def cmd_session_new(ctx, opts, pos, command):
     if len(pos) > 1:
         raise Fail(USAGE, "rex: new takes at most one LABEL")
-    label = pos[0] if pos else f"{random.choice(ADJECTIVES)}-{random.choice(NOUNS)}"
+    label = pos[0] if pos else None if opts.get("unnamed") else f"{random.choice(ADJECTIVES)}-{random.choice(NOUNS)}"
     space, tab = new_id("sp"), new_id("tb")
     rec = spawn(ctx, opts, command, space, tab, session_label=label, window_label=opts.get("window"))
     name_in_window(ctx, "space.rename", space, label)
     name_in_window(ctx, "tab.rename", tab, opts.get("window"))
+    if opts.get("focus"):
+        focus_new(ctx, opts, rec["address"], space)
     result = {"session_id": "session:" + space, "label": label, "window_id": "window:" + tab,
               "block_ids": ["block:" + rec["address"]]}
     emit_json(result) if opts.get("json") else emit(result["session_id"])
@@ -4160,7 +4162,7 @@ CREATE = spec(PLACE, TERM, "--label= --focus! --json! --wait!")
 MACHINE_LAYOUT = {("window", "move"), ("window", "join"), ("window", "restore"), ("window", "inspect"), ("block", "part")}
 
 COMMANDS = {
-    ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
+    ("session", "new"): (cmd_session_new, spec(TERM, "--window= --json! --focus! --unnamed!"), "[LABEL] [-- COMMAND...]", "start a session with one window and one terminal"),
     ("session", "ls"): (cmd_session_ls, spec(LIST), "", "list sessions"),
     ("session", "inspect"): (cmd_session_inspect, spec("--json!"), "[SESSION]", "show one session and its windows"),
     ("session", "rename"): (cmd_session_rename, {}, "[SESSION] LABEL", "give a session a new label"),

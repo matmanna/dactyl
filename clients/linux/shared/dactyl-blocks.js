@@ -114,6 +114,14 @@ export function targetFor(panes, spaces, { pane: wanted, space: inSpace, place }
 // the key for a new session makes it on the machine in view
 export const keyIsHere = (spaces) => !spaces.find((s) => s.active)?.machine;
 
+// the window runs what it puts in a tab or a session through the login shell, whose startup files can take the
+// terminal over, so dactyl starts those itself. null for a split, which the window starts without a shell
+export function directArgs(place, argv, { space, pane }, folder) {
+  if (place !== "session" && space && place !== "tab" && pane) return null;
+  const where = place === "session" || !space ? ["session", "new", "--unnamed"] : ["window", "new", "-s", space.id];
+  return [...where, "--shell", "none", "--cwd", pane?.cwd || folder, "--focus", "--", ...argv];
+}
+
 // the window starts the terminal itself, so it never has to take in a layout written by someone else
 export function placeCommand(place, argv, { space, pane }) {
   // without a machine the window uses the one in view, and blocks run on this one

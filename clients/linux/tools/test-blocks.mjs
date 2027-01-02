@@ -1,5 +1,5 @@
 // run: node clients/linux/tools/test-blocks.mjs
-import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
+import { parseBlocks, refusal, restartable, restartArgs, printArgs, blockRows, targetFor, placeCommand, directArgs, parseProblem, editorArgs, shortReason } from "../shared/dactyl-blocks.js";
 import { fieldsOf, initialValues, checkValues, fullPath, choiceName } from "../shared/dactyl-blockform.js";
 import { eq, fakeHost, finish } from "./harness.mjs";
 
@@ -101,6 +101,12 @@ eq("split down", placeCommand("down", ["x"], to), ["pane.split", { direction: "d
 eq("new tab", placeCommand("tab", ["x"], to), ["tab.new", { space: "s1", argv: ["x"] }]);
 eq("with no session, a new one", placeCommand("right", ["x"], targetFor([], [])), ["space.new", { argv: ["x"] }]);
 eq("a session with nothing to split gets a tab", placeCommand("right", ["x"], { space: { id: "s1" }, pane: null }), ["tab.new", { space: "s1", argv: ["x"] }]);
+
+const direct = (place, where) => directArgs(place, ["x"], where, "/h");
+eq("a split needs no help", [direct("right", to), direct("down", to)], [null, null]);
+eq("a tab is started by dactyl, in the focused pane's folder", direct("tab", { space: { id: "s1" }, pane: { pane: "2", cwd: "/w" } }), ["window", "new", "-s", "s1", "--shell", "none", "--cwd", "/w", "--focus", "--", "x"]);
+eq("and a session", direct("session", targetFor(panes, spaces, { place: "session" })), ["session", "new", "--unnamed", "--shell", "none", "--cwd", "/h", "--focus", "--", "x"]);
+eq("as is the first one", direct("right", targetFor([], [])).slice(0, 3), ["session", "new", "--unnamed"]);
 
 const wanting = { flavor: "x", title: "Log", fields: [
   { name: "level", label: "Level", kind: "choice", choices: ["info", "warning"], required: true },
