@@ -172,35 +172,10 @@ export function Mascot({ size = 160, label = 'Dactyl, a small pterodactyl' }: { 
 
 const CHEST = 'M0 56L41 55.5C42.4 59 43 64 43 70L0 70Z';
 const HEART = 'M48 75C42.5 71 37.5 66.8 37.5 61.8C37.5 58.2 40.2 55.8 43.2 55.8C45.3 55.8 47.1 57 48 58.9C48.9 57 50.7 55.8 52.8 55.8C55.8 55.8 58.5 58.2 58.5 61.8C58.5 66.8 53.5 71 48 75Z';
-const SMILE = 'M49.5 39C47 39.8 44.6 40.1 42.9 38C43.5 40.4 45.6 41.7 49.5 41.4Z';
-// the logo's hand: an arm that narrows, and three fingers at its end
-const ARM = {
-  sleeve: 'M12 50.5C17 51 20 55.6 25.2 55C26.9 54.8 27.9 56.1 27.2 57.5C25.3 61 19 63.4 12 62.5Z',
-  fingers: [[27.7, 53.9, 40], [29.1, 55.1, 75], [29.2, 56.9, 108]],
-};
-const FAR_ARM = {
-  sleeve: 'M42.9 48.6C45.6 49.6 45.9 53.6 43.6 56.4C41.7 58.8 39.3 60 37.5 59.7C36 59.4 35.8 57.7 37 56.9C39.2 55.4 39.7 53.4 40.1 50.9C40.4 49 41.6 48.1 42.9 48.6Z',
-  fingers: [[36, 56.1, -45], [34.8, 57.5, -82], [35.3, 59.2, -118]],
-};
+const ARM = 'M26 52C32 52.5 37.6 57.5 39.6 62.4C41 65.2 42.6 66.6 45 67.2C46.7 67.4 47.1 68.6 46.4 69.5C47.3 70.2 47 71.5 45.8 71.9C46 73 45 73.8 43.8 73.6C36.5 72.8 29.5 68.5 24 60Z';
 
-function Arm({ arm, className, shadow }: { arm: typeof ARM; className: string; shadow: string }) {
-  const shape = (
-    <>
-      <path d={arm.sleeve} />
-      {arm.fingers.map(([x, y, turn]) => (
-        <ellipse key={turn} cx={x} cy={y} rx=".95" ry="1.65" transform={`rotate(${turn} ${x} ${y})`} />
-      ))}
-    </>
-  );
-  return (
-    <g className={className}>
-      <g filter={`url(#${shadow})`} transform="translate(.1 .35)" fill="#1B2A8C" fillOpacity=".5">
-        {shape}
-      </g>
-      {shape}
-    </g>
-  );
-}
+const SMILE = 'M48.5 39.3C47.2 39.8 45.9 39.7 44.9 38.8C45.3 40.3 46.6 41.4 48.5 41.3Z';
+const FAR_ARM = 'M62 61C60 59 57.5 60.2 56.6 62.2C55.4 65 53.6 66.6 51 67.2C49.3 67.4 48.9 68.6 49.6 69.5C48.7 70.2 49 71.5 50.2 71.9C50 73 51 73.8 52.2 73.6C57.5 72.8 61.5 69.5 63 65C63.4 63.4 63.1 62 62 61Z';
 
 // looks out from an edge with a heart in its arms
 export function Peek() {
@@ -222,13 +197,20 @@ export function Peek() {
           <stop offset="0" stopColor="#FF8095" />
           <stop offset="1" stopColor="#EE3F62" />
         </linearGradient>
-        <linearGradient id={`${id}a`} x1="0" y1="49" x2="0" y2="63" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}a`} x1="0" y1="58" x2="0" y2="76" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#fff" />
           <stop offset="1" stopColor="#F1EDFF" />
         </linearGradient>
-        <filter id={`${id}s`} x="8" y="40" width="50" height="35" filterUnits="userSpaceOnUse">
-          <feGaussianBlur stdDeviation=".75" />
+        <filter id={`${id}s`} x="10" y="40" width="70" height="50" filterUnits="userSpaceOnUse">
+          <feGaussianBlur stdDeviation=".95" />
         </filter>
+        <linearGradient id={`${id}f`} x1="26" y1="57" x2="38" y2="63" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#000" />
+          <stop offset="1" stopColor="#fff" />
+        </linearGradient>
+        <mask id={`${id}j`} maskUnits="userSpaceOnUse" x="10" y="40" width="50" height="50">
+          <rect x="10" y="40" width="50" height="50" fill={`url(#${id}f)`} />
+        </mask>
       </defs>
       <g fill={`url(#${id}w)`}>
         <path d={CHEST} />
@@ -238,13 +220,23 @@ export function Peek() {
           <path d={SMILE} fill="#4A5BD6" />
           <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
         </g>
-        <g transform="translate(31.5 54.1) scale(.78) translate(-48 -65.4)">
-          <path className="dx-peek-heart" d={HEART} fill={`url(#${id}h)`} />
+        <g transform="translate(31.5 54.9) scale(.78) translate(-48 -65.4)">
+          <g transform="translate(0 -1.5)">
+            <path className="dx-peek-heart" d={HEART} fill={`url(#${id}h)`} />
+          </g>
+          <g transform="translate(2.3 2.3)">
+            <g className="dx-peek-far">
+              <path d={FAR_ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
+              <path d={FAR_ARM} fill={`url(#${id}a)`} />
+            </g>
+          </g>
+          <g mask={`url(#${id}j)`} transform="translate(-1.9 2.3)">
+            <g className="dx-peek-arm">
+              <path d={ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
+              <path d={ARM} fill={`url(#${id}a)`} />
+            </g>
+          </g>
         </g>
-      </g>
-      <g fill={`url(#${id}a)`}>
-        <Arm arm={FAR_ARM} className="dx-peek-far" shadow={`${id}s`} />
-        <Arm arm={ARM} className="dx-peek-arm" shadow={`${id}s`} />
       </g>
     </svg>
   );
