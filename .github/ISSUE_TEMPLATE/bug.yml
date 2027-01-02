@@ -1,6 +1,5 @@
 name: bug
 description: something does not work
-labels: [bug]
 body:
   - type: textarea
     id: what

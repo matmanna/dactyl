@@ -1,6 +1,5 @@
 name: feature
 description: something dactyl should do
-labels: [enhancement]
 body:
   - type: textarea
     id: problem
