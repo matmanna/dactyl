@@ -182,6 +182,7 @@ a session per git branch, so two agents do not edit the same files. <Keys>ctrl-a
   - Worktrunk's hooks are not run. use `wt switch` when a repository's hooks have to run
   - if `wt` is missing, fails, takes more than 8 seconds or gives no full path, dactyl says so and makes nothing
   - refused: a branch name with quotes, braces or backslashes, and the default branch, which Worktrunk keeps in the repository's own folder
+  - asking contacts no remote and leaves the repository's config as it was. with a remote but no `origin/HEAD`, `wt` may then take another branch for the default. `git remote set-head origin --auto` settles it
   - on a remote machine it is that machine's `wt`, with that machine's config. not offered on windows
   - `wt` is looked for on the window's `PATH`, then your login shell's, then the usual homebrew, cargo, nix and `~/.local/bin` folders
   - config variables set only in your shell, such as `WORKTRUNK_CONFIG_PATH`, do not reach a window started from the desktop

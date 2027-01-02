@@ -1062,6 +1062,16 @@ def check_removable(trees, tree, with_branch):
         raise Fail(FAILED, f'rex: "{branch}" is in use in another worktree; without --branch the branch stays')
 
 
+def worktrunk_why(text):
+    """worktrunk marks the error with a cross, and can warn first in words that read as if it went on"""
+    lines = [l.strip() for l in re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines() if l.strip()]
+    if not lines:
+        return ""
+    at = next((i for i, l in enumerate(lines) if l.startswith("\u2717")), 0)
+    line = re.sub(r"^Failed to expand eval: (invalid operation: )?", "", re.sub(r"^[^\w(]+", "", lines[at]))
+    return f"{line}: {lines[at + 1]}" if line == "Failed to load config" and len(lines) > at + 1 else line
+
+
 def worktrunk_folder(main, branch):
     """asks the person's worktrunk, as the window does (dactyl-worktrunk.js). it evaluates a template and makes nothing"""
     nothing = ", so nothing was made"
@@ -1079,6 +1089,9 @@ def worktrunk_folder(main, branch):
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "",
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false"}
     template = "{{ expected_worktree_path_of_branch('%s') }}" % branch
+    # it writes the default branch it worked out into the repository's config. kept from reaching the remote, it can guess
+    # that wrong, and would go on believing it, so what was not there before is taken out again
+    absent = git(["config", "--local", "--get", "worktrunk.default-branch"], check=False).returncode == 1
     try:
         r = subprocess.run([wt, "step", "eval", "--format", "json", template], env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, errors="replace", timeout=8)
@@ -1086,8 +1099,11 @@ def worktrunk_folder(main, branch):
         raise Fail(FAILED, "rex: Worktrunk did not answer within 8 seconds" + nothing)
     except OSError as e:
         raise Fail(FAILED, f"rex: Worktrunk could not be started: {e.strerror}" + nothing)
+    finally:
+        if absent:
+            git(["config", "--local", "--unset", "worktrunk.default-branch"], check=False)
     if r.returncode != 0:
-        raise Fail(FAILED, "rex: Worktrunk failed" + nothing + ": " + (r.stderr.strip() or f"code {r.returncode}"))
+        raise Fail(FAILED, "rex: Worktrunk failed" + nothing + ": " + (worktrunk_why(r.stderr) or f"code {r.returncode}"))
     try:
         path = json.loads(r.stdout)["result"]
     except (ValueError, KeyError, TypeError):

@@ -780,8 +780,9 @@ for (const [system, marks] of [["x11", {}], ["wayland", { is_held: true }]]) {
 [ "$1 $2 $3 $4" = "step eval --format json" ] || exit 2
 printf '%s\\n' "$5" >>"$HOME/asked"
 name=\${5#*"('"}; name=$(printf %s "\${name%"')"*}" | tr / -)
+git config --local --get worktrunk.default-branch >/dev/null || git config --local worktrunk.default-branch guessed
 case $(cat "$HOME/mode" 2>/dev/null) in
-  fail) printf '\\033[31m\\342\\234\\227\\033[0m Failed to read the config\\nhint: fix it\\n' >&2; exit 1 ;;
+  fail) printf '\\342\\226\\262 User config failed to parse, skipping\\n\\033[31m\\342\\234\\227\\033[0m Failed to read the config\\nhint: fix it\\n' >&2; exit 1 ;;
   relative) result=trees/$name ;;
   *) result=$HOME/central/shop/$name ;;
 esac
@@ -806,6 +807,8 @@ printf '{"name":"eval","template":"t","result":"%s"}\\n' "$result"
   check("the folder it names is shown before anything is made", under(d) === "~/central/shop/feat-cart" && !existsSync(central("feat-cart")), under(d));
   await d.key("enter");
   check("and that is where the worktree goes", existsSync(central("feat-cart")) && branches(at).includes("feat/cart") && state.ran.at(-1)[1].folder === central("feat-cart"), state.ran.at(-1));
+  const cached = () => sh("git", ["config", "--local", "--get", "worktrunk.default-branch"], at).stdout.trim();
+  check("asking leaves no default branch behind in the repository's config", cached() === "", cached());
   check("asked once, with the name in the template's quotes", JSON.stringify(asked()) === JSON.stringify(["{{ expected_worktree_path_of_branch('feat/cart') }}"]), asked());
 
   session("s1", "feat/cart", central("feat-cart"));
@@ -837,6 +840,10 @@ printf '{"name":"eval","template":"t","result":"%s"}\\n' "$result"
   check("worktrunk never saw those", asked().length === before, asked().slice(before));
   mode("fail");
   await nothing("sage", "worktrunk fails", "Worktrunk: Failed to read the config");
+  check("and a failed asking leaves none either", cached() === "", cached());
+  G(at, "config", "worktrunk.default-branch", "theirs");
+  await nothing("basil", "their own cached default branch", "Worktrunk: Failed to read the config");
+  check("one that was there stays", cached() === "theirs", cached());
   mode("relative");
   await nothing("sage", "a relative path", "did not give a full path: trees/sage");
   mode("");
