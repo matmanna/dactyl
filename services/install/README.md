@@ -98,7 +98,7 @@ curl -fsSL https://get.dactyl.fly | sh
     - `sign` and `deploy` use the github environment `release`
     - zig is downloaded and checked against the sha256 in the workflow: a new `ZIG_VERSION` needs new ones
   - when `core/` and `release.yml` are the same as in the release before it, that release's dactyl-core builds are checked against its signature and used again instead of built
-  - a tag with a `-` in it becomes a prerelease
+  - every release becomes the latest one on GitHub, betas too
   - it needs the `RELEASE_SIGNING_KEY` secret (the private half of `release-key.pub`, an ssh ed25519 key), the `RELEASE_GPG_KEY` secret (see [packaging](../../packaging/README.md)), the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable
   - without the Cloudflare pair it warns and skips the deploy; the files stay in the run's `releases` artifact
   - a manual run of the workflow on a branch builds the files, signs nothing and publishes nothing
