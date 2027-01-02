@@ -318,6 +318,21 @@ for (const [name, late] of [["with its session still there", false], ["whose ses
   eq(`a page left open ${name}: a terminal`, spacesNow(), [["~", ["terminal"]]]);
 }
 
+// another layout starts the top bar again in the same window, with the page open
+{
+  const { welcomeOnce } = await fakeHost()("dactyl-welcome.js");
+  reset([], { shared: { layout: "dactyl", "dactyl.first_run": false } });
+  newSpace("Welcome");
+  eq("a later start: not a first one", welcomeOnce(cx), false);
+  COMMANDS["tab.new"]({ mod: WELCOME });
+  world.shared["dactyl.welcome.open"] = true;
+  const open = spacesNow();
+  world.shared.layout = "dactyl-glass";
+  eq("nor after a switch of layouts", welcomeOnce(cx), false);
+  await pass(3000);
+  eq("and the page stays", spacesNow(), open);
+}
+
 // what someone else opens while the page comes and goes stays
 const makeSpace = COMMANDS["space.new"];
 reset();

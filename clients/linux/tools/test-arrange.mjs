@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fakeHost } from "./harness.mjs";
 
 const here = new URL("..", import.meta.url).pathname;
-const { arranged, followOptions, LAYOUTS } = await fakeHost({})("dactyl-arrange.js");
+const { arranged, followOptions, matchSidebar, sidebarChoice, LAYOUTS } = await fakeHost({})("dactyl-arrange.js");
 
 let bad = 0;
 const check = (name, ok) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
@@ -58,5 +58,23 @@ check("with nothing remembered the shipped state stands", updated(undefined) ===
   check("a move while the sidebar slides keeps the widths it will have", node(set[0], "sidebar").size.px === 310 && !node(set[0], "sheet").size);
   node(tree, "sheet-left-margin").hidden = undefined;
   check("a part that is not hidden needs no word for it", arranged(tree, { side: "right", bar: "top" }) === null);
+}
+// the shortcut moves the sidebar and leaves the option alone, so the choice shown comes from the window
+{
+  const tree = JSON.parse(readFileSync(`${here}layout/dactyl.json`, "utf8"));
+  const ran = [];
+  Object.assign(globalThis.H, { layout: () => tree, shared: () => undefined, run: (name) => ran.push(name) });
+  const side = node(tree, "sidebar");
+  side.hidden = false;
+  check("opened by its shortcut, the sidebar counts as left", sidebarChoice({ sidebar: "hidden" }) === "left");
+  check("or right, where it was put", sidebarChoice({ sidebar: "right" }) === "right");
+  matchSidebar("left");
+  check("a choice that is already so runs nothing", ran.length === 0);
+  matchSidebar("hidden");
+  check("Hidden hides it although the option says so already", ran.join() === "layout.hide");
+  side.hidden = true;
+  check("closed by its shortcut, it counts as hidden", sidebarChoice({ sidebar: "right" }) === "hidden");
+  matchSidebar("right");
+  check("and Right shows it again", ran.join() === "layout.hide,layout.show");
 }
 process.exit(bad ? 1 : 0);

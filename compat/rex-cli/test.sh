@@ -1618,13 +1618,13 @@ eq "nor one to a position in its own session" "$(R window move -s spare solo --t
 R api call doc.get '{"name":"herdr-app"}' | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-d["value"]["spaces"].append({"id": "sppages", "name": "pages", "folder": "/", "machine": None, "tabs": [{"id": "tbpages", "name": "set", "root": {"id": "tbpages", "type": "row", "children": [{"id": "pm1", "type": "block", "content": {"mod": "dactyl-settings"}}]}}]})
+d["value"]["spaces"].append({"id": "sppages", "name": "leaflets", "folder": "/", "machine": None, "tabs": [{"id": "tbpages", "name": "set", "root": {"id": "tbpages", "type": "row", "children": [{"id": "pm1", "type": "block", "content": {"mod": "dactyl-settings"}}]}}]})
 print(json.dumps({"name": "herdr-app", "value": d["value"], "version": d["version"]}))' >"$D/pages.json"
 R api call doc.set "$(cat "$D/pages.json")" >/dev/null
-UNDO="$(R block part "$SC" --to pages --json)"
+UNDO="$(R block part "$SC" --to leaflets --json)"
 eq "--to finds a session with only pages by its name" "$(in_session "$SC")" "sppages"
 eq "window restore --json names no session while one is left" "$(echo "$UNDO" | R window restore --json)" '{"closed_sessions":[]}'
-UNDO="$(R window move -s spare solo --to pages --json)"
+UNDO="$(R window move -s spare solo --to leaflets --json)"
 R api call doc.get '{"name":"herdr-app"}' | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
@@ -1632,7 +1632,7 @@ for s in d["value"]["spaces"]:
     s["tabs"] = [t for t in s["tabs"] if t["id"] != "tbpages"]
 print(json.dumps({"name": "herdr-app", "value": d["value"], "version": d["version"]}))' >"$D/pages.json"
 R api call doc.set "$(cat "$D/pages.json")" >/dev/null
-eq "and names one that closes" "$(echo "$UNDO" | R window restore --json)" '{"closed_sessions":["pages"]}'
+eq "and names one that closes" "$(echo "$UNDO" | R window restore --json)" '{"closed_sessions":["leaflets"]}'
 
 # runs a command just before the layout is first read for a change
 cat >"$D/late.py" <<'EOF'
@@ -1996,7 +1996,8 @@ G -C "$WD/shop" worktree add -q -f "$W/second" used
 G -C "$W/second" bisect start used main >/dev/null
 has "worktree rm --branch of one being bisected" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
 G -C "$W/second" bisect reset >/dev/null 2>&1
-G -C "$W/second" -c sequence.editor="sed -i.old 1ibreak" rebase -q -i main >/dev/null 2>&1
+printf '%s\n' '#!/bin/sh' '{ echo break; cat "$1"; } >"$1.new" && mv "$1.new" "$1"' >"$D/bin/break-first"; chmod +x "$D/bin/break-first"
+G -C "$W/second" -c sequence.editor="$D/bin/break-first" rebase -q -i main >/dev/null 2>&1
 eq "a rebase is under way" "$(G -C "$W/second" branch --show-current)$(cat "$(G -C "$W/second" rev-parse --git-path rebase-merge/head-name)")" "refs/heads/used"
 has "worktree rm --branch of one being rebased" "$(RW rm --branch used 2>&1)" '"used" is in use in another worktree'
 eq "the worktree stays too" "$(ls -d "$W/used")" "$W/used"

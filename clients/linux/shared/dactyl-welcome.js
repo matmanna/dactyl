@@ -12,13 +12,14 @@ export const LAND = "dactyl.welcome.icon";
 export const HEADER = 33;
 
 const NAME = "Welcome";
-const RUN = "dactyl.welcome.run";
 // set while the page is open, so that the next start knows it was left in the middle. "alone" when a session was made for it
 const OPEN = "dactyl.welcome.open";
 // the session that was made for the page
 const MADE = "dactyl.welcome.made";
 export const LONGEST = 6000;
 
+// these last as long as the window, also through a switch of layouts, which window.sessionStorage does not
+let started = false;
 let greeted = false;
 
 const mine = () => panes().filter((p) => p.mod === WELCOME);
@@ -118,8 +119,8 @@ async function leftOpen(cx) {
 export function welcomeOnce(cx) {
   if (greeted) return true;
   if (checking()) return false;
-  const again = globalThis.window?.sessionStorage?.getItem(RUN);
-  globalThis.window?.sessionStorage?.setItem(RUN, "1");
+  const again = started;
+  started = true;
   if (shared("dactyl.first_run") !== true) {
     if (!again && shared(OPEN)) cx.spawn(leftOpen);
     return false;

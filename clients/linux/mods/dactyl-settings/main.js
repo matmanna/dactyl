@@ -7,7 +7,7 @@ import {
 import { newField, field } from "./dactyl-field.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
 import { editJson } from "./dactyl-save.js";
-import { LAYOUTS } from "./dactyl-arrange.js";
+import { LAYOUTS, matchSidebar, sidebarChoice } from "./dactyl-arrange.js";
 import { switchControl } from "./dactyl-switch.js";
 import { Appear } from "./dactyl-motion.js";
 import { Elastic } from "./dactyl-scroll.js";
@@ -174,6 +174,7 @@ export default class DactylSettings extends View {
   }
 
   setOption(cx, key, value) {
+    if (key === "sidebar") matchSidebar(value);
     const now = shared("layout");
     for (const name of LAYOUTS.includes(now) ? LAYOUTS : [now]) this.save(cx, `layouts.${name}.${key}`, value);
   }
@@ -231,7 +232,7 @@ export default class DactylSettings extends View {
       const spec = options[id];
       if (spec?.kind !== "choice") return;
       const list = spec.choices.map((c) => ({ value: c.value, label: OPTION_WORDS[c.value] ?? c.label }));
-      add(section, id, spec.label, seg(active[id], list, (cx, v) => this.setOption(cx, id, v)), { words });
+      add(section, id, spec.label, seg(id === "sidebar" ? sidebarChoice(active) : active[id], list, (cx, v) => this.setOption(cx, id, v)), { words });
     };
 
     add("appearance", "appearance", "Light or dark", seg(this.read("appearance", "system"),
