@@ -40,6 +40,7 @@
     "Drag a pane by its header or its dots. On the top bar or the sidebar it becomes a tab at the place that shows. Move tab to session and Move pane to session in the menus and the command palette move one without dragging.",
     "Buttons, text fields and popups look and behave the same everywhere. Tab and Shift+Tab move through dialogs, menus and the command palette, and a click on Esc in the corner of a popup does what the key does.",
     "Right-click the sidebar's + to start a new session with a terminal or a block.",
+    "A session in a git worktree sits under its repository's session in the sidebar, wherever the worktree's folder is.",
     "Settings and other long lists have a scrollbar, and icon buttons show their name and shortcut.",
     "After a reboot, browser panes come back with the tabs that were open. Their addresses are saved without what looks like a login or a key. Blocks from Lua files and plugins, such as a board, come back in their pane instead of as a plain shell.",
     "Pi and oh-my-pi work with nothing to set up: their state shows in the sidebar, each session comes back after a restart, and you can send them text and pictures.",

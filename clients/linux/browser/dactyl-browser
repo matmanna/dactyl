@@ -343,7 +343,7 @@ class Browser:
 
     def measure(self):
         rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
-        self.rows, self.cols = max(rows, 3), max(cols, 12)
+        self.rows, self.cols = max(rows, 1), max(cols, 12)
         self.write(b"\x1b[16t\x1b[14t")
 
     @property
@@ -352,7 +352,12 @@ class Browser:
 
     @property
     def top(self):
-        return 2 if len(self.tabs) > 1 else 1
+        return 2 if len(self.tabs) > 1 and self.rows > 1 else 1
+
+    @property
+    def paged(self):
+        """whether there is a row under the toolbar for the page"""
+        return self.rows > self.top
 
     @property
     def scale(self):
@@ -375,7 +380,7 @@ class Browser:
     def page_size(self):
         """the page's part of the terminal: cells across, cells down, pixels across, pixels down"""
         cw, ch = self.cell
-        rows = self.rows - self.top
+        rows = max(self.rows - self.top, 1)
         return self.cols, rows, self.cols * cw, rows * ch - self.gap
 
     # chromium
@@ -468,7 +473,7 @@ class Browser:
         """the page's own size follows the pane and the scale. how many pixels it is drawn with follows the zoom, and the page is not told"""
         _, _, w, h = self.page_size()
         s, k = self.scale, self.zoom
-        size = (max(int(w / s), 50), max(int(h / s), 50), s, k)
+        size = (max(int(w / s), 1), max(int(h / s), 1), s, k)
         if tab.sized == size:
             return
         tab.sized, self.sizing = size, time.monotonic()
@@ -1038,9 +1043,9 @@ class Browser:
             wanted[ENDS + 2, 1] = (self.top, filled[0] + 1, filled[1] - filled[0] - 1, 1, -1)
             wanted[ENDS + 1, 1] = (self.top, filled[1], 1, 1, -1)
         tab = self.tab
-        if self.pictures is False and self.cell:
+        if self.pictures is False and self.cell and self.paged:
             out.append(f"\x1b[{self.top + 2};3H\x1b[2m{termio.clip(NO_PICTURES, self.cols - 4)}\x1b[0m")
-        elif tab and tab.problem:
+        elif tab and tab.problem and self.paged:
             out += self.problem(tab.problem, wanted)
         elif self.pictures and self.rimmed and self.shown:
             wanted.update(self.edges())
@@ -1093,7 +1098,7 @@ class Browser:
         """a line over the page while it loads. chromium does not say how far it is, so the line slows as it goes"""
         tab = self.tab
         cells = 0
-        if tab and tab.loading and self.pictures and now - tab.began > 0.2:
+        if tab and tab.loading and self.pictures and self.paged and now - tab.began > 0.2:
             done = 0.85 * (now - tab.began) / (now - tab.began + 1.5)
             cells = max(round(self.cols * (max(done, 0.7) if tab.parsed else done)), 1)
         if cells == self.line:
@@ -1106,7 +1111,7 @@ class Browser:
     def paint(self):
         self.repaint = False
         tab = self.tab
-        if not self.picture or not self.cell or self.away or tab and tab.problem:
+        if not self.picture or not self.cell or not self.paged or self.away or tab and tab.problem:
             return
         cols, rows, _, _ = self.page_size()
         new = 2 if self.shown == 1 else 1

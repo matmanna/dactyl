@@ -201,7 +201,7 @@ def browser(**more):
     made.send = lambda method, params=None, tab=None, then=None: (sent.append(method), waits.update({method: then}))
     made.devtools = pane.devtools.Devtools(made)
     made.__dict__.update({"rate": 0, "using": 0.0, "looked": 0.0, "elsewhere": False, "owed": 0, "acked": 0.0, "due": 0.0, "one": False,
-                          "moving": 0, "last": None, "hidden": False, "away": False, "shot": False, "tools": SimpleNamespace(busy=False, now=None), "agent": None, "secret": "_x", "bg": None, "cell": None, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
+                          "moving": 0, "last": None, "hidden": False, "away": False, "shot": False, "tools": SimpleNamespace(busy=False, now=None), "agent": None, "secret": "_x", "bg": None, "cell": None, "rows": 24, "at": None, "redraw": False, "edit": None, "tabs": [], **more})
     return made
 
 
@@ -212,6 +212,30 @@ check("a page is asked for once chromium tells of pages", ("Page.navigate" in se
 waits["Page.enable"]({}, None)
 check("and then it is", (sent[-1], tab.frame), ("Page.navigate", "T1"))
 check("a reload before the page can be asked is refused", browser(tabs=[pane.Tab("T2")], at="T2").asked_to({"do": "reload"}, None), {"ok": False})
+
+
+def low(rows, **more):
+    """the program in a pane of that many rows"""
+    made = browser(cell=(8, 18), write=lambda data: wrote.append(data), **more)
+    kept, pane.fcntl.ioctl = pane.fcntl.ioctl, lambda *_: pane.struct.pack("HHHH", rows, 100, 0, 0)
+    try:
+        made.measure()
+    finally:
+        pane.fcntl.ioctl = kept
+    return made
+
+
+wrote, short = [], pane.Tab("T3")
+short.session = "S"
+check("the rows of a low pane are not rounded up", [low(1).rows, low(2).rows], [1, 2])
+asked = []
+made = low(3, tabs=[short], at="T3")
+made.send = lambda method, params=None, tab=None, then=None: asked.append(params)
+made.size(short)
+check("a low page is as high as its rows, so the picture is not squashed", asked[0]["height"], made.page_size()[3])
+wrote.clear()
+low(1, picture=b"x", shown=0, repaint=True, tabs=[short], at="T3").paint()
+check("a pane of one row is the toolbar alone, with no picture over it", [w for w in wrote if b"\x1b_G" in w], [])
 
 import base64  # noqa: E402
 import struct  # noqa: E402

@@ -1,5 +1,5 @@
 // the setups found on this computer as the rows of "Bring your setup", and what is ticked in them
-import { choicesOf, troubles } from "./dactyl-bring.js";
+import { choicesOf, troubles, amountOf } from "./dactyl-bring.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const listed = (names, all = names.length) => {
@@ -14,7 +14,7 @@ const ORDER = ["sessions", "config", "look", "keys", "plugins", "machines"];
 
 function detailOf(kind, items) {
   const [it] = items;
-  if (kind === "sessions") return it.ways ? `${it.count} running` : listed(it.names, it.left);
+  if (kind === "sessions") return it.ways ? `${it.count} running` : listed(it.names, it.left) + (it.terminals ? ` (${it.terminals} terminal${it.terminals === 1 ? "" : "s"})` : "");
   if (kind === "look") {
     const theme = items.find((i) => i.kind === "theme");
     const font = items.find((i) => i.kind === "settings");
@@ -38,7 +38,7 @@ function rowsOf(source) {
   }
   for (const [kind, row] of rows) {
     const items = source.items.filter((i) => row.ways[row.way].some((id) => id.split(":")[0] === i.id));
-    Object.assign(row, { id: `${source.id}.${kind}`, label: LABELS[kind], detail: detailOf(kind, items), count: items[0]?.left, items, state: "ready",
+    Object.assign(row, { id: `${source.id}.${kind}`, label: LABELS[kind], detail: detailOf(kind, items), count: items[0]?.left, terminals: items[0]?.terminals, items, state: "ready",
       colors: items.find((i) => i.kind === "theme")?.themes?.find((x) => x.background && x.foreground) });
   }
   for (const i of source.items) {
@@ -72,7 +72,7 @@ export function summaryOf(source) {
   const parts = [];
   for (const r of source.rows) {
     if (r.state === "used" ? r.kind !== "config" : !r.on || r.state !== "ready") continue;
-    if (r.kind === "sessions") parts.push(r.way === "live" ? `${r.count} live session${r.count === 1 ? "" : "s"}` : count(r.count, "session"));
+    if (r.kind === "sessions") parts.push(r.way === "live" ? `${r.count} live session${r.count === 1 ? "" : "s"}` : amountOf(r.count, r.terminals));
     else if (r.kind === "config") parts.push("keys and actions");
     else if (r.kind === "look") {
       const has = (kind) => r.items.some((i) => i.kind === kind);
@@ -90,12 +90,18 @@ export function planOf(sources) {
   return all.flatMap(({ row }) => row.ways[row.way].map((id) => ({ row, id })));
 }
 
+// the shells a plan of rows not yet copied would start
+export function shellsOf(plan) {
+  const rows = [...new Set(plan.map((p) => p.row))].filter((r) => r.kind === "sessions" && r.way === "copy");
+  return { sessions: rows.reduce((n, r) => n + (r.count ?? 0), 0), terminals: rows.reduce((n, r) => n + (r.terminals ?? 0), 0) };
+}
+
 // lines: what apply said for the ids of a row so far
 export function progressOf(row, lines, now) {
   const ids = row.ways?.[row.way] ?? [];
   const said = ids.map((id) => lines.get(id)).filter(Boolean);
   const wrong = troubles(said);
   if (ids.includes(now)) return { state: "working" };
-  if (!said.length) return null;
+  if (!said.length || said.some((l) => l.state === "stopped")) return null;
   return wrong.length ? { state: "failed", text: wrong.join(". ") } : { state: "done" };
 }

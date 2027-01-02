@@ -42,7 +42,8 @@ const drag = async (view, from, to) => {
   fire(byId(view(), from), "on_mouse_down", "left", held);
   fire(byId(view(), to), "on_mouse_move", held);
   const over = byId(view(), to);
-  const lit = { line: (over.kids ?? []).some((k) => last(k, "h") === 2), bg: calls(over, "bg").length > 0 };
+  const row = to.startsWith("space-") ? byId(view(), `session-${to.slice(6)}`) : null;
+  const lit = { line: (row?.kids ?? []).some((k) => last(k, "id") === "drop-line"), bg: calls(over, "bg").length > 0 };
   fire(byId(view(), to), "on_mouse_up", "left", held);
   await settle();
   return lit;
