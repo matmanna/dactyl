@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, run, settings, layoutOptions, shared, setShared } from "herdr";
-import { agentStates, lineOf, rowMark, workingDots } from "./dactyl-status.js";
+import { agentStates, consoleOf, lineOf, rowMark, workingDots } from "./dactyl-status.js";
 import { placedLabel as placed } from "./dactyl-icons.js";
 import { drawnPanes, drawnSpaces } from "./dactyl-once.js";
 import { scrollbar } from "./dactyl-scrollbar.js";
@@ -47,7 +47,8 @@ export function agentRows(agentList, paneList, spaceList) {
   const rows = agentStates(agentList).filter((x) => ORDER.includes(x.state)).map(({ state, report, agent: a }) => {
     const tab = tabs.get(a.tab);
     const msg = (report?.msg ?? "").split("\n", 1)[0].trim();
-    const want = state === "blocked" ? msg || WANT[report?.kind] || "needs input" : state === "failed" ? msg || "failed"
+    const command = consoleOf(report);
+    const want = command !== null ? lineOf(state, report) : state === "blocked" ? msg || WANT[report?.kind] || "needs input" : state === "failed" ? msg || "failed"
       : state === "done" || state === "idle" ? state : msg;
     const pane = paneList.find((p) => p.terminal === a.address);
     const name = a.pane_name || (tab && pane && placed(tab, pane)) || report?.title || (tab?.named ? tab.name : null) || a.space_name || "session";

@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, checking, settings, layoutOptions, shared, setShared } from "herdr";
+import { exec, checking, settings, layoutOptions, shared, setShared, notify } from "herdr";
 import { drawnTerminals } from "./dactyl-once.js";
+import { repeat } from "./dactyl-repeat.js";
 import { resting, during, duringSlow, STEPS } from "./dactyl-motion.js";
 
 let cache = { at: 0, map: new Map() };
@@ -23,9 +24,69 @@ export function reportOf(address) {
 
 const RANK = { blocked: 0, failed: 1, done: 2, working: 3, idle: 4 };
 
+const CONSOLE = "Console: ";
+
+// omp says it is blocked while a command in its bash tool's terminal seems to wait for keys.
+// the start of msg is the only sign that this is not a question
+export function consoleOf(report) {
+  if (report?.state !== "blocked" || report.app !== "omp" || report.kind !== "question" || !report.msg?.startsWith(CONSOLE)) return null;
+  return report.msg.slice(CONSOLE.length).split("\n", 1)[0].trim();
+}
+
+const AGENTS = ["omp", "pi", "claude", "codex", "opencode", "crush", "gemini", "bob"];
+// run like this an agent asks the person something itself
+const ADMIN = ["auth", "config", "install", "login", "logout", "mcp", "plugin", "setup", "uninstall", "update"];
+
+// an agent at work in that terminal reads keys the whole time, so its wait says nothing
+export function runsAgent(report) {
+  const command = consoleOf(report)?.replace(/^cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)\s*&&\s*/, "");
+  // with a second command in the line, that one may be what waits
+  if (!command || /[;&|]/.test(command.replace(/"(\\.|[^"\\])*"|'[^']*'/g, ""))) return false;
+  const words = command.split(/\s+/);
+  while (/^\w+=/.test(words[0] ?? "")) words.shift();
+  return AGENTS.includes(words[0]?.split("/").pop()) && !ADMIN.includes(words[1]);
+}
+
+// a wait for input is a guess that omp takes back by itself, so it is told about only once it has lasted
+export const LASTS = 10000;
+const HELD = "dactyl.notices.console";
+
+const held = () => (Array.isArray(shared(HELD)) ? shared(HELD) : []);
+
+// true while the notice about this terminal is not due. releaseHeld posts it again when it is
+export function holdNotice(notice, now = Date.now()) {
+  const address = notice.action?.args?.terminal;
+  const report = reportOf(address);
+  if (consoleOf(report) === null) return false;
+  if (runsAgent(report)) return true;
+  const was = held().find((h) => h.address === address && h.msg === report.msg);
+  if (was && now - was.at >= LASTS) return false;
+  if (!was) {
+    const { title, body, level, icon, action } = notice;
+    setShared(HELD, [...held().filter((h) => h.address !== address), { address, msg: report.msg, at: now, notice: { title, body, level, icon, action } }]);
+  }
+  return true;
+}
+
+export function releaseHeld(now = Date.now()) {
+  const list = held();
+  if (!list.length) return;
+  const still = list.filter((h) => reportOf(h.address)?.msg === h.msg && consoleOf(reportOf(h.address)) !== null);
+  const due = still.filter((h) => !h.posted && now - h.at >= LASTS);
+  if (still.length === list.length && !due.length) return;
+  setShared(HELD, still.map((h) => (due.includes(h) ? { ...h, posted: true } : h)));
+  for (const { notice } of due) notify({ title: notice.title ?? "Dactyl", body: notice.body ?? "", level: notice.level ?? "info", ...(notice.icon && { icon: notice.icon }), action: notice.action });
+}
+
+// also while the window is minimized, which is when a notice goes to the desktop
+export function watchHeld(cx) {
+  if (!checking()) repeat(cx, 1000, () => releaseHeld(), () => false);
+}
+
 // herdr's status plus the report's own word, so a reported error shows as failed
 export function stateOf(status, report) {
   if (report?.state === "error") return "failed";
+  if (status === "blocked" && runsAgent(report)) return "working";
   return status ?? null;
 }
 
@@ -38,6 +99,11 @@ const KIND = { permission: "Needs permission", question: "Has a question", auth:
 // one line saying what the agent wants or is doing, or "" when it said nothing
 export function lineOf(state, report) {
   const msg = (report?.msg ?? "").split("\n", 1)[0].trim();
+  const command = consoleOf(report);
+  if (command !== null) {
+    if (state === "blocked") return `Command waits for input: ${command}`;
+    if (state === "working") return `In a console: ${command}`;
+  }
   if (state === "blocked") {
     const kind = KIND[report?.kind] ?? "Needs input";
     return msg ? `${kind}: ${msg}` : kind;

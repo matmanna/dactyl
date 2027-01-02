@@ -38,6 +38,9 @@ app.panes = [pane("codex", { name: "Codex", key: "codex", agent: false }), pane(
 const rows = agentRows(app.agents, app.panes, spaces());
 eq("most urgent first, then working, idle and not known", rows.map((r) => r.state), ["blocked", "failed", "done", "working", "idle", "unknown"]);
 eq("what each wants", rows.map((r) => r.want), ["needs permission", "rate limit", "done", "running tests", "idle", "no status"]);
+const nested = (command) => agentRows([claude("blocked", { state: "blocked", kind: "question", app: "omp", msg: `Console: ${command}` })], [], spaces()).map((r) => [r.state, r.want]);
+eq("a command that waits for input, and an agent run by omp", [nested("sudo apt upgrade"), nested("omp --goal x")],
+  [[["blocked", "Command waits for input: sudo apt upgrade"]], [["working", "In a console: omp --goal x"]]]);
 eq("a plain terminal is not listed", rows.some((r) => r.address === "sh"), false);
 
 const draw = () => { app.panes = app.panes.slice(); return agentsList({}, size); };

@@ -30,7 +30,7 @@ import { whole } from "./dactyl-retry.js";
 import { drawnSpaces, drawnPanes } from "./dactyl-once.js";
 import { windowButtons } from "./dactyl-winbuttons.js";
 import { agentsList, AgentsSize, listSwapped, toggleInSidebar } from "./dactyl-agents-list.js";
-import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep } from "./dactyl-status.js";
+import { agentStates, mostUrgent, lineOf, indicator, rowMark, deckMark, badged, thisComputer, asleep, reportOf, runsAgent } from "./dactyl-status.js";
 
 const ROW_TILE = 24;
 const ROW_H = 36;
@@ -844,7 +844,7 @@ export default class DactylStudioSidebar extends View {
     if (activity) this.replies.wake(cx);
     if (activity) rows.splice(0, rows.length, ...activityCards(t, this, undefined, undefined, cx));
     // Footer: theme, spacer, search, activity
-    const blocked = agentList.filter((a) => a.status === "blocked").length;
+    const blocked = agentList.filter((a) => a.status === "blocked" && !runsAgent(reportOf(a.address))).length;
     const footBtn = (id, icon, name, action, badge, on) =>
       h_flex().id(id).size(32).items_center().justify_center().rounded(8).text_color(on ? t.foreground : t.muted).when(Boolean(on), (e) => e.bg(t.raised))
         .hover((s) => s.bg(t.hover).text_color(t.foreground))

@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, window, exec, appHome, checking, nextCommand, spaces, panes, agents, shared } from "herdr";
-import { reportOf, lineOf, stateOf, deckMark } from "./dactyl-status.js";
+import { reportOf, lineOf, stateOf, deckMark, holdNotice } from "./dactyl-status.js";
 import { deck, paneProgram, tabLabel, watchUserPrograms } from "./dactyl-icons.js";
 import { noticeOf, kindOf, wanted, MOVING } from "./dactyl-notice.js";
 import { keepMissed, noDesktop, asksOutside, noticeKey } from "./dactyl-missed.js";
@@ -57,7 +57,7 @@ export default class DactylToast extends View {
     this.away = Boolean(w) && !checking() && (!w.active || !w.visible);
     // Rex sessions arrive in a layout of their own while the welcome page is open
     const arriving = p.title === "Layout changed elsewhere" && panes().some((x) => x.mod === WELCOME);
-    if (!checking() && (arriving || !wanted(shared("dactyl.notify"), kind, this.away))) {
+    if (!checking() && (arriving || !wanted(shared("dactyl.notify"), kind, this.away) || (kind === "needs" && holdNotice(p)))) {
       this.hidden = true;
       closeOverlay(p.overlay);
       return;

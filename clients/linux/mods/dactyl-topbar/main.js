@@ -5,7 +5,7 @@ import { mismatched } from "./dactyl-look.js";
 import { settle, wanted } from "./dactyl-wear.js";
 import { TerminalColors } from "./dactyl-colors.js";
 import { deck, deckWidth, Recency, watchUserPrograms, tabLabel, tabTip, asBlock } from "./dactyl-icons.js";
-import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt } from "./dactyl-status.js";
+import { thisComputer, agentStates, mostUrgent, indicator, deckMark, badged, below, placeAt, watchHeld } from "./dactyl-status.js";
 import { closePopup, wasDismissed, forgetPopups } from "./dactyl-popup.js";
 import { watchTelemetry } from "./dactyl-telemetry.js";
 import { welcomeOnce, WelcomeWatch, covered } from "./dactyl-welcome.js";
@@ -163,6 +163,7 @@ export default class DactylTopbar extends View {
       watchTelemetry(cx, { ask: !first });
       watchUpdates(cx);
       watchMissed(cx);
+      watchHeld(cx);
       watchStar(cx);
       watchBlocks(cx);
       watchTransfers(cx);

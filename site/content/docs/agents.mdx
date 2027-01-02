@@ -178,6 +178,9 @@ both report their state over `OSC 7501` and how to reopen their session over `OS
 
 - Pi runs commands without asking. when one of its extensions asks, a yes or no shows as `Needs permission` and a choice as `Has a question`, unless the extension names the kind itself
 - oh-my-pi asks before it runs a tool only with another approval mode than its default, for example `omp --approval-mode always-ask`
+- oh-my-pi runs some commands in a console of its own. while one seems to wait for keys, its card says `Command waits for input` and the command, and a notification comes only after 10 seconds of it
+  - an agent run there, such as `omp --goal`, shows as working with no notification. what that agent asks is seen only in the pane
+  - the app's sound for `Sound when an agent needs you` still plays when the wait starts
 - text can be sent to oh-my-pi with one enter while its input has the default shape. with another shape the input cannot be read, and a second enter sends anyway
   - a text longer than its input can show, in a small pane for example, is typed there but not sent: press enter in the pane
 - a picture or a page element you send goes into the input. oh-my-pi attaches the picture; Pi gets its path, which its model opens

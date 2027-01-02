@@ -102,6 +102,9 @@ while True:
             status("blocked", "permission", "Allow tool: bash")
             draw()
             os.read(0, 1)
+        if said in ("sudo apt upgrade", "omp --goal x"):
+            status("blocked", "question", "Console: " + said)
+            os.read(0, 1)
         status("error", msg="no such model") if said == "fail" else status("done")
         draw("now the next one")
 '''
@@ -193,6 +196,15 @@ def try_agent(kind):
     state(first, "done")
     core("send", first, "fail", "--force")
     check(f"{kind} fails and says why", state(first, "error") and status(first)["msg"] == "no such model", status(first))
+
+    if kind == "omp":
+        listed = lambda: [(p["says"], p["can_answer"], p["can_reply"]) for p in json.loads(dactyl("prompts", "ls", "--json")[1])["prompts"]]
+        for command, want in (("sudo apt upgrade", [("Command waits for input: sudo apt upgrade", False, False)]), ("omp --goal x", [])):
+            core("send", first, command, "--force")
+            check(f"{command} shows its wait", state(first, "blocked") and status(first)["msg"] == "Console: " + command, status(first))
+            check(f"{command} in a console is listed as {want}", listed() == want, listed())
+            core("keys", first, "y")
+            state(first, "done")
 
     sessions = {name: f"{kind}-{json.loads(core('get', name))['pid']}" for name in (first, second)}
     core("server", "stop")
