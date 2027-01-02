@@ -177,6 +177,12 @@ const ARM = 'M26 52C32 52.5 37.6 57.5 39.6 62.4C41 65.2 42.6 66.6 45 67.2C46.7 6
 const SMILE = 'M48.5 39.3C47.2 39.8 45.9 39.7 44.9 38.8C45.3 40.3 46.6 41.4 48.5 41.3Z';
 const FAR_ARM = 'M62 61C60 59 57.5 60.2 56.6 62.2C55.4 65 53.6 66.6 51 67.2C49.3 67.4 48.9 68.6 49.6 69.5C48.7 70.2 49 71.5 50.2 71.9C50 73 51 73.8 52.2 73.6C57.5 72.8 61.5 69.5 63 65C63.4 63.4 63.1 62 62 61Z';
 
+const HELD = 'translate(0 -2.4)';
+const NEAR = 'translate(-2.8 -.4)';
+const FAR = 'translate(3.2 -.4)';
+// from the arms' coordinates back to the head and chest's, so an arm's underside takes the body's colour
+const CHEST_SPACE = 'translate(48 65.4) scale(1.2821) translate(-31.5 -54.9)';
+
 // looks out from an edge with a heart in its arms
 export function Peek() {
   const id = useId();
@@ -197,10 +203,19 @@ export function Peek() {
           <stop offset="0" stopColor="#FF8095" />
           <stop offset="1" stopColor="#EE3F62" />
         </linearGradient>
-        <linearGradient id={`${id}a`} x1="0" y1="58" x2="0" y2="76" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`${id}p`} href={`#${id}w`} gradientTransform={`translate(2.8 .4) ${CHEST_SPACE}`} />
+        <linearGradient id={`${id}q`} href={`#${id}w`} gradientTransform={`translate(-3.2 .4) ${CHEST_SPACE}`} />
+        <linearGradient id={`${id}n`} x1="36" y1="66" x2="33" y2="71" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#fff" />
-          <stop offset="1" stopColor="#F1EDFF" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
+        <linearGradient id={`${id}o`} x1="60" y1="66" x2="63" y2="71" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id={`${id}k`} transform={HELD}>
+          <path className="dx-peek-heart" d={HEART} />
+        </clipPath>
         <filter id={`${id}s`} x="10" y="40" width="70" height="50" filterUnits="userSpaceOnUse">
           <feGaussianBlur stdDeviation=".95" />
         </filter>
@@ -221,19 +236,34 @@ export function Peek() {
           <ellipse cx={EYE.x} cy={EYE.y} rx="3.4" ry="4.2" fill={`url(#${id}e)`} />
         </g>
         <g transform="translate(31.5 54.9) scale(.78) translate(-48 -65.4)">
-          <g transform="translate(0 -2.4)">
+          <g transform={HELD}>
             <path className="dx-peek-heart" d={HEART} fill={`url(#${id}h)`} />
           </g>
-          <g transform="translate(-1.4 .7)">
-            <g className="dx-peek-far">
-              <path d={FAR_ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
-              <path d={FAR_ARM} fill={`url(#${id}a)`} />
+          {/* the arms' shadows fall on the heart only, elsewhere they draw a rim along the underside */}
+          <g clipPath={`url(#${id}k)`}>
+            <g transform={FAR}>
+              <g className="dx-peek-far">
+                <path d={FAR_ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
+              </g>
             </g>
           </g>
-          <g mask={`url(#${id}j)`} transform="translate(1.7 .4)">
+          <g transform={FAR}>
+            <g className="dx-peek-far">
+              <path d={FAR_ARM} fill={`url(#${id}q)`} />
+              <path d={FAR_ARM} fill={`url(#${id}o)`} />
+            </g>
+          </g>
+          <g clipPath={`url(#${id}k)`}>
+            <g mask={`url(#${id}j)`} transform={NEAR}>
+              <g className="dx-peek-arm">
+                <path d={ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
+              </g>
+            </g>
+          </g>
+          <g mask={`url(#${id}j)`} transform={NEAR}>
             <g className="dx-peek-arm">
-              <path d={ARM} transform="translate(.1 .5)" filter={`url(#${id}s)`} fill="#1B2A8C" fillOpacity=".42" />
-              <path d={ARM} fill={`url(#${id}a)`} />
+              <path d={ARM} fill={`url(#${id}p)`} />
+              <path d={ARM} fill={`url(#${id}n)`} />
             </g>
           </g>
         </g>
