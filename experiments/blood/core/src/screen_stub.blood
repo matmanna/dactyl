@@ -1,0 +1,72 @@
+namespace dcb
+
+// stands in for the terminal: counts what it is given and answers a few queries. rust/ghostty_stub.rs is its twin
+
+pub struct Screen {
+    log: std.bytes.Bytes,
+    keep: bool,
+    n: u64,
+    responses: std.bytes.Bytes,
+    in_apc: bool,
+    resize_reports: bool,
+}
+
+pub fn Screen.stub(keep: bool) -> Screen {
+    Screen { log: std.bytes.Bytes.new(), keep, n: 0, responses: std.bytes.Bytes.new(), in_apc: false, resize_reports: false }
+}
+
+pub fn Screen.write(mut s: Screen, bytes: [u8]) {
+    s.n += bytes.len()
+    if s.keep {
+        s.log.push_u32_le(bytes.len().to_u32())
+        s.log.push_bytes(bytes)
+    }
+    if bytes.len() < 2 || bytes[0] != 27 { return }
+    let last = bytes[bytes.len() - 1]
+    if bytes[1] == '[' {
+        if last == 'c' {
+            s.responses.push_str("\x1b[?62;22c")
+        } else if last == 'n' {
+            s.responses.push_str(if bytes[bytes.len() - 2] == '5' { "\x1b[0n" } else { "\x1b[1;1R" })
+        } else if std.bytes.eq(bytes, b"\x1b[?2048h") {
+            s.resize_reports = true
+            s.responses.push_str("\x1b[48;24;80;480;800t")
+        } else if std.bytes.eq(bytes, b"\x1b[?2048l") {
+            s.resize_reports = false
+        }
+    } else if bytes[1] == ']' {
+        if bytes.len() < 512 && bytes.find_byte(0, bytes.len(), '?') < bytes.len() { s.responses.push_str("\x1b]11;rgb:28/2c/34\x07") }
+    } else if bytes[1] == '_' {
+        s.in_apc = true
+    } else if bytes[1] == '\\' {
+        if s.in_apc { s.responses.push_str("\x1b_Gi=31;EINVAL:no\x1b\\") }
+        s.in_apc = false
+    }
+}
+
+pub fn Screen.write_until_ground(mut s: Screen, bytes: [u8]) -> Option<u64> {
+    let at = bytes.find_byte(0, bytes.len(), 7)
+    if at == bytes.len() {
+        s.n += bytes.len()
+        return .None
+    }
+    s.n += at + 1
+    .Some(at + 1)
+}
+
+pub fn Screen.paint_with_reflow(s: Screen, history: u64, reflow: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str(if reflow { "paint reflowed " } else { "paint " })
+    out.push_u64(s.n + history)
+    out
+}
+
+pub fn Screen.take_responses(mut s: Screen) -> std.bytes.Bytes { std.mem.take(mut s.responses) }
+
+pub fn Screen.pending_responses(s: Screen) -> u64 { s.responses.len() }
+
+pub fn Screen.drop_responses_after(mut s: Screen, keep: u64) {
+    if keep < s.responses.len() { s.responses.truncate(keep) }
+}
+
+pub fn Screen.dec_mode(s: Screen, mode: u16) -> bool { mode == 2048 && s.resize_reports }

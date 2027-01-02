@@ -1,0 +1,521 @@
+namespace dcb
+
+// core/crates/dactyl-core/src/relay.rs and relay/graphics.rs, without the windows console branch
+
+const ESC: u8 = 27
+const MAX_CSI: u64 = 64
+const MAX_STRING: u64 = 512
+
+pub fn same(a: [u8], b: [u8]) -> bool { std.bytes.eq(a, b) }
+
+fn starts(a: [u8], b: [u8]) -> bool { std.bytes.starts_with(a, b) }
+
+fn ends(a: [u8], b: [u8]) -> bool { std.bytes.ends_with(a, b) }
+
+fn digits(d: [u8], from: u64) -> u64 {
+    let i = from
+    while i < d.len() && ((d[i] >= '0' && d[i] <= '9') || d[i] == ';') { i += 1 }
+    i
+}
+
+// ---- graphics.rs
+
+pub struct Parser { state: u8, bytes: std.bytes.Bytes, previous: u8, paste: bool, overflow: bool }
+
+fn Parser.new() -> Parser { Parser { state: 0, bytes: std.bytes.Bytes.new(), previous: 0, paste: false, overflow: false } }
+
+fn Parser.partial_kitty_len(p: Parser) -> u64 {
+    if p.state == 1 { return 1 }
+    if p.state != 2 || p.overflow { return 0 }
+    let held = p.bytes.view_of()
+    if starts(b"\x1b_G", held) || starts(held, b"\x1b_G") { held.len() } else { 0 }
+}
+
+@inline(always)
+fn Parser.push(mut p: Parser, byte: u8) -> Option<std.bytes.Bytes> {
+    if p.state == 0 {
+        if byte == ESC {
+            p.bytes.clear()
+            p.bytes.push_byte(byte)
+            p.state = 1
+        }
+    } else if p.state == 1 {
+        if byte == ESC {
+            p.state = 1
+        } else {
+            p.bytes.push_byte(byte)
+            p.state = if byte == '_' { if p.paste { 0 } else { 2 } } else if byte == '[' { 3 } else { 0 }
+        }
+        p.overflow = false
+    } else if p.state == 2 {
+        if p.bytes.len() < 512 { p.bytes.push_byte(byte) } else { p.overflow = true }
+        if p.previous == ESC && byte == '\\' {
+            p.state = 0
+            p.previous = 0
+            if !p.paste { return .Some(std.mem.take(mut p.bytes)) }
+        }
+    } else {
+        p.bytes.push_byte(byte)
+        if (byte >= 0x40 && byte <= 0x7e) || p.bytes.len() > 64 {
+            if same(p.bytes.view_of(), b"\x1b[200~") {
+                p.paste = true
+            } else if same(p.bytes.view_of(), b"\x1b[201~") {
+                p.paste = false
+            }
+            p.state = 0
+        }
+    }
+    p.previous = byte
+    .None
+}
+
+@derive(Copy, Eq)
+struct Id { name: u8, number: u32 }
+
+// the part between ESC _ G and the first ;
+fn header(sequence: [u8]) -> Option<[u8]> from { sequence } {
+    let end = if ends(sequence, b"\x1b\\") { sequence.len() - 2 } else { sequence.len() }
+    if end < 3 || !starts(sequence, b"\x1b_G") { return .None }
+    .Some(sequence[3..sequence.find_byte(3, end, ';')])
+}
+
+fn number(d: [u8]) -> Option<u32> {
+    let i: u64 = if d.len() > 0 && d[0] == '+' { 1 } else { 0 }
+    if i == d.len() { return .None }
+    let n: u64 = 0
+    while i < d.len() {
+        if d[i] < '0' || d[i] > '9' { return .None }
+        n = n * 10 + (d[i] - 48).to_u64()
+        if n > 0xffffffff { return .None }
+        i += 1
+    }
+    .Some(n.to_u32())
+}
+
+fn key(sequence: [u8]) -> Option<Vec<Id>> {
+    let .Some(head) = header(sequence) else { return .None }
+    let ids: Vec<Id> = []
+    let at: u64 = 0
+    loop {
+        let end = head.find_byte(at, head.len(), ',')
+        let f = head[at..end]
+        if f.len() > 0 && (f[0] == 'i' || f[0] == 'I' || f[0] == 'p') {
+            if f.len() < 2 || f[1] != '=' { return .None }
+            let .Some(n) = number(f[2..]) else { return .None }
+            ids.push(Id { name: f[0], number: n })
+        }
+        if end == head.len() { break }
+        at = end + 1
+    }
+    if ids.len() == 0 { return .None }
+    .Some(ids)
+}
+
+fn expects_answer(sequence: [u8]) -> bool {
+    let .Some(head) = header(sequence) else { return false }
+    let quiet = false
+    let query = false
+    let extended = false
+    let at: u64 = 0
+    loop {
+        let end = head.find_byte(at, head.len(), ',')
+        let f = head[at..end]
+        if same(f, b"q=2") { quiet = true }
+        if same(f, b"a=q") { query = true }
+        if starts(f, b"e=") || starts(f, b"U=") { extended = true }
+        if end == head.len() { break }
+        at = end + 1
+    }
+    !quiet && !(query && extended)
+}
+
+// rust shares one Arc<Query> between the viewers that expect it. here the relay keeps the shared part
+struct Query { number: u64, replied: bool, holders: u64 }
+
+pub struct Queries { all: Vec<Query> }
+
+fn Queries.at(q: Queries, number: u64) -> u64 {
+    for i in 0..q.all.len() { if q.all[i].number == number { return i } }
+    q.all.len()
+}
+
+fn Queries.release(mut q: Queries, number: u64) {
+    let i = q.at(number)
+    if i == q.all.len() { return }
+    q.all[i].holders -= 1
+    if q.all[i].holders == 0 { let _ = q.all.try_remove(i) }
+}
+
+struct Expected { key: Vec<Id>, number: u64 }
+
+pub struct Answers { parser: Parser, pending: Vec<Expected>, held: std.bytes.Bytes, saturated: bool }
+
+pub fn Answers.new() -> Answers {
+    Answers { parser: Parser.new(), pending: [], held: std.bytes.Bytes.new(), saturated: false }
+}
+
+fn Answers.expect(mut a: Answers, key: Vec<Id>, number: u64, mut queries: Queries) {
+    if a.saturated { return }
+    if a.pending.len() == 4096 {
+        a.release(mut queries)
+        a.saturated = true
+        return
+    }
+    let i = queries.at(number)
+    if i < queries.all.len() { queries.all[i].holders += 1 } else { queries.all.push(Query { number, replied: false, holders: 1 }) }
+    a.pending.push(Expected { key: key.clone(), number })
+}
+
+// for a viewer that leaves
+pub fn Answers.release(mut a: Answers, mut queries: Queries) {
+    for i in 0..a.pending.len() { queries.release(a.pending[i].number) }
+    a.pending.clear()
+}
+
+@derive(Copy)
+pub struct Answered { at: u64, number: u64 }
+
+@derive(Copy)
+struct Match { end: u64, len: u64, number: u64 }
+
+pub fn Answers.input(mut a: Answers, bytes: [u8], automatic: bool, mut queries: Queries, mut answered: Vec<Answered>) -> std.bytes.Bytes {
+    let whole = std.mem.take(mut a.held)
+    let prefix = whole.len()
+    whole.push_bytes(bytes)
+    let input = whole.view_of()
+    let output = std.bytes.Bytes.with_capacity(input.len())
+    let start: u64 = 0
+    for m in a.matches(bytes) {
+        let end = prefix + m.end
+        let i = queries.at(m.number)
+        if !queries.all[i].replied {
+            queries.all[i].replied = true
+            output.push_bytes(input[start..end])
+            answered.push(Answered { at: output.len(), number: m.number })
+        } else {
+            let cut = if end >= m.len { end - m.len } else { end }
+            output.push_bytes(input[start..cut])
+        }
+        queries.release(m.number)
+        start = end
+    }
+    let end = input.len()
+    if automatic {
+        let duplicate = false
+        for e in a.pending {
+            let q = queries.all[queries.at(e.number)]
+            if q.holders > 1 || q.replied {
+                duplicate = true
+                break
+            }
+        }
+        let partial = a.parser.partial_kitty_len()
+        if duplicate && end >= partial && end - partial >= start {
+            a.held.push_bytes(input[end - partial..])
+            end -= partial
+        }
+    }
+    output.push_bytes(input[start..end])
+    output
+}
+
+fn is_error(body: [u8]) -> bool {
+    let at = body.find_byte(0, body.len(), ':')
+    if at == body.len() || at < 2 || body[0] != 'E' { return false }
+    for i in 0..at { if body[i] < 'A' || body[i] > 'Z' { return false } }
+    true
+}
+
+fn plain_header(head: [u8]) -> bool {
+    let at: u64 = 0
+    loop {
+        let end = head.find_byte(at, head.len(), ',')
+        let f = head[at..end]
+        if !(f.len() > 0 && (f[0] == 'i' || f[0] == 'I' || f[0] == 'p')) {
+            if f.len() < 3 || f[0] != 'r' || f[1] != '=' { return false }
+            for i in 2..f.len() { if f[i] < '0' || f[i] > '9' { return false } }
+        }
+        if end == head.len() { return true }
+        at = end + 1
+    }
+}
+
+fn holds(all: Vec<Id>, some: Vec<Id>) -> bool {
+    for id in some { if !all.contains(id) { return false } }
+    true
+}
+
+fn Answers.matches(mut a: Answers, input: [u8]) -> Vec<Match> {
+    let found: Vec<Match> = []
+    for at in 0..input.len() {
+        let got = a.parser.push(input[at])
+        let .Some(kept) = got else { continue }
+        if a.parser.overflow { continue }
+        let sequence = kept.view_of()
+        if !ends(sequence, b"\x1b\\") { continue }
+        let end = sequence.len() - 2
+        let semi = sequence.find_byte(0, end, ';')
+        if semi == end { continue }
+        let body = sequence[semi + 1..end]
+        if !same(body, b"OK") && !is_error(body) { continue }
+        let .Some(head) = header(sequence) else { continue }
+        if !plain_header(head) { continue }
+        let .Some(ids) = key(sequence) else { continue }
+        for i in 0..a.pending.len() {
+            if !holds(ids, a.pending[i].key) { continue }
+            found.push(Match { end: at + 1, len: sequence.len(), number: a.pending[i].number })
+            let _ = a.pending.try_remove(i)
+            break
+        }
+    }
+    found
+}
+
+// ---- relay.rs
+
+struct Asked { key: Vec<Id>, number: u64 }
+
+pub struct Relay {
+    held: std.bytes.Bytes,
+    apc: Option<u64>,
+    win32_input: bool,
+    geometry_owed: bool,
+    waiting: bool,
+    behind_from: Option<u64>,
+    behind: std.bytes.Bytes,
+    wait: u64,
+    wait_started: bool,
+    graphics: Parser,
+    query: u64,
+    queries: Vec<Asked>,
+    unanswered: Vec<u64>,
+    shared: Queries,
+}
+
+pub fn Relay.new() -> Relay {
+    Relay {
+        held: std.bytes.Bytes.new(), apc: .None, win32_input: false, geometry_owed: false, waiting: false,
+        behind_from: .None, behind: std.bytes.Bytes.new(), wait: 0, wait_started: false, graphics: Parser.new(),
+        query: 0, queries: [], unanswered: [], shared: Queries { all: [] },
+    }
+}
+
+pub struct Replies { now: std.bytes.Bytes, started: Option<u64> }
+
+fn filtered(bytes: [u8], report_geometry: bool) -> std.bytes.Bytes {
+    if report_geometry { owned(bytes) } else { without_resize_reports(bytes) }
+}
+
+pub fn Relay.take_replies(mut r: Relay, mut screen: Screen, answering: bool, report_geometry: bool) -> Replies {
+    let replies = screen.take_responses()
+    let all = replies.view_of()
+    if r.geometry_owed && (!screen.dec_mode(2048) || (report_geometry && without_resize_reports(all).len() != all.len())) {
+        r.geometry_owed = false
+    }
+    if !answering {
+        r.queries.clear()
+        r.wait_started = false
+        let now = r.end_wait()
+        let kept = filtered(all, report_geometry)
+        if kept.len() != all.len() && screen.dec_mode(2048) { r.geometry_owed = true }
+        now.push_bytes(kept.view_of())
+        return Replies { now, started: .None }
+    }
+    let split = if r.behind_from is .Some(at) { std.num.min(at, all.len()) } else if r.waiting { 0 } else { all.len() }
+    r.behind_from = .None
+    let now = filtered(all[..split], report_geometry)
+    let rest = filtered(all[split..], report_geometry)
+    let after = rest.view_of()
+    let i: u64 = 0
+    while i < after.len() {
+        let n = end_marker_len(after[i..])
+        if n > 0 {
+            r.behind.push_bytes(after[i..i + n])
+            i += n
+            continue
+        }
+        now.push_byte(after[i])
+        i += 1
+    }
+    let started: Option<u64> = if r.wait_started { .Some(r.wait) } else { .None }
+    r.wait_started = false
+    Replies { now, started }
+}
+
+// each answering viewer in turn, then `expected` once
+pub fn Relay.expect_answers(mut r: Relay, mut viewer: Answers) {
+    for i in 0..r.queries.len() { viewer.expect(r.queries[i].key, r.queries[i].number, mut r.shared) }
+}
+
+pub fn Relay.expected(mut r: Relay) { r.queries.clear() }
+
+pub fn Relay.answered(mut r: Relay, answers: [Answered]) -> std.bytes.Bytes {
+    for a in answers {
+        let i: u64 = 0
+        while i < r.unanswered.len() {
+            if r.unanswered[i] == a.number { let _ = r.unanswered.try_remove(i) } else { i += 1 }
+        }
+    }
+    if r.waiting && r.unanswered.is_empty() { r.end_wait() } else { std.bytes.Bytes.new() }
+}
+
+pub fn Relay.expire(mut r: Relay, wait: u64) -> std.bytes.Bytes {
+    if r.wait == wait && r.waiting { r.end_wait() } else { std.bytes.Bytes.new() }
+}
+
+pub fn Relay.end_wait(mut r: Relay) -> std.bytes.Bytes {
+    r.unanswered.clear()
+    r.waiting = false
+    r.behind_from = .None
+    std.mem.take(mut r.behind)
+}
+
+fn pass(mut screen: Screen, mut out: std.bytes.Bytes, bytes: [u8]) {
+    if bytes.len() == 0 { return }
+    screen.write(bytes)
+    out.push_bytes(bytes)
+}
+
+pub fn Relay.feed(mut r: Relay, mut screen: Screen, input: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(input.len())
+    let run: u64 = 0
+    for i in 0..input.len() {
+        let b = input[i]
+        let image = r.graphics.push(b)
+        if r.held.is_empty() {
+            if b == ESC {
+                pass(mut screen, mut out, input[run..i])
+                r.held.push_byte(b)
+            }
+            continue
+        }
+        r.held.push_byte(b)
+        let verdict = judge(r.held.view_of())
+        if verdict == 0 { continue }
+        let taken = std.mem.take(mut r.held)
+        let seq = taken.view_of()
+        if verdict == 2 {
+            let before = screen.pending_responses()
+            screen.write(seq)
+            if screen.pending_responses() == before { out.push_bytes(seq) }
+        } else {
+            if win32_input(seq) is .Some(on) { r.win32_input = on }
+            if same(seq, b"\x1b_") { r.apc = .Some(screen.pending_responses()) }
+            pass(mut screen, mut out, seq)
+            if same(seq, b"\x1b\\") {
+                if r.apc is .Some(keep) {
+                    r.apc = .None
+                    if screen.pending_responses() > keep {
+                        if image is .Some(picture) { r.asked(picture.view_of(), keep) }
+                    }
+                    screen.drop_responses_after(keep)
+                }
+            }
+        }
+        run = i + 1
+    }
+    if r.held.is_empty() { pass(mut screen, mut out, input[run..]) }
+    out
+}
+
+fn Relay.asked(mut r: Relay, image: [u8], keep: u64) {
+    if !expects_answer(image) { return }
+    let .Some(ids) = key(image) else { return }
+    r.query += 1
+    r.queries.push(Asked { key: ids, number: r.query })
+    r.unanswered.push(r.query)
+    if !r.waiting {
+        r.waiting = true
+        r.wait += 1
+        r.wait_started = true
+        r.behind_from = .Some(keep)
+    }
+}
+
+pub struct Ground { out: std.bytes.Bytes, at: Option<u64>, plain: Option<std.bytes.Bytes>, reflow: Option<std.bytes.Bytes> }
+
+pub fn Relay.feed_to_ground(mut r: Relay, mut screen: Screen, input: [u8], plain: bool, reflow: bool) -> Ground {
+    let bytes = std.mem.take(mut r.held)
+    bytes.push_bytes(input)
+    let all = bytes.view_of()
+    let .Some(n) = screen.write_until_ground(all) else {
+        return Ground { out: owned(all), at: .None, plain: .None, reflow: .None }
+    }
+    if r.apc is .Some(keep) {
+        r.apc = .None
+        screen.drop_responses_after(keep)
+    }
+    let a: Option<std.bytes.Bytes> = if plain { .Some(screen.paint_with_reflow(0, false)) } else { .None }
+    let b: Option<std.bytes.Bytes> = if reflow { .Some(screen.paint_with_reflow(0, true)) } else { .None }
+    let out = owned(all[..n])
+    let more = r.feed(mut screen, all[n..])
+    out.push_bytes(more.view_of())
+    Ground { out, at: .Some(n), plain: a, reflow: b }
+}
+
+pub fn Relay.flush(mut r: Relay, mut screen: Screen) {
+    let half = std.mem.take(mut r.held)
+    screen.write(half.view_of())
+}
+
+// 0: still arriving, 1: done, 2: done and maybe a query
+fn judge(h: [u8]) -> u8 {
+    if h.len() < 2 { return 0 }
+    let last = h[h.len() - 1]
+    let kind = h[1]
+    if kind == '[' {
+        if h.len() > 2 && last >= 0x40 && last <= 0x7e {
+            return if last == 'c' || last == 'n' || last == 'p' || last == 'q' || last == 't' || last == 'u' { 2 } else { 1 }
+        }
+        return if h.len() > MAX_CSI { 1 } else { 0 }
+    }
+    if kind == ']' || kind == 'P' {
+        if (last == 7 && kind == ']') || (h.len() > 3 && last == '\\' && h[h.len() - 2] == ESC) {
+            let body = h[2..]
+            let query = if kind == ']' { body.find_byte(0, body.len(), '?') < body.len() } else { starts(body, b"$q") || starts(body, b"+q") }
+            return if query { 2 } else { 1 }
+        }
+        return if h.len() > MAX_STRING { 1 } else { 0 }
+    }
+    1
+}
+
+// the length of a DSR `0n` or DA1 reply at the start, or 0
+pub fn end_marker_len(bytes: [u8]) -> u64 { if starts(bytes, b"\x1b[0n") { 4 } else { da1_len(bytes) } }
+
+pub fn da1_len(bytes: [u8]) -> u64 {
+    if !starts(bytes, b"\x1b[?") { return 0 }
+    let n = digits(bytes, 3)
+    if n < bytes.len() && bytes[n] == 'c' { n + 1 } else { 0 }
+}
+
+pub fn without_resize_reports(replies: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(replies.len())
+    let i: u64 = 0
+    while i < replies.len() {
+        if replies[i] == ESC && starts(replies[i..], b"\x1b[48;") {
+            let n = digits(replies, i + 5)
+            if n < replies.len() && replies[n] == 't' {
+                i = n + 1
+                continue
+            }
+        }
+        out.push_byte(replies[i])
+        i += 1
+    }
+    out
+}
+
+fn win32_input(seq: [u8]) -> Option<bool> {
+    if seq.len() < 4 || !starts(seq, b"\x1b[?") { return .None }
+    let last = seq[seq.len() - 1]
+    if last != 'h' && last != 'l' { return .None }
+    let params = seq[3..seq.len() - 1]
+    let at: u64 = 0
+    loop {
+        let end = params.find_byte(at, params.len(), ';')
+        if same(params[at..end], b"9001") { return .Some(last == 'h') }
+        if end == params.len() { return .None }
+        at = end + 1
+    }
+}

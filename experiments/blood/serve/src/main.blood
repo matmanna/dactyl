@@ -1,0 +1,145 @@
+namespace dlb
+
+fn var(env: Vec<str>, name: str) -> str {
+    let head = "$name="
+    for e in env { if e.starts_with(head) { return e[head.len()..].clone() } }
+    ""
+}
+
+fn slurp(path: str) -> std.bytes.Bytes needs { C } {
+    let out = std.bytes.Bytes.new()
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return out }
+        let fd = C.open(p, 524288, 0)
+        if fd < 0 { return out }
+        while fill(fd, mut out) { }
+        let _ = C.close(fd)
+    }
+    out
+}
+
+fn fill(fd: i32, mut buf: std.bytes.Bytes) -> bool needs { C } {
+    let at = buf.len()
+    buf.resize(at + 65536, 0)
+    let n = C.read(fd, mut buf.slice_mut(at, at + 65536))
+    buf.truncate(at + (if n > 0 { n.to_u64() } else { 0 }))
+    n > 0
+}
+
+fn user_name(uid: u32) -> str needs { C } {
+    let text = std.text.from_utf8_lossy(slurp("/etc/passwd").view_of())
+    for line in text.split("\n") {
+        let f = line.split(":")
+        if f.len() > 2 && f[2] == "$uid" { return f[0].clone() }
+    }
+    "$uid"
+}
+
+fn host_name() -> str needs { C } {
+    let buf = std.bytes.Bytes.zeroed(256)
+    if C.gethostname(mut buf.slice_mut(0, 255)) != 0 { return "localhost" }
+    let d = buf.view_of()
+    std.text.from_utf8_lossy(d[0..d.find_byte(0, d.len(), 0)])
+}
+
+fn die(text: str) needs { C } {
+    log(text)
+    C.exit_now(1)
+}
+
+fn on_path(path: str, op: str) -> i32 needs { C, N } {
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return -1 }
+        if op == "mkdir" { C.mkdir(p, 0o700) } else if op == "unlink" { C.unlink(p) } else { N.chmod(p, 0o600) }
+    }
+}
+
+fn open_listener(path: str, uid: u32) -> i32 needs { C, N } {
+    let folder = path[..path.len() - base_name(path).len() - 1].clone()
+    let _ = on_path(folder, "mkdir")
+    let st = zero_stat()
+    if !stat_of(folder, true, mut st) || st_uid(st) != uid || (st_mode(st) & 0o077) != 0 {
+        die("$folder must be yours and closed to others (chmod 700)")
+    }
+    if stat_of(path, false, mut st) {
+        if (st_mode(st) & 0o170000) != 0o140000 { die("$path exists and is not a socket") }
+        let probe = unix_connect(path)
+        if probe >= 0 { die("something is already listening on $path") }
+        let _ = on_path(path, "unlink")
+    }
+    let fd = listen_on(path)
+    if fd < 0 { die("cannot listen on $path") }
+    let _ = on_path(path, "chmod")
+    fd
+}
+
+fn run(args: Vec<str>) -> u8 needs { C, N } {
+    let env: Vec<str> = []
+    for e in std.text.from_utf8_lossy(slurp("/proc/self/environ").view_of()).split("\0") { if e.len() > 0 { env.push(e.clone()) } }
+    let path = var(env, "DACTYL_REXD_SOCKET")
+    if path.len() == 0 { path = "${var(env, "XDG_RUNTIME_DIR")}/dactyl-rexd/server.sock" }
+    let dcore = var(env, "DACTYL_CORE")
+    if dcore.len() == 0 { dcore = "dcore" }
+    let direct = ""
+    let history: u64 = 2000
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        if args[i] == "--socket" {
+            path = value
+        } else if args[i] == "--dcore" {
+            dcore = value
+        } else if args[i] == "--direct" {
+            direct = value
+        } else if args[i] == "--history" {
+            history = std.num.min(std.num.parse_u64(value) catch { _ => 2000 }, 100000)
+        } else if args[i] == "-v" {
+            i += 1
+            continue
+        } else {
+            say("usage: dactyl-rexd-blood [--socket PATH] [--dcore PATH | --direct CORE_SOCKET] [--history LINES]\n")
+            return 2
+        }
+        i += 2
+    }
+    let _ = C.signal(13, 1)
+    // interrupt and terminate arrive on a descriptor, so the socket file is always removed
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 16386
+    let _ = N.sigprocmask(0, set, 0)
+    let signals = N.signalfd(-1, set, 526336)
+    let uid = C.getuid()
+    let home = var(env, "HOME")
+    let me = Me { uid, gid: N.getgid(), user: user_name(uid), home, host_id: uuid5("${host_name()}/$uid"), owner: "client:${uuid5("dactyl-window")}" }
+    let s = Server {
+        way: Way { dcore, direct, env }, me, history, path, instance_id: uuid4(), started_at: stamp_us(wall_us()), identity: "local",
+        base: (wall_us() / 1000000).to_u64(), core: Line.none(), extras: false, sessions: [], revisions: Map.new<str, u64>(),
+        focus: Map.new<str, str>(), active: Map.new<str, str>(), events: Line.none(), retry_at: 0, dirty_at: 0, keys: [], paints: [], formats: false, modes_known: false, tickets: [], peers: [],
+        next_id: 0, scratch: std.bytes.Bytes.zeroed(65536),
+    }
+    let status = s.ask("server.status", "{}") catch { Refused { text, .. } => {
+        die(text)
+        ""
+    } }
+    let id = f_str(cur(f_obj(cur(status), "core")), "id")
+    if id.len() > 0 { s.identity = id }
+    let listener = open_listener(s.path, uid)
+    let hello = s.ask("hello", "{}") catch { Refused { .. } => "{}" }
+    let features = f_raw(cur(hello), "features")
+    s.extras = features.contains("\"extra_events\"")
+    s.formats = features.contains("\"read_formats\"")
+    s.modes_known = features.contains("\"terminal_modes\"")
+    log("listening on ${s.path}")
+    s.serve(listener, signals)
+    let _ = on_path(s.path, "unlink")
+    s.core.close()
+    s.events.close()
+    for k in mut s.keys { k.line.close() }
+    for p in mut s.peers { p.line.close() }
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let args = std.os.args()
+    provide { C, N } { run(args) }
+}

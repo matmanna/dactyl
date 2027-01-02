@@ -1,0 +1,12 @@
+Package {
+    name: "dlb"
+    version: "0.1.0"
+    entry: "dlb.main"
+    ffi: Ffi {
+        symbols: [
+            "socket", "connect", "read", "write", "close", "poll", "pipe2", "getuid", "stat", "lstat",
+            "clock_gettime", "_exit", "posix_spawn*", "waitpid", "kill", "getrandom", "fcntl",
+            "mkdir", "unlink", "rmdir", "symlink", "open", "ftruncate", "gethostname", "readlink", "getpid", "getdents64", "signal", "strerror_r",
+        ]
+    }
+}

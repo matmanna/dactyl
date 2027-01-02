@@ -1,0 +1,183 @@
+namespace dlb
+
+const MAX_PAGE: u64 = 983040
+
+pub struct Blob { id: u64, data: str }
+
+// a screen being read as escape sequences for one request; its client's later requests wait for it
+pub struct Paint {
+    peer: u64,
+    head: str,
+    line: Line,
+    phase: u8,
+    params: str,
+    channel: u32,
+    out: std.bytes.Bytes,
+    due: i64,
+    limit: u64,
+    done: bool,
+}
+
+// text from `offset` that fits `limit` bytes once encoded as a json string, already encoded, and the bytes used
+fn page(data: str, offset: u64, limit: u64) -> (str, u64) {
+    let d: [u8] = data
+    let end = std.num.min(d.len(), offset + limit)
+    loop {
+        while offset < end && end < d.len() && (d[end] & 192) == 128 { end -= 1 }
+        let text = q(if offset < end { std.text.from_utf8_lossy(d[offset..end]) } else { "" })
+        if offset >= end { return (text, 0) }
+        if text.len() <= limit + 2 || end - offset <= 4 { return (text, end - offset) }
+        end = offset + std.num.max(4, (end - offset) * limit / text.len())
+    }
+}
+
+fn keep(mut p: Peer, move data: str) -> u64 {
+    p.blob_id += 1
+    p.blobs.push(Blob { id: p.blob_id, data })
+    loop {
+        let total: u64 = 0
+        for b in p.blobs { total += b.data.len() }
+        if p.blobs.len() <= 16 && total <= 67108864 { break }
+        let kept = p.blobs.slice(1, p.blobs.len())
+        p.blobs = kept
+    }
+    p.blob_id
+}
+
+fn paged(mut p: Peer, move content: str, limit: u64) -> str fails { Refused } {
+    let total = content.len()
+    let got = page(content, 0, if limit > 0 { std.num.min(limit, MAX_PAGE) } else { MAX_PAGE })
+    if got.1 == total { return if limit > 0 { "{\"content\":${got.0},\"total\":$total,\"eof\":true}" } else { "{\"content\":${got.0}}" } }
+    if limit == 0 { fail no(.TooLarge, "the output does not fit in one reply") }
+    let id = keep(mut p, content)
+    "{\"content\":${got.0},\"id\":$id,\"total\":$total,\"eof\":false}"
+}
+
+fn counted(args: std.json.Cursor, name: str) -> u64 fails { Refused } {
+    if !f_has(args, name) { return 0 }
+    let n = args.opt_u64(name) catch { std.json.Bad { .. } => .None }
+    let .Some(v) = n else { fail no(.Request, "$name must not be negative") }
+    v
+}
+
+// answers at once, or returns nothing and answers when the paint is in
+pub fn Server.format(mut s: Server, i: u64, b: Blk, args: std.json.Cursor) -> str needs { C, N } fails { Refused } {
+    let kind = f_str(args, "format")
+    if kind.len() == 0 { kind = "text" }
+    if kind == "vt" {
+        let limit = counted(args, "max_bytes")?
+        let line = Line.open(s.way)
+        if line.r < 0 || !line.ask("hello", "{\"framed\":true}") {
+            line.close()
+            fail no(.Internal, "dactyl-core is not reachable")
+        }
+        s.paints.push(Paint {
+            peer: s.peers[i].id, head: "", line, phase: 1, params: attach_params(b.addr, b.cols, b.rows, s.history, true), channel: 0,
+            out: std.bytes.Bytes.new(), due: now_ms() + 5000, limit, done: false,
+        })
+        s.peers[i].held = true
+        return ""
+    }
+    if kind != "text" && (kind != "html" || !s.formats) { fail no(.NotSupported, "that format needs a newer dactyl-core") }
+    let params = "{\"terminal\":${q(b.addr)},\"lines\":${s.history}"
+    if s.formats { params.push(",\"format\":\"$kind\",\"unwrap\":${f_bool(args, "unwrap")}") }
+    params.push("}")
+    let got = s.ask("terminal.read", params)?
+    let content = f_str(cur(got), "text")
+    if f_bool(args, "trim") {
+        let lines: Vec<str> = []
+        for line in content.split("\n") { lines.push(right_trim(line)) }
+        content = std.text.join(lines, "\n")
+    }
+    let limit = counted(args, "max_bytes")?
+    paged(mut s.peers[i], content, limit)?
+}
+
+fn right_trim(line: str) -> str {
+    let d: [u8] = line
+    let end = d.len()
+    while end > 0 && (d[end - 1] == ' ' || (d[end - 1] >= 9 && d[end - 1] <= 13)) { end -= 1 }
+    line[..end].clone()
+}
+
+pub fn Server.blob_read(s: Server, i: u64, args: std.json.Cursor) -> str fails { Refused } {
+    let id = num_u64(args, "id")
+    if id == 0 { id = s.peers[i].blob_id }
+    let offset = counted(args, "offset")?
+    let limit = num_u64(args, "max_bytes")
+    if limit == 0 { limit = 49152 }
+    for b in s.peers[i].blobs {
+        if b.id != id { continue }
+        let got = page(b.data, offset, std.num.min(limit, MAX_PAGE))
+        return "{\"id\":$id,\"data\":${got.0},\"total\":${b.data.len()},\"eof\":${offset + got.1 >= b.data.len()}}"
+    }
+    fail no(.NotFound, "no such result")
+}
+
+pub fn Server.modes(mut s: Server, b: Blk) -> str needs { C, N } fails { Refused } {
+    if !s.modes_known { fail no(.NotSupported, "modes need a newer dactyl-core") }
+    let got = s.ask("terminal.modes", "{\"terminal\":${q(b.addr)}}")?
+    let wrap = false
+    let paste = false
+    for one in elems(cur(f_raw(cur(got), "modes"))) {
+        let m = cur(one)
+        if !f_bool(m, "on") { continue }
+        let n = num_u64(m, "mode")
+        if n == 7 { wrap = true }
+        if n == 2004 { paste = true }
+    }
+    "{\"screen\":\"${if f_bool(cur(got), "alt_screen") { "alternate" } else { "primary" }}\",\"modes\":[{\"name\":\"wraparound\",\"number\":7,\"set\":$wrap,\"default\":true},{\"name\":\"bracketed_paste\",\"number\":2004,\"set\":$paste}]}"
+}
+
+pub fn Paint.read(mut p: Paint, mut scratch: std.bytes.Bytes) needs { C } {
+    if !p.line.fill(mut scratch) {
+        p.line.close()
+        p.due = 0
+        return
+    }
+    if p.phase == 1 {
+        let got = p.line.next_line()
+        let .Some(_) = got else { return }
+        let msg = p.line.request("terminal.attach", p.params)
+        let _ = p.line.frame(0, 0, msg.view_of())
+        p.phase = 2
+    }
+    let buf = std.mem.take(mut p.line.buf)
+    let at: u64 = 0
+    let used: u64 = 0
+    loop {
+        let .Some(h) = frame_at(buf.view_of(), at) else { break }
+        at = h.end
+        if h.channel == 0 { continue }
+        p.channel = h.channel
+        if h.kind == 0 {
+            p.out.push_bytes(buf.view_range(h.start, h.end))
+            used += h.end - h.start
+        }
+    }
+    buf.consume(at)
+    p.line.buf = buf
+    if used > 0 {
+        let _ = p.line.credit(p.channel, used)
+        // the paint is over once nothing more has come for this long
+        p.due = now_ms() + 50
+    }
+}
+
+// answers the paints that are complete
+pub fn Server.painted(mut s: Server, now: i64) needs { C, N } {
+    for k in 0..s.paints.len() {
+        if s.paints[k].due > now { continue }
+        s.paints[k].done = true
+        s.paints[k].line.close()
+        let content = std.text.from_utf8_lossy(s.paints[k].out.view_of())
+        for i in 0..s.peers.len() {
+            if s.peers[i].id != s.paints[k].peer || s.peers[i].dead { continue }
+            let got = try paged(mut s.peers[i], content.clone(), s.paints[k].limit)
+            s.peers[i].held = false
+            s.reply(i, s.paints[k].head.clone(), got)
+            s.messages(i)
+        }
+    }
+    if s.paints.len() > 0 { s.paints.retain { p => !p.done } }
+}

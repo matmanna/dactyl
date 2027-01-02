@@ -1,0 +1,74 @@
+namespace dlb
+
+// the interpreter as a child process on two pipes, as the python host runs it
+pub extern service Lua {
+    fn getpid() -> i32 = "getpid";
+}
+
+pub fn lua_start(mut h: Host, rex: str) needs { C, Lua } {
+    let to = PipePair { read: -1, write: -1 }
+    let back = PipePair { read: -1, write: -1 }
+    if C.pipe2(mut to, 524288) != 0 || C.pipe2(mut back, 524288) != 0 { die("cannot make a pipe", 1) }
+    let native = env_of(h, "DACTYL_LUA_NATIVE")
+    let env: Vec<str> = []
+    for pair in h.env {
+        if pair.0.starts_with("LUA_INIT") || pair.0.starts_with("DACTYL_LUA_IN") || pair.0.starts_with("DACTYL_LUA_OUT") || pair.0 == "DACTYL_LUA_NATIVE" || pair.0 == "DACTYL_LUA_HIDDEN" { continue }
+        env.push("${pair.0}=${pair.1}")
+    }
+    env.push("DACTYL_LUA_IN=/dev/fd/10")
+    env.push("DACTYL_LUA_OUT=/dev/fd/11")
+    env.push("DACTYL_LUA_NATIVE=${if native == "1" { "1" } else { "0" }}")
+    env.push("DACTYL_LUA_HIDDEN=")
+    let chosen = env_of(h, "DACTYL_LUA_BIN")
+    let names: Vec<str> = if chosen.len() > 0 { [chosen] } else { ["luajit", "lua5.1", "lua51"] }
+    let acts = Actions { words: [0; 12] }
+    let _ = C.actions_init(mut acts)
+    let _ = C.actions_dup(mut acts, to.read, 10)
+    let _ = C.actions_dup(mut acts, back.write, 11)
+    let attrs = Attrs { words: [0; 42] }
+    let _ = C.attrs_init(mut attrs)
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 4096
+    let _ = C.attrs_sigdefault(mut attrs, set)
+    let _ = C.attrs_flags(mut attrs, 4)
+    let pid = Pid { value: 0 }
+    let started = false
+    for name in names {
+        if started { continue }
+        let rc = provide { std.mem.Arena } {
+            let prog = std.ffi.CStr.from_str(name) catch { std.Malformed { .. } => c"" }
+            let script = std.ffi.CStr.from_str(rex) catch { std.Malformed { .. } => c"" }
+            let argv: Vec<u64> = [prog.as_ptr(), script.as_ptr(), 0]
+            let envp: Vec<u64> = []
+            for e in env {
+                let item = std.ffi.CStr.from_str(e) catch { std.Malformed { .. } => c"" }
+                envp.push(item.as_ptr())
+            }
+            envp.push(0)
+            C.spawn(mut pid, prog, .Some(acts), .Some(attrs), argv, envp)
+        }
+        if rc == 0 { started = true }
+    }
+    let _ = C.actions_destroy(mut acts)
+    if !started { die("dactyl-lua needs luajit or lua 5.1 on PATH (or DACTYL_LUA_BIN)", 127) }
+    let _ = C.close(to.read)
+    let _ = C.close(back.write)
+    h.lua_pid = pid.value
+    h.lua_r = back.read
+    h.lua_w = to.write
+}
+
+pub fn read_request(mut h: Host) -> std.bytes.Bytes needs { C, Lua } {
+    loop {
+        let got = take_line(mut h.lua_buf)
+        if got is .Some(line) { return line }
+        h.pump(1000)
+    }
+}
+
+pub fn write_lua(mut h: Host, text: [u8]) needs { C, Lua } {
+    if !write_all(h.lua_w, text) { h.shutdown(1) }
+}
+
+pub fn lua_stop(mut h: Host) needs { C } {
+}

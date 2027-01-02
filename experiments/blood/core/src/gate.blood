@@ -1,0 +1,273 @@
+namespace dcb
+
+// Gate from core/crates/dactyl-core/src/input.rs: a person's typing, as it holds back agent input.
+// saving it across a restart is left out. time is passed in, in ms
+
+pub const PASTE_GAP: u64 = 200
+
+@derive(Copy, Eq)
+enum ReplyKind { StOnly, OscStart, OscCode, OscBody }
+
+@derive(Copy)
+struct ReplyStart { kind: ReplyKind, draft: u64, draft_ended: bool }
+
+@derive(Copy, Eq)
+pub struct Source { conn: u64, channel: u32 }
+
+pub struct Gate {
+    last_human: Option<u64>,
+    busy: bool,
+    held: std.bytes.Bytes,
+    held_human: bool,
+    held_image_answer: bool,
+    draft: u64,
+    pasting: bool,
+    sequence: std.bytes.Bytes,
+    draft_ended: bool,
+    reply: Option<ReplyStart>,
+    viewer: Option<Source>,
+}
+
+pub fn Gate.new() -> Gate {
+    Gate {
+        last_human: .None, busy: false, held: std.bytes.Bytes.new(), held_human: false, held_image_answer: false,
+        draft: 0, pasting: false, sequence: std.bytes.Bytes.new(), draft_ended: false, reply: .None, viewer: .None,
+    }
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+pub fn Gate.wait(g: Gate, quiet: u64, submits: bool, draft: u64, now: u64) -> u64 {
+    let .Some(at) = g.last_human else { return 0 }
+    let elapsed = less(now, at)
+    if submits && g.draft_ended { return less(PASTE_GAP, elapsed) }
+    let hold = if submits && g.draft > 0 { std.num.max(quiet, draft) } else { quiet }
+    less(hold, elapsed)
+}
+
+pub fn ends_draft(bytes: [u8]) -> bool {
+    let g = Gate.new()
+    g.track(bytes, .None)
+    g.draft_ended
+}
+
+fn types_text(code: u32) -> bool {
+    if code < 32 || (code >= 127 && code < 160) || code > 0x10ffff { return false }
+    if code >= 0xd800 && code <= 0xdfff { return false }
+    !(code >= 57344 && code <= 63743)
+}
+
+fn Gate.key(mut g: Gate, code: u32, given: u32) {
+    g.draft_ended = false
+    let modifiers = (if given > 0 { given - 1 } else { 0 }) & 0xffffff3f
+    if modifiers == 0 && (code == 13 || code == 3 || code == 21) || modifiers == 4 && (code == 99 || code == 117) {
+        g.draft = 0
+        g.draft_ended = true
+    } else if modifiers == 0 && (code == 8 || code == 127) {
+        g.draft = less(g.draft, 1)
+    } else if modifiers < 2 && types_text(code) {
+        g.draft += 1
+    }
+}
+
+fn Gate.win32_key(mut g: Gate, body: [u8]) {
+    let params: [u32; 6] = [0, 0, 0, 0, 0, 1]
+    let field: u64 = 0
+    let at: u64 = 0
+    loop {
+        if field == 6 { return }
+        let end = body.find_byte(at, body.len(), ';')
+        if end > at {
+            let .Some(n) = number(body[at..end]) else { return }
+            params[field] = n
+        }
+        field += 1
+        if end == body.len() { break }
+        at = end + 1
+    }
+    let code = params[2]
+    let control = params[4]
+    let repeat = params[5]
+    if params[3] == 0 || repeat == 0 || (code >= 0xdc00 && code <= 0xdfff) { return }
+    if code >= 0xd800 && code <= 0xdbff { code = 0xfffd }
+    let ctrl = control & 12 != 0
+    let alt = control & 3 != 0
+    let modifiers: u32 = 1
+    if !(alt && ctrl && code >= 32) {
+        if control & 16 != 0 { modifiers += 1 }
+        if alt { modifiers += 2 }
+        if ctrl && code != 3 && code != 21 { modifiers += 4 }
+    }
+    let before = g.draft
+    g.key(code, modifiers)
+    let repeats = (repeat - 1).to_u64()
+    if g.draft > before {
+        g.draft += repeats
+    } else if g.draft < before && !g.draft_ended {
+        g.draft = less(g.draft, repeats)
+    }
+}
+
+fn upto(d: [u8], from: u64, stop: u8) -> u64 { d.find_byte(from, d.len(), stop) }
+
+fn Gate.kitty_key(mut g: Gate, body: [u8]) {
+    let first = upto(body, 0, ';')
+    let code = number(body[..upto(body[..first], 0, ':')])
+    let modifiers: Option<u32> = .Some(1)
+    if first < body.len() {
+        let mods = body[first + 1..upto(body, first + 1, ';')]
+        let colon = upto(mods, 0, ':')
+        if colon > 0 { modifiers = number(mods[..colon]) }
+        if colon < mods.len() && same(mods[colon + 1..upto(mods, colon + 1, ':')], b"3") { return }
+    }
+    let .Some(c) = code else { return }
+    let .Some(m) = modifiers else { return }
+    g.key(c, m)
+}
+
+fn Gate.escape(mut g: Gate) {
+    let taken = std.mem.take(mut g.sequence)
+    g.sequence_done(taken.view_of())
+    taken.clear()
+    g.sequence = move taken
+}
+
+fn Gate.sequence_done(mut g: Gate, seq: [u8]) {
+    if same(seq, b"\x1b[200~") {
+        g.pasting = true
+    } else if seq.len() > 2 && starts(seq, b"\x1b[") && (seq[seq.len() - 1] == '_' || seq[seq.len() - 1] == 'u') {
+        let body = seq[2..seq.len() - 1]
+        if !std.bytes.is_valid_utf8(body) { return }
+        if seq[seq.len() - 1] == '_' { g.win32_key(body) } else { g.kitty_key(body) }
+        return
+    }
+    g.draft_ended = false
+}
+
+fn is_control(b: u8) -> bool { b < 32 || b == 127 }
+
+// what the unfinished reply makes of one more byte. true: the byte ended it
+fn Gate.reply_byte(mut g: Gate, start: ReplyStart, b: u8) -> bool {
+    let after_esc = g.sequence.len() == 1
+    if start.kind == .OscStart || start.kind == .OscCode {
+        if b >= '0' && b <= '9' {
+            g.reply = .Some(ReplyStart { kind: .OscCode, ..start })
+        } else if start.kind == .OscCode && b == ';' {
+            g.reply = .Some(ReplyStart { kind: .OscBody, ..start })
+        } else {
+            g.reply = .None
+        }
+    } else if (after_esc && b == '\\') || (start.kind == .OscBody && !after_esc && b == 7) {
+        g.draft = start.draft
+        g.draft_ended = start.draft_ended
+        g.sequence.clear()
+        g.reply = .None
+        return true
+    } else if after_esc || (b != ESC && is_control(b)) {
+        g.reply = .None
+    }
+    false
+}
+
+fn characters(d: [u8]) -> u64 {
+    let n: u64 = 0
+    for b in d { if b & 0xc0 != 0x80 { n += 1 } }
+    n
+}
+
+fn Gate.track(mut g: Gate, bytes: [u8], viewer: Option<Source>) {
+    let same_viewer = g.viewer == viewer
+    if !same_viewer {
+        g.reply = .None
+        g.viewer = viewer
+    }
+    for index in 0..bytes.len() {
+        let b = bytes[index]
+        if g.reply is .Some(start) {
+            if g.reply_byte(start, b) { continue }
+        }
+        let held = g.sequence.len()
+        if g.pasting {
+            if b == ESC || held > 0 {
+                g.sequence.push_byte(b)
+                if same(g.sequence.view_of(), b"\x1b[201~") {
+                    g.pasting = false
+                    g.sequence.clear()
+                } else if !starts(b"\x1b[201~", g.sequence.view_of()) {
+                    g.draft += characters(g.sequence.view_of())
+                    g.sequence.clear()
+                    if b == ESC {
+                        g.draft -= 1
+                        g.sequence.push_byte(b)
+                    }
+                }
+            } else if b & 0xc0 != 0x80 {
+                g.draft += 1
+            }
+            g.draft_ended = false
+        } else if held == 1 && (b == ESC || (index == 0 && is_control(b))) {
+            if b == ESC {
+                g.draft_ended = false
+            } else {
+                g.sequence.clear()
+                g.key(b.to_u32(), 1)
+            }
+        } else if b == ESC || held > 0 {
+            g.sequence.push_byte(b)
+            let n = held + 1
+            let complete = if n == 1 {
+                false
+            } else if n == 2 {
+                if b == '[' || b == 'O' {
+                    false
+                } else {
+                    if (b == 'P' || b == 'X' || b == ']' || b == '^' || b == '_') && (index != 0 || same_viewer) {
+                        let kind = if b == ']' { ReplyKind.OscStart } else { ReplyKind.StOnly }
+                        g.reply = .Some(ReplyStart { kind, draft: g.draft, draft_ended: g.draft_ended })
+                    }
+                    true
+                }
+            } else if g.sequence.byte(1) == '[' {
+                if g.sequence.byte(2) == 'M' { n >= 6 } else { b >= 0x40 && b <= 0x7e }
+            } else {
+                true
+            }
+            if complete || n >= 128 {
+                g.escape()
+            }
+        } else if b < 0x80 {
+            g.key(b.to_u32(), 1)
+        } else if b & 0xc0 != 0x80 {
+            g.draft_ended = false
+            g.draft += 1
+        }
+    }
+}
+
+pub fn Gate.has_held(g: Gate) -> bool { g.held_human }
+
+pub fn Gate.set_busy(mut g: Gate, busy: bool) -> std.bytes.Bytes {
+    g.busy = busy
+    if busy { return std.bytes.Bytes.new() }
+    g.held_human = false
+    g.held_image_answer = false
+    std.mem.take(mut g.held)
+}
+
+pub fn Gate.has_queued_image_answer(g: Gate) -> bool { g.held_image_answer }
+
+pub fn Gate.image_answer(mut g: Gate, bytes: [u8], human: bool, viewer: Option<Source>, now: u64) -> std.bytes.Bytes {
+    if g.busy && bytes.len() > 0 { g.held_image_answer = true }
+    g.viewer_from(bytes, human, viewer, now)
+}
+
+pub fn Gate.viewer_from(mut g: Gate, bytes: [u8], human: bool, viewer: Option<Source>, now: u64) -> std.bytes.Bytes {
+    if human {
+        g.last_human = .Some(now)
+        g.track(bytes, viewer)
+    }
+    if !g.busy { return owned(bytes) }
+    if human && bytes.len() > 0 { g.held_human = true }
+    g.held.push_bytes(bytes)
+    std.bytes.Bytes.new()
+}

@@ -1,0 +1,68 @@
+namespace stitch
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 1 {
+            std.sys.Stdio.eprintln("usage: stitch PAGES [REPEATS]")
+            return 2
+        }
+        let content = try { std.sys.Fs.read_text(args[0])? } catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        let repeats: u64 = if args.len() > 1 { std.num.parse_u64(args[1]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 } } else { 1 }
+        let lines = content.lines()
+        let height = std.num.parse_u64(lines[0]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        let captures: Vec<Vec<Vec<str>>> = []
+        let pages: Vec<Vec<str>> = []
+        let page: Vec<str> = []
+        for i in 1..lines.len() {
+            if lines[i] == "==" {
+                captures.push(std.mem.take(mut pages))
+                page.clear()
+                continue
+            }
+            page.push(lines[i].clone())
+            if page.len() == height { pages.push(std.mem.take(mut page)) }
+        }
+        captures.push(pages)
+        let out = std.bytes.Bytes.new()
+        for _ in 0..repeats {
+            out.clear()
+            for c in 0..captures.len() {
+                let all = captures[c].view_of()
+                let history: Vec<str> = all[0].clone()
+                let advanced: u64 = 0
+                let rows: u64 = 0
+                let unchanged: u64 = 0
+                let unaligned: u64 = 0
+                let gaps: u64 = 0
+                let alike: u64 = 0
+                for p in 1..all.len() {
+                    if similar(all[p - 1], all[p]) { alike += 1 }
+                    match merge_up(mut history, all[p - 1], all[p]) {
+                        .Advanced(n) => {
+                            advanced += 1
+                            rows += n
+                        }
+                        .Unchanged => { unchanged += 1 }
+                        .Unaligned => {
+                            unaligned += 1
+                            history = all[p].clone()
+                        }
+                        .Gap(g) => {
+                            gaps += 1
+                            rows += g ?? 0
+                        }
+                    }
+                }
+                out.push_str("capture $c: advanced=$advanced rows=$rows unchanged=$unchanged unaligned=$unaligned gap=$gaps similar=$alike lines=${history.len()}\n")
+                out.push_str(text(history))
+                out.push_str("\n")
+            }
+        }
+        let _ = try std.sys.Stdio.write_out(out.view_of())
+    }
+    0
+}

@@ -1,0 +1,168 @@
+namespace dlb
+
+pub struct WBlock {
+    addr: str,
+    space: str,
+    tab: str,
+    detached: str,
+    session_label: str,
+    cwd: str,
+    created: i64,
+    visible: bool,
+}
+
+pub struct WSession { raw: str, label: str, created: i64, rank: u64 }
+
+pub struct World { blocks: Vec<WBlock>, sessions: Vec<WSession> }
+
+struct Placed { term: str, space: str, tab: str }
+
+fn leaves(node: std.json.Cursor, space: str, tab: str, mut out: Vec<Placed>) {
+    let content = node.opt_field("content") catch { std.json.Bad { .. } => .None }
+    if content is .Some(c) {
+        let term = f_str(c, "terminal")
+        if term.len() > 0 { out.push(Placed { term, space: space.clone(), tab: tab.clone() }) }
+    }
+    let kids = node.opt_field("children") catch { std.json.Bad { .. } => .None }
+    let .Some(list) = kids else { return }
+    let it = list
+    loop {
+        let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(child) = next else { break }
+        leaves(child, space, tab, mut out)
+    }
+}
+
+pub fn load_world(mut core: Conn) -> World needs { C } fails { Failure } {
+    let listing = core.call("terminal.list", "{\"all\":true}")?
+    let doc = core.call("doc.get", "{\"name\":\"herdr-app\"}") catch { Failure { .. } => "{}" }
+    let placed: Vec<Placed> = []
+    let spaces: Vec<str> = []
+    let names: Vec<str> = []
+    let value = cur(doc).opt_field("value") catch { std.json.Bad { .. } => .None }
+    if value is .Some(v) {
+        let list = v.opt_field("spaces") catch { std.json.Bad { .. } => .None }
+        if list is .Some(sl) {
+            let it = sl
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(s) = next else { break }
+                let sid = f_str(s, "id")
+                spaces.push(sid.clone())
+                names.push(f_str(s, "name"))
+                let tabs = s.opt_field("tabs") catch { std.json.Bad { .. } => .None }
+                let .Some(tl) = tabs else { continue }
+                let ti = tl
+                loop {
+                    let nt = ti.next_elem() catch { std.json.Bad { .. } => .None }
+                    let .Some(t) = nt else { break }
+                    let root = t.opt_field("root") catch { std.json.Bad { .. } => .None }
+                    if root is .Some(r) { leaves(r, sid, f_str(t, "id"), mut placed) }
+                }
+            }
+        }
+    }
+    let blocks: Vec<WBlock> = []
+    let terms = cur(listing).opt_field("terminals") catch { std.json.Bad { .. } => .None }
+    if terms is .Some(tl) {
+        let it = tl
+        loop {
+            let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(t) = next else { break }
+            let addr = f_str(t, "address")
+            let labels = t.opt_field("labels") catch { std.json.Bad { .. } => .None }
+            let space = ""
+            let tab = ""
+            let detached = ""
+            let keep = ""
+            let session_label = ""
+            if labels is .Some(l) {
+                space = f_str(l, "herdr.space")
+                tab = f_str(l, "herdr.tab")
+                detached = f_str(l, "rex.detached")
+                keep = f_str(l, "rex.keep_open")
+                session_label = f_str(l, "rex.session")
+            }
+            for p in placed {
+                if p.term == addr {
+                    space = p.space.clone()
+                    tab = p.tab.clone()
+                }
+            }
+            let created = (t.opt_i64("created_ms") catch { std.json.Bad { .. } => .None }) ?? 0
+            let live = f_str(t, "state") == "live"
+            blocks.push(WBlock {
+                addr, space, tab, detached, session_label, cwd: f_str(t, "cwd"), created,
+                visible: live || keep == "1",
+            })
+        }
+    }
+    blocks.sort_by { (a: WBlock, b: WBlock) -> Ordering => a.created.cmp(b.created) }
+    let sessions: Vec<WSession> = []
+    for b in blocks {
+        if !b.visible || b.space.len() == 0 { continue }
+        let known = false
+        for s in sessions { if s.raw == b.space { known = true } }
+        if known { continue }
+        let rank: u64 = 1 << 30
+        let label = ""
+        for i in 0..spaces.len() {
+            if spaces[i] == b.space {
+                rank = i
+                label = names[i].clone()
+            }
+        }
+        if label.len() == 0 {
+            for other in blocks {
+                if label.len() == 0 && other.visible && other.space == b.space { label = other.session_label.clone() }
+            }
+        }
+        if label.len() == 0 { label = base_name(b.cwd) }
+        if label.len() == 0 { label = "~" }
+        sessions.push(WSession { raw: b.space.clone(), label, created: b.created, rank })
+    }
+    sessions.sort_by { (a: WSession, b: WSession) -> Ordering =>
+        if a.rank != b.rank { a.rank.cmp(b.rank) } else { a.created.cmp(b.created) }
+    }
+    World { blocks, sessions }
+}
+
+pub fn base_name(path: str) -> str {
+    let p: [u8] = path
+    let end = p.len()
+    while end > 0 && p[end - 1] == '/' { end -= 1 }
+    let start = end
+    while start > 0 && p[start - 1] != '/' { start -= 1 }
+    std.text.from_utf8_lossy(p[start..end])
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let p: [u8] = s
+    for i in 0..p.len() {
+        let c = p[i]
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+// the index of the one session the text names
+pub fn match_session(w: World, text: str) -> Option<u64> fails { Failure } {
+    if text.len() == 0 { return .None }
+    let raw = if text.starts_with("session:") { text[8..].clone() } else { text.clone() }
+    for how in 0..3u64 {
+        let hit: Option<u64> = .None
+        let hits: u64 = 0
+        for i in 0..w.sessions.len() {
+            let s = w.sessions[i]
+            let ok = if how == 0 { s.raw == raw } else if how == 1 { lower(s.label) == lower(raw) } else { raw.len() >= 4 && s.raw.ends_with(raw) }
+            if ok {
+                hits += 1
+                hit = .Some(i)
+            }
+        }
+        if hits == 1 { return hit }
+        if hits > 1 { fail oops("more than one session matches $text") }
+    }
+    .None
+}

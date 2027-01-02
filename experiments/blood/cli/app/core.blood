@@ -1,0 +1,259 @@
+namespace dlb
+
+pub struct Fail { code: u8, text: str }
+
+pub fn no(code: u8, text: str) -> Fail { Fail { code, text: text.clone() } }
+
+pub extern service K {
+    fn send(fd: i32, buf: [u8], flags: i32) -> i64 = "send";
+    fn sigprocmask(how: i32, set: SigSet, old: Option<SigSet>) -> i32 = "sigprocmask";
+    fn signalfd(fd: i32, set: SigSet, flags: i32) -> i32 = "signalfd";
+    fn isatty(fd: i32) -> i32 = "isatty";
+}
+
+pub struct Child { pid: i32, in_fd: i32, out_fd: i32, err_fd: i32 }
+
+pub fn spawn(argv: Vec<str>, env: Vec<(str, str)>, talk: bool) -> Child needs { C } fails { Fail } {
+    let in_pipe = PipePair { read: -1, write: -1 }
+    let out_pipe = PipePair { read: -1, write: -1 }
+    let err_pipe = PipePair { read: -1, write: -1 }
+    let acts = Actions { words: [0; 12] }
+    let _ = C.actions_init(mut acts)
+    let attrs = Attrs { words: [0; 42] }
+    let _ = C.attrs_init(mut attrs)
+    let set = SigSet { words: [0; 16] }
+    set.words[0] = 4096
+    let _ = C.attrs_sigdefault(mut attrs, set)
+    let _ = C.attrs_flags(mut attrs, 4)
+    let pid = Pid { value: 0 }
+    let rc = provide { std.mem.Arena } {
+        if talk {
+            let _ = C.pipe2(mut in_pipe, 524288)
+            let _ = C.actions_dup(mut acts, in_pipe.read, 0)
+        }
+        let _ = C.pipe2(mut out_pipe, 524288)
+        let _ = C.actions_dup(mut acts, out_pipe.write, 1)
+        let _ = C.pipe2(mut err_pipe, 524288)
+        let _ = C.actions_dup(mut acts, err_pipe.write, 2)
+        let prog = std.ffi.CStr.from_str(argv[0]) catch { std.Malformed { .. } => c"" }
+        let av: Vec<u64> = []
+        for a in argv {
+            let item = std.ffi.CStr.from_str(a) catch { std.Malformed { .. } => c"" }
+            av.push(item.as_ptr())
+        }
+        av.push(0)
+        let ev: Vec<u64> = []
+        for pair in env {
+            let item = std.ffi.CStr.from_str("${pair.0}=${pair.1}") catch { std.Malformed { .. } => c"" }
+            ev.push(item.as_ptr())
+        }
+        ev.push(0)
+        C.spawn(mut pid, prog, .Some(acts), .Some(attrs), av, ev)
+    }
+    let _ = C.actions_destroy(mut acts)
+    if in_pipe.read >= 0 { let _ = C.close(in_pipe.read) }
+    let _ = C.close(out_pipe.write)
+    let _ = C.close(err_pipe.write)
+    if rc != 0 {
+        if in_pipe.write >= 0 { let _ = C.close(in_pipe.write) }
+        let _ = C.close(out_pipe.read)
+        let _ = C.close(err_pipe.read)
+        let why = if rc == 2 { "No such file or directory" } else if rc == 13 { "Permission denied" } else { "error $rc" }
+        fail no(4, "rex: cannot run ${argv[0]}: $why")
+    }
+    Child { pid: pid.value, in_fd: in_pipe.write, out_fd: out_pipe.read, err_fd: err_pipe.read }
+}
+
+// what the command printed, when it ended with status 0 inside the time limit
+pub fn output_of(argv: Vec<str>, env: Vec<(str, str)>, limit: i64) -> Option<str> needs { C } {
+    let child = spawn(argv, env, false) catch { Fail { .. } => return .None }
+    let out = std.bytes.Bytes.new()
+    let err = std.bytes.Bytes.new()
+    let end = if limit < 0 { -1 } else { now_ms() + limit }
+    let late = false
+    while child.out_fd >= 0 || child.err_fd >= 0 {
+        let fds = [PollFd { fd: child.out_fd, events: 1, revents: 0 }, PollFd { fd: child.err_fd, events: 1, revents: 0 }]
+        let left = if end < 0 { -1 } else { std.num.max(end - now_ms(), 0) }
+        if C.poll(mut fds, left.to_i32()) == 0 {
+            late = true
+            let _ = C.kill(child.pid, 9)
+            break
+        }
+        if fds[0].revents != 0 && !fill(child.out_fd, mut out) {
+            let _ = C.close(child.out_fd)
+            child.out_fd = -1
+        }
+        if fds[1].revents != 0 && !fill(child.err_fd, mut err) {
+            let _ = C.close(child.err_fd)
+            child.err_fd = -1
+        }
+    }
+    let status = Status { value: 0 }
+    let _ = C.waitpid(child.pid, mut status, 0)
+    if late || status.value != 0 { return .None }
+    .Some(std.bytes.Bytes.into_str_lossy(move out))
+}
+
+pub fn fill(fd: i32, mut buf: std.bytes.Bytes) -> bool needs { C } {
+    let at = buf.len()
+    buf.resize(at + 65536, 0)
+    let n = C.read(fd, mut buf.slice_mut(at, at + 65536))
+    buf.truncate(at + std.num.max(n, 0).to_u64())
+    n > 0
+}
+
+// one json-rpc connection: the core's socket, or the pipes of `dcore connect`
+pub struct Core {
+    r: i32,
+    w: i32,
+    child: Child,
+    signals: i32,
+    next_id: u64,
+    limit: i64,
+    framed: bool,
+    buf: std.bytes.Bytes,
+}
+
+pub fn Core.none() -> Core {
+    Core {
+        r: -1, w: -1, child: Child { pid: 0, in_fd: -1, out_fd: -1, err_fd: -1 }, signals: -1, next_id: 0, limit: 10000,
+        framed: false, buf: std.bytes.Bytes.new(),
+    }
+}
+
+pub fn Core.close(mut c: Core) needs { C } {
+    if c.r < 0 { return }
+    let _ = C.close(c.r)
+    c.r = -1
+    if c.child.pid > 0 {
+        let _ = C.close(c.child.in_fd)
+        let _ = C.close(c.child.err_fd)
+        let status = Status { value: 0 }
+        let _ = C.waitpid(c.child.pid, mut status, 0)
+    }
+}
+
+// false when the deadline (-1: none) came first
+fn Core.more(mut c: Core, deadline: i64) -> bool needs { C } fails { Fail } {
+    loop {
+        let fds = [PollFd { fd: c.r, events: 1, revents: 0 }, PollFd { fd: c.signals, events: 1, revents: 0 }]
+        let left = if deadline < 0 { -1 } else { std.num.min(std.num.max(deadline - now_ms(), 0), 2000000000) }
+        let n = C.poll(mut fds, left.to_i32())
+        if fds[1].revents != 0 { fail no(130, "") }
+        if n == 0 { return false }
+        if n < 0 { continue }
+        if !fill(c.r, mut c.buf) {
+            let why = ""
+            if c.child.err_fd >= 0 {
+                let err = std.bytes.Bytes.new()
+                while fill(c.child.err_fd, mut err) {}
+                why = std.bytes.Bytes.into_str_lossy(move err).trim()
+            }
+            fail no(4, if why.len() > 0 { "rex: dactyl-core closed the connection: $why" } else { "rex: dactyl-core closed the connection" })
+        }
+        return true
+    }
+}
+
+fn Core.put(mut c: Core, data: [u8]) needs { C, K } fails { Fail } {
+    let lost = "rex: cannot reach dactyl-core"
+    if c.child.pid > 0 {
+        if !write_all(c.w, data) { fail no(4, lost) }
+        return
+    }
+    let at: u64 = 0
+    while at < data.len() {
+        let n = K.send(c.w, data[at..], 16448)
+        if n > 0 {
+            at += n.to_u64()
+            continue
+        }
+        // a program that echoes a long text fills this side too, so read while waiting for room
+        let fds = [PollFd { fd: c.w, events: 5, revents: 0 }]
+        let _ = C.poll(mut fds, -1)
+        if (fds[0].revents & 24) != 0 { fail no(4, lost) }
+        if (fds[0].revents & 1) != 0 { let _ = c.more(-1)? }
+    }
+}
+
+pub fn Core.frame(mut c: Core, channel: u64, kind: u8, data: [u8]) needs { C, K } fails { Fail } {
+    let out = std.bytes.Bytes.with_capacity(9 + data.len())
+    out.push_u32_le(channel.to_u32())
+    out.push_byte(kind)
+    out.push_u32_le(data.len().to_u32())
+    out.push_bytes(data)
+    c.put(out.view_of())?
+}
+
+pub fn Core.line(mut c: Core, deadline: i64) -> Option<std.bytes.Bytes> needs { C } fails { Fail } {
+    loop {
+        let end = {
+            let d = c.buf.view_of()
+            d.find_byte(0, d.len(), '\n')
+        }
+        if end < c.buf.len() {
+            let line = std.bytes.Bytes.with_capacity(end)
+            line.push_bytes(c.buf.view_of()[0..end])
+            c.buf.consume(end + 1)
+            return .Some(line)
+        }
+        if !c.more(deadline)? { return .None }
+    }
+}
+
+fn le32(d: [u8], at: u64) -> u64 {
+    d[at].to_u64() + d[at + 1].to_u64() * 256 + d[at + 2].to_u64() * 65536 + d[at + 3].to_u64() * 16777216
+}
+
+// the next control message; frames of other channels are dropped
+fn Core.control(mut c: Core, deadline: i64) -> Option<std.bytes.Bytes> needs { C } fails { Fail } {
+    loop {
+        if c.buf.len() >= 9 {
+            let channel = le32(c.buf.view_of(), 0)
+            let size = le32(c.buf.view_of(), 5)
+            if c.buf.len() >= 9 + size {
+                let body = std.bytes.Bytes.with_capacity(size)
+                body.push_bytes(c.buf.view_of()[9..9 + size])
+                c.buf.consume(9 + size)
+                if channel == 0 { return .Some(body) }
+                continue
+            }
+        }
+        if !c.more(deadline)? { return .None }
+    }
+}
+
+pub fn Core.call(mut c: Core, method: str, params: str) -> str needs { C, K } fails { Fail } {
+    c.next_id += 1
+    let want = c.next_id
+    let line = std.bytes.Bytes.with_capacity(64 + method.len() + params.len())
+    line.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    line.push_u64(want)
+    line.push_str(",\"method\":\"")
+    line.push_str(method)
+    line.push_str("\",\"params\":")
+    line.push_str(params)
+    line.push_str("}")
+    let deadline = now_ms() + c.limit
+    if c.framed {
+        c.frame(0, 0, line.view_of())?
+    } else {
+        line.push_str("\n")
+        c.put(line.view_of())?
+    }
+    loop {
+        let got = if c.framed { c.control(deadline)? } else { c.line(deadline)? }
+        let .Some(reply) = got else { fail no(4, "rex: $method timed out") }
+        let m = cur(reply.view_of())
+        let id = m.opt_u64("id") catch { std.json.Bad { .. } => .None }
+        if (id ?? 0) != want { continue }
+        let e = m.opt_field("error") catch { std.json.Bad { .. } => .None }
+        if e is .Some(ec) {
+            let kind = f_str(cur(f_raw(ec, "data")), "kind")
+            let text = f_str(ec, "message")
+            let code: u8 = if kind == "not_found" { 3 } else if kind == "usage" { 2 } else { 1 }
+            fail no(code, "Error: ${if text.len() > 0 { text } else { "request failed" }}")
+        }
+        return f_raw(m, "result")
+    }
+}

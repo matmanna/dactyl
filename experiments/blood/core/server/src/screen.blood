@@ -1,0 +1,196 @@
+namespace dcb
+
+// the Terminal of core/crates/ghostty-vt/src/lib.rs over the same static library. ghostty.c holds the struct passing
+
+pub extern service G {
+    fn make(cols: u16, rows: u16, scrollback: u64, version: [u8]) -> u64 = "dcb_new";
+    fn free(t: u64) = "dcb_free";
+    fn write(t: u64, data: [u8]) = "dcb_write";
+    fn until_ground(t: u64, data: [u8]) -> i64 = "dcb_until_ground";
+    fn answers(t: u64) -> u64 = "dcb_answers";
+    fn keep(t: u64, keep: u64) = "dcb_keep";
+    fn take(t: u64, mut out: [u8]) = "dcb_take";
+    fn title_changed(t: u64) -> bool = "dcb_title_changed";
+    fn get(t: u64, what: i32) -> u64 = "dcb_get";
+    fn mode(t: u64, mode: u16) -> bool = "dcb_mode";
+    fn resize(t: u64, cols: u16, rows: u16) = "dcb_resize";
+    fn wrapped(t: u64, tag: i32, y: u32) -> bool = "dcb_wrapped";
+    fn format(t: u64, emit: i32, what: i32, first: u32, extras: bool, joined: bool) -> i64 = "dcb_format";
+    fn continuation(t: u64) -> i64 = "dcb_continuation";
+    fn title(t: u64) -> i64 = "dcb_title";
+    fn title_copy(t: u64, mut out: [u8]) = "dcb_title_copy";
+    fn copy(t: u64, mut out: [u8]) = "dcb_copy";
+    fn primary(t: u64) -> u64 = "dcb_primary";
+    fn display(t: u64, fg: i64, bg: i64, cursor: i64, cell_w: u32, cell_h: u32) = "dcb_display";
+    fn key(t: u64, key: i32, mods: u16, text: [u8], unshifted: u32, mut out: [u8]) -> u64 = "dcb_key";
+}
+
+pub struct Screen { t: u64 }
+
+pub fn Screen.new(cols: u16, rows: u16, scrollback: u64, version: str) -> Screen needs { G } {
+    Screen { t: G.make(cols, rows, scrollback, version) }
+}
+
+pub fn Screen.close(mut s: Screen) needs { G } {
+    if s.t != 0 { G.free(s.t) }
+    s.t = 0
+}
+
+pub fn Screen.write(mut s: Screen, bytes: [u8]) needs { G } { G.write(s.t, bytes) }
+
+pub fn Screen.write_until_ground(mut s: Screen, bytes: [u8]) -> Option<u64> needs { G } {
+    let n = G.until_ground(s.t, bytes)
+    if n < 0 { .None } else { .Some(n.to_u64()) }
+}
+
+pub fn Screen.pending_responses(s: Screen) -> u64 needs { G } { G.answers(s.t) }
+
+pub fn Screen.drop_responses_after(mut s: Screen, keep: u64) needs { G } { G.keep(s.t, keep) }
+
+pub fn Screen.take_responses(mut s: Screen) -> std.bytes.Bytes needs { G } {
+    let n = s.pending_responses()
+    if n == 0 { return std.bytes.Bytes.new() }
+    let out = std.bytes.Bytes.zeroed(n)
+    G.take(s.t, mut out.slice_mut(0, n))
+    out
+}
+
+pub fn Screen.dec_mode(s: Screen, mode: u16) -> bool needs { G } { G.mode(s.t, mode) }
+
+pub fn Screen.cols(s: Screen) -> u16 needs { G } { G.get(s.t, 0).to_u16() }
+
+pub fn Screen.rows(s: Screen) -> u16 needs { G } { G.get(s.t, 1).to_u16() }
+
+pub fn Screen.alt_screen(s: Screen) -> bool needs { G } { G.get(s.t, 2) == 1 }
+
+fn Screen.history_rows(s: Screen) -> u64 needs { G } { G.get(s.t, 3) }
+
+pub fn Screen.cell(s: Screen) -> (u64, u64) needs { G } { (G.get(s.t, 4), G.get(s.t, 5)) }
+
+pub fn Screen.resize(mut s: Screen, cols: u16, rows: u16) needs { G } { G.resize(s.t, cols, rows) }
+
+pub fn Screen.set_display(mut s: Screen, d: Display) needs { G } {
+    G.display(s.t, d.fg, d.bg, d.cursor, d.cell_w, d.cell_h)
+}
+
+pub fn Screen.take_title_changed(mut s: Screen) -> bool needs { G } { G.title_changed(s.t) }
+
+pub fn Screen.title(s: Screen) -> str needs { G } {
+    let n = G.title(s.t)
+    if n <= 0 { return "" }
+    let out = std.bytes.Bytes.zeroed(n.to_u64())
+    G.title_copy(s.t, mut out.slice_mut(0, n.to_u64()))
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn made(t: u64, n: i64) -> std.bytes.Bytes needs { G } {
+    if n <= 0 { return std.bytes.Bytes.new() }
+    let out = std.bytes.Bytes.zeroed(n.to_u64())
+    G.copy(t, mut out.slice_mut(0, n.to_u64()))
+    out
+}
+
+pub fn Screen.plain_text(s: Screen) -> str needs { G } {
+    let n = G.format(s.t, 0, 0, 0, false, true)
+    std.text.from_utf8_lossy(made(s.t, n).view_of())
+}
+
+pub fn Screen.continuation(s: Screen) -> Option<std.bytes.Bytes> needs { G } {
+    let n = G.continuation(s.t)
+    if n < 0 { .None } else { .Some(made(s.t, n)) }
+}
+
+pub fn Screen.encode_key(s: Screen, key: i32, mods: u16, text: str, unshifted: u32) -> std.bytes.Bytes needs { G } {
+    let out = std.bytes.Bytes.zeroed(128)
+    let n = G.key(s.t, key, mods, text, unshifted, mut out.slice_mut(0, 128))
+    out.truncate(n)
+    out
+}
+
+// default colors as 0xrrggbb and the cell size. below zero and 0x0 mean not said
+@derive(Copy)
+pub struct Display { fg: i64, bg: i64, cursor: i64, cell_w: u32, cell_h: u32 }
+
+fn Screen.wraps_in(s: Screen, tag: i32, y: u64) -> bool needs { G } { G.wrapped(s.t, tag, y.to_u32()) }
+
+fn newlines(mut out: std.bytes.Bytes, n: u64) { for _ in 0..n { out.push_byte('\n') } }
+
+const CLEAN: str = "\x1b[!p\x1b[?2026l\x1b[?9l\x1b[?1000l\x1b[?1001l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?2004l\x1b[?1l\x1b[?66l\x1b[?2031l\x1b[?2048l\x1b[=0;1u\x1b[?1049l\x1b[?1047l\x1b[?47l\x1b[H\x1b[2J"
+
+pub fn Screen.paint_with_reflow(s: Screen, history: u64, reflow: bool) -> std.bytes.Bytes needs { G } {
+    let rows = s.rows().to_u64()
+    let alt = s.alt_screen()
+    let out = std.bytes.Bytes.new()
+    out.push_str(CLEAN)
+    if reflow { out.push_str("\x1b[?7h") }
+    if alt {
+        let p = G.primary(s.t)
+        if p != 0 {
+            let primary = Screen { t: p }
+            out = primary.paint_with_reflow(history, reflow)
+            primary.close()
+        }
+    }
+    let available = s.history_rows()
+    if available > 0 && !alt {
+        let first = if available > history { available - history } else { 0 }
+        let into = reflow && s.wraps_in(0, 0)
+        if into {
+            let reach = std.num.max(history, 3 * rows)
+            let floor = if available > reach { available - reach } else { 0 }
+            let start = available - 1
+            while start > floor && s.wraps_in(3, start) { start -= 1 }
+            into = !s.wraps_in(3, start)
+            if into { first = std.num.min(first, start) }
+        }
+        if first < available {
+            let kind = if into { 3 } else { 2 }
+            let n = G.format(s.t, 1, kind, first.to_u32(), false, reflow)
+            if n >= 0 {
+                out.push_bytes(made(s.t, n).view_of())
+                out.push_str("\x1b[0m\r")
+                if into {
+                    newlines(mut out, rows - 1)
+                    out.push_str("\x1b[H")
+                } else {
+                    newlines(mut out, rows + 1)
+                    out.push_str("\x1b[H\x1b[2J")
+                }
+            }
+        }
+    }
+    if alt {
+        out.push_str("\x1b[?1049h\x1b[!p")
+        if reflow { out.push_str("\x1b[?7h") }
+    }
+    let n = G.format(s.t, 1, 1, 0, true, reflow)
+    if n >= 0 { strip(mut out, made(s.t, n).view_of(), reflow) }
+    if reflow && !s.dec_mode(7) { out.push_str("\x1b[?7l") }
+    let title = s.title()
+    if title.len() > 0 {
+        out.push_str("\x1b]2;")
+        out.push_str(title)
+        out.push_str("\x1b\\")
+    }
+    out
+}
+
+fn dropped(d: [u8], reflow: bool) -> u64 {
+    if starts(d, b"\x1b[?2026h") { return 8 }
+    if starts(d, b"\x1b[?47h") { return 6 }
+    if starts(d, b"\x1b[?1047h") || starts(d, b"\x1b[?1049h") { return 8 }
+    if reflow && starts(d, b"\x1b[?7l") { return 5 }
+    0
+}
+
+fn strip(mut out: std.bytes.Bytes, d: [u8], reflow: bool) {
+    let i: u64 = 0
+    while i < d.len() {
+        let next = d.find_byte(i, d.len(), 27)
+        out.push_bytes(d[i..next])
+        if next == d.len() { return }
+        let n = dropped(d[next..], reflow)
+        if n == 0 { out.push_byte(27) }
+        i = next + std.num.max(n, 1)
+    }
+}

@@ -1,0 +1,13 @@
+Package {
+    name: "dcbs"
+    version: "0.1.0"
+    entry: "dcb.main"
+    ffi: Ffi {
+        symbols: [
+            "socket", "read", "write", "close", "poll", "bind", "listen", "accept4", "umask", "unlink",
+            "posix_spawn*", "waitpid", "kill", "signalfd", "sigprocmask", "getpid", "gethostname", "getrandom",
+            "posix_openpt", "unlockpt", "ptsname_r", "ioctl", "clock_gettime", "__xpg_strerror_r", "dcb_*",
+        ]
+        linux: Link { c_sources: ["ghostty.c"], c_flags: ["-O2"], libs: ["ghostty-vt"], lib_dirs: ["lib"] }
+    }
+}

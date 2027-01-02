@@ -1,0 +1,250 @@
+namespace dlb
+
+const MAX_MESSAGE: u64 = 1048576
+const MAX_BACKLOG: u64 = 8388608
+
+pub struct Peer {
+    id: u64,
+    fd: i32,
+    // 0 http, 1 control, 2 data
+    kind: u8,
+    greeted: bool,
+    closing: bool,
+    dead: bool,
+    deadline: i64,
+    buf: std.bytes.Bytes,
+    parts: std.bytes.Bytes,
+    first: u8,
+    out: std.bytes.Bytes,
+    sent: u64,
+    pid: i32,
+    gid: i32,
+    connected_at: str,
+    client_id: str,
+    attached: Vec<str>,
+    scope: str,
+    info: Vec<(str, str)>,
+    seq: u64,
+    line: Line,
+    // 0 waiting for the client, 1 hello sent, 2 attach sent, 3 live, 4 the program ended
+    phase: u8,
+    early: Vec<(u8, std.bytes.Bytes)>,
+    block: str,
+    addr: str,
+    channel: u32,
+    nonce: u64,
+    cols: i64,
+    rows: i64,
+    owed: u64,
+    // a request is still being answered, so the next ones wait
+    held: bool,
+    blobs: Vec<Blob>,
+    blob_id: u64,
+}
+
+pub fn Peer.new(id: u64, fd: i32, cred: Cred) -> Peer needs { C } {
+    Peer {
+        id, fd, kind: 0, greeted: false, closing: false, dead: false, deadline: now_ms() + 5000,
+        buf: std.bytes.Bytes.new(), parts: std.bytes.Bytes.new(), first: 0, out: std.bytes.Bytes.new(), sent: 0,
+        pid: cred.pid, gid: cred.gid, connected_at: stamp_us(wall_us()), client_id: "client:${uuid4()}", attached: [], scope: "", info: [], seq: 0,
+        line: Line.none(), phase: 0, early: [], block: "", addr: "", channel: 0, nonce: 0, cols: 0, rows: 0, owed: 0, held: false, blobs: [], blob_id: 0,
+    }
+}
+
+pub fn Peer.pending(p: Peer) -> u64 { p.out.len() - p.sent }
+
+pub fn Peer.send(mut p: Peer, opcode: u8, payload: [u8]) {
+    if p.closing || p.dead { return }
+    let n = payload.len()
+    p.out.push_byte(128 | opcode)
+    if n < 126 {
+        p.out.push_byte(n.to_u8())
+    } else if n < 65536 {
+        p.out.push_byte(126)
+        p.out.push_u16_be(n.to_u16())
+    } else {
+        p.out.push_byte(127)
+        p.out.push_u64_be(n)
+    }
+    p.out.push_bytes(payload)
+    if p.kind == 1 && p.pending() > MAX_BACKLOG { p.close(1008, "event backlog exceeded") }
+}
+
+pub fn Peer.close(mut p: Peer, code: u16, reason: str) {
+    if p.closing || p.dead { return }
+    let body = std.bytes.Bytes.with_capacity(2 + reason.len())
+    body.push_u16_be(code)
+    body.push_str(reason)
+    p.out.push_byte(136)
+    p.out.push_byte(body.len().to_u8())
+    p.out.push_bytes(body.view_of())
+    p.closing = true
+    p.deadline = 0
+}
+
+// writes what the socket takes; the rest waits for poll
+pub fn Peer.flush(mut p: Peer) needs { C } {
+    while p.sent < p.out.len() {
+        let n = C.write(p.fd, p.out.view_range(p.sent, p.out.len()))
+        if n <= 0 {
+            // the socket is non-blocking, so a full one and a broken one look alike here; poll tells them apart
+            return
+        }
+        p.sent += n.to_u64()
+    }
+    p.out.clear()
+    p.sent = 0
+    if p.owed > 0 && p.line.r >= 0 {
+        let _ = p.line.credit(p.channel, p.owed)
+        p.owed = 0
+    }
+}
+
+pub fn Peer.event(mut p: Peer, payload: str) {
+    p.seq += 1
+    let text = "{\"type\":\"event\",\"seq\":${p.seq},\"payload\":$payload}"
+    p.send(1, text)
+}
+
+// the next whole text or binary message in the buffer, as its opcode and bytes
+pub fn Peer.message(mut p: Peer) -> Option<(u8, std.bytes.Bytes)> {
+    loop {
+        if p.closing || p.dead { return .None }
+        let have = p.buf.len()
+        if have < 2 { return .None }
+        let b0 = p.buf.byte(0)
+        let b1 = p.buf.byte(1)
+        let op = b0 & 15
+        if (b0 & 112) != 0 {
+            p.close(1002, "protocol error")
+            return .None
+        }
+        let n = (b1 & 127).to_u64()
+        let at: u64 = 2
+        if n == 126 {
+            if have < 4 { return .None }
+            n = (p.buf.byte(2).to_u64() << 8) | p.buf.byte(3).to_u64()
+            at = 4
+        } else if n == 127 {
+            if have < 10 { return .None }
+            if p.buf.byte(2) != 0 {
+                p.close(1009, "read limited at $MAX_MESSAGE bytes")
+                return .None
+            }
+            n = 0
+            for i in 2..10u64 { n = (n << 8) | p.buf.byte(i).to_u64() }
+            at = 10
+        }
+        if n > MAX_MESSAGE || p.parts.len() + n > MAX_MESSAGE {
+            p.close(1009, "read limited at $MAX_MESSAGE bytes")
+            return .None
+        }
+        let masked = (b1 & 128) != 0
+        let mask: [u8; 4] = [0, 0, 0, 0]
+        if masked {
+            if have < at + 4 { return .None }
+            for i in 0..4u64 { mask[i] = p.buf.byte(at + i) }
+            at += 4
+        }
+        if have < at + n { return .None }
+        let body = std.bytes.Bytes.with_capacity(n)
+        body.push_bytes(p.buf.view_range(at, at + n))
+        p.buf.consume(at + n)
+        if masked {
+            let d = body.slice_mut(0, n)
+            for i in 0..n { d[i] = d[i] ^ mask[i & 3] }
+        }
+        if op == 8 {
+            p.close(1000, "")
+            return .None
+        }
+        if op == 9 {
+            p.send(10, body.view_of())
+            continue
+        }
+        if op > 2 { continue }
+        if p.first == 0 { p.first = op }
+        if (b0 & 128) != 0 {
+            let kind = p.first
+            p.first = 0
+            if p.parts.len() == 0 { return .Some((kind, body)) }
+            p.parts.push_bytes(body.view_of())
+            let whole = std.mem.take(mut p.parts)
+            return .Some((kind, whole))
+        }
+        p.parts.push_bytes(body.view_of())
+    }
+}
+
+pub fn Peer.respond(mut p: Peer, status: str, body: str) {
+    p.out.push_str("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n")
+    p.out.push_str(body)
+    p.closing = true
+    p.deadline = 0
+}
+
+pub struct Asked { method: str, path: str, key: str, upgrade: str, protocols: str }
+
+// the http request, once its headers have all arrived
+pub fn Peer.request(mut p: Peer) -> Option<Asked> {
+    let text = std.text.from_utf8_lossy(p.buf.view_of())
+    let end = text.find("\r\n\r\n") catch { std.NotFound { .. } => {
+        if p.buf.len() > 16384 { p.dead = true }
+        return .None
+    } }
+    let got = Asked { method: "", path: "", key: "", upgrade: "", protocols: "" }
+    let head = text[..end].clone()
+    let first = true
+    for line in head.split("\r\n") {
+        if first {
+            first = false
+            let words = line.split(" ")
+            if words.len() < 2 {
+                p.dead = true
+                return .None
+            }
+            got.method = words[0].clone()
+            got.path = words[1].clone()
+            continue
+        }
+        let l: [u8] = line
+        let at = l.find_byte(0, l.len(), ':')
+        if at >= l.len() { continue }
+        let name = lower(line[..at].trim())
+        let value = line[at + 1..].trim().clone()
+        if name == "sec-websocket-key" {
+            got.key = value
+        } else if name == "upgrade" {
+            got.upgrade = lower(value)
+        } else if name == "sec-websocket-protocol" {
+            got.protocols = value
+        }
+    }
+    p.buf.consume(end + 4)
+    .Some(got)
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let p: [u8] = s
+    for i in 0..p.len() {
+        let c = p[i]
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn Peer.upgrade(mut p: Peer, asked: Asked, protocol: str) needs { C } {
+    if asked.key.len() == 0 || asked.upgrade != "websocket" {
+        p.respond("400 Bad Request", "{\"error\": \"expected a websocket\"}")
+        return
+    }
+    let offered = false
+    for one in asked.protocols.split(",") { if one.trim() == protocol { offered = true } }
+    let digest = std.crypto.sha1("${asked.key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    p.out.push_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${b64(digest, .Standard)}\r\n")
+    if offered { p.out.push_str("Sec-WebSocket-Protocol: $protocol\r\n") }
+    p.out.push_str("\r\n")
+    p.deadline = now_ms() + 5000
+    if !offered { p.close(1002, "protocol error") }
+}

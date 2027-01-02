@@ -1,0 +1,800 @@
+namespace dlb
+
+pub struct Timer { id: i64, due: i64, interval: i64, active: bool }
+
+pub struct Event { seq: u64, names: Vec<str>, ev: str, ctx: str, consumed: bool }
+
+pub struct Term { addr: str, space: str, label: str, rm: bool, reason: str, cwd: str }
+
+pub struct Proc {
+    id: u64,
+    pid: i32,
+    out_fd: i32,
+    err_fd: i32,
+    in_fd: i32,
+    out: std.bytes.Bytes,
+    err: std.bytes.Bytes,
+    done: bool,
+    status: i32,
+    deadline: i64,
+    kill_at: i64,
+    timed_out: bool,
+    detach: bool,
+    cb_out: i64,
+    cb_err: i64,
+}
+
+pub struct Callback { cb: i64, data: str }
+
+pub struct Opts {
+    args: str,
+    target: str,
+    has_target: bool,
+    code: str,
+    has_code: bool,
+    action: str,
+    origin: str,
+    block: str,
+    session: str,
+    all: bool,
+    span: f64,
+    fail_fast: bool,
+    pretty: bool,
+    key: str,
+    window: bool,
+}
+
+pub struct Host {
+    opts: Opts,
+    env: Vec<(str, str)>,
+    socket: str,
+    core: Conn,
+    events_conn: Conn,
+    subscribed: bool,
+    terms_ready: bool,
+    core_gone: bool,
+    terms: Vec<Term>,
+    queue: Vec<Event>,
+    seq: u64,
+    handlers: Vec<str>,
+    timers: Vec<Timer>,
+    procs: Vec<Proc>,
+    next_proc: u64,
+    cbq: Vec<Callback>,
+    sid: str,
+    has_sid: bool,
+    pending: bool,
+    boot: str,
+    lua_pid: i32,
+    lua_r: i32,
+    lua_w: i32,
+    lua_buf: std.bytes.Bytes,
+    lua_state: u64,
+    lua_reply: std.bytes.Bytes,
+    deadline: i64,
+    limit_at: i64,
+    limit_text: str,
+    revision: u64,
+    features: str,
+}
+
+pub fn env_of(h: Host, name: str) -> str {
+    for pair in h.env {
+        if pair.0 == name { return pair.1.clone() }
+    }
+    ""
+}
+
+pub fn die(text: str, code: i32) needs { C } {
+    say("Error: $text\n")
+    C.exit_now(code)
+}
+
+pub fn Host.core_call(mut h: Host, method: str, params: str) -> str needs { C, Lua } fails { Failure } {
+    h.ensure_core()?
+    h.core.call(method, params)?
+}
+
+pub fn Host.ensure_core(mut h: Host) needs { C, Lua } fails { Failure } {
+    if h.core.fd < 0 {
+        h.core = Conn.open(h.socket)
+        if h.core.fd < 0 { fail oops("cannot reach dactyl-core at ${h.socket} (the blood host does not start it)") }
+    }
+}
+
+pub fn new_id(prefix: str) -> str needs { C, Lua } {
+    let raw = std.bytes.Bytes.zeroed(16)
+    let _ = C.getrandom(mut raw.slice_mut(0, 16), 0)
+    let b = raw.slice_mut(0, 16)
+    b[6] = (b[6] & 15) | 64
+    b[8] = (b[8] & 63) | 128
+    let hex: [u8] = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(prefix.len() + 32)
+    out.push_str(prefix)
+    for i in 0..16u64 {
+        out.push_byte(hex[(b[i] >> 4).to_u64()])
+        out.push_byte(hex[(b[i] & 15).to_u64()])
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn current_block(h: Host) -> str {
+    let addr = env_of(h, "DC_TERMINAL_ID")
+    let sock = env_of(h, "DC_TERMINAL_SOCKET")
+    if addr.len() == 0 || sock.len() == 0 || sock != h.socket { return "" }
+    "block:$addr"
+}
+
+pub fn Host.home_session(mut h: Host) -> str needs { C, Lua } fails { Failure } {
+    if h.has_sid { return h.sid.clone() }
+    h.ensure_core()?
+    let world = load_world(mut h.core)?
+    let found: Option<u64> = .None
+    if h.opts.session.len() > 0 {
+        found = match_session(world, h.opts.session)?
+        if found is .None { fail oops("session_not_found: no session ${h.opts.session}") }
+    }
+    let here = if h.opts.block.len() > 0 { h.opts.block.clone() } else { current_block(h) }
+    if found is .None && here.len() > 0 {
+        let addr = if here.starts_with("block:") { here[6..].clone() } else { here.clone() }
+        for b in world.blocks {
+            if b.addr == addr && found is .None {
+                found = match_session(world, if b.space.len() > 0 { b.space } else { b.detached })?
+            }
+        }
+    }
+    let named = env_of(h, "REX_SESSION")
+    if found is .None && named.len() > 0 { found = match_session(world, named)? }
+    if found is .None && world.sessions.len() > 0 { found = .Some(0) }
+    h.pending = found is .None
+    h.sid = if found is .Some(i) { world.sessions[i].raw.clone() } else { new_id("sp") }
+    h.has_sid = true
+    h.sid.clone()
+}
+
+pub fn space_of_term(h: Host, addr: str) -> str {
+    for t in h.terms {
+        if t.addr == addr { return t.space.clone() }
+    }
+    ""
+}
+
+fn label_space(labels: Option<std.json.Cursor>) -> str {
+    let .Some(l) = labels else { return "" }
+    let space = f_str(l, "herdr.space")
+    if space.len() > 0 { space } else { f_str(l, "rex.detached") }
+}
+
+fn term_index(h: Host, addr: str) -> Option<u64> {
+    for i in 0..h.terms.len() {
+        if h.terms[i].addr == addr { return .Some(i) }
+    }
+    .None
+}
+
+// records what a terminal's listing or created event says about it
+fn set_term(mut h: Host, addr: str, t: std.json.Cursor) {
+    let labels = t.opt_field("labels") catch { std.json.Bad { .. } => .None }
+    let label = if labels is .Some(l) { f_str(l, "rex.label") } else { "" }
+    if label.len() == 0 { label = f_str(t, "name") }
+    if label.len() == 0 { label = "shell" }
+    let fg = t.opt_field("foreground") catch { std.json.Bad { .. } => .None }
+    let cwd = if fg is .Some(f) { f_str(f, "cwd") } else { "" }
+    if cwd.len() == 0 { cwd = f_str(t, "cwd") }
+    let term = Term { addr: addr.clone(), space: label_space(labels), label, rm: f_bool(t, "rm"), reason: f_str(t, "reason"), cwd }
+    if term_index(h, addr) is .Some(i) { h.terms[i] = term } else { h.terms.push(term) }
+}
+
+fn block_fields(t: Term) -> str {
+    "{\"block_id\":${q("block:${t.addr}")},\"creator_name\":\"com.superlogical.terminal\",\"flavor\":\"com.superlogical.terminal.shell\",\"label\":${q(t.label)}}"
+}
+
+// queues an event under the names rex gives it
+fn emit(mut h: Host, name: str, payload: str, block: str, space: str) needs { C, Lua } {
+    let home = h.home_session() catch { Failure { .. } => "" }
+    if space.len() > 0 && !h.opts.all && !h.pending && space != home { return }
+    h.seq += 1
+    let sid = q("session:${if space.len() > 0 { space } else { home }}")
+    let ev = with_member(with_member(payload, "session_id", sid), "payload", payload)
+    let ctx = "{\"session_id\":$sid,\"origin\":\"event\""
+    let names: Vec<str> = []
+    if block.len() == 0 {
+        ev = with_member(ev, "type", q(name))
+        names.push(name.clone())
+    } else {
+        let id = q("block:$block")
+        ev = with_member(with_member(with_member(with_member(ev, "type", "\"block_event\""), "block_id", id), "creator_name", "\"com.superlogical.terminal\""), "name", q(name))
+        ctx.push(",\"block_id\":$id")
+        names.push("terminal.$name")
+        names.push("com.superlogical.terminal.$name")
+        names.push("block_event")
+    }
+    ctx.push("}")
+    h.queue.push(Event { seq: h.seq, names, ev, ctx, consumed: false })
+    if h.queue.len() > 4096 { h.queue = h.queue.slice(1024, h.queue.len()) }
+}
+
+fn view_changed(mut h: Host, space: str) needs { C, Lua } {
+    if space.len() == 0 { return }
+    h.revision += 1
+    emit(mut h, "session_view_changed", "{\"revision\":${h.revision}}", "", space)
+}
+
+// the object with one more member at the end
+pub fn with_member(obj: str, key: str, raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(obj.len() + key.len() + raw.len() + 8)
+    let o: [u8] = obj
+    let end = o.len()
+    while end > 0 && o[end - 1] != '}' { end -= 1 }
+    if end == 0 {
+        out.push_str("{")
+    } else {
+        out.push_bytes(o[0..end - 1])
+        let inner = end - 1
+        while inner > 0 && (o[inner - 1] == ' ' || o[inner - 1] == '\n') { inner -= 1 }
+        if inner > 0 && o[inner - 1] != '{' { out.push_str(",") }
+    }
+    std.json.push_str(mut out, key)
+    out.push_str(":")
+    out.push_str(raw)
+    out.push_str("}")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn on_core_event(mut h: Host, p: std.json.Cursor) needs { C, Lua } {
+    let kind = f_str(p, "type")
+    let addr = f_str(p, "terminal")
+    let data = f_obj(p, "data")
+    let d = cur(data)
+    let labels = d.opt_field("labels") catch { std.json.Bad { .. } => .None }
+    let space = if kind == "created" { label_space(labels) } else { space_of_term(h, addr) }
+    let raw = if addr.len() > 0 { with_member(data, "terminal", q(addr)) } else { data.clone() }
+    h.seq += 1
+    let home = h.home_session() catch { Failure { .. } => "" }
+    let ctx = std.bytes.Bytes.new()
+    ctx.push_str("{\"session_id\":")
+    std.json.push_str(mut ctx, "session:${if space.len() > 0 { space } else { home }}")
+    ctx.push_str(",\"origin\":\"event\"")
+    if addr.len() > 0 {
+        ctx.push_str(",\"block_id\":")
+        std.json.push_str(mut ctx, "block:$addr")
+    }
+    ctx.push_str("}")
+    h.queue.push(Event { seq: h.seq, names: ["dactyl.$kind"], ev: raw, ctx: std.bytes.Bytes.into_str_lossy(move ctx), consumed: false })
+    if h.queue.len() > 4096 { h.queue = h.queue.slice(1024, h.queue.len()) }
+    if addr.len() == 0 { return }
+    if kind == "created" {
+        set_term(mut h, addr, d)
+        if term_index(h, addr) is .Some(i) { emit(mut h, "block_created", block_fields(h.terms[i]), "", space) }
+        view_changed(mut h, space)
+        return
+    }
+    let at = term_index(h, addr)
+    let .Some(i) = at else {
+        h.terms.push(Term { addr: addr.clone(), space: "", label: "shell", rm: false, reason: "", cwd: "" })
+        return
+    }
+    if kind == "finished" {
+        if f_has(d, "reason") { h.terms[i].reason = f_str(d, "reason") }
+        if f_has(d, "rm") { h.terms[i].rm = f_bool(d, "rm") }
+        let code = f_raw(d, "exit_code")
+        let payload = if code == "null" { "{\"exit_code\":-1" } else { "{\"exit_code\":$code" }
+        if code != "0" {
+            let why = if f_has(d, "signal") { "signal ${f_raw(d, "signal")}" } else if code == "null" { "exit status None" } else { "exit status $code" }
+            payload.push(",\"error\":${q(why)}")
+        }
+        payload.push("}")
+        emit(mut h, "child_exited", payload, addr, space)
+    } else if kind == "removed" {
+        let fields = with_member(block_fields(h.terms[i]), "reason", if h.terms[i].rm && h.terms[i].reason != "killed" { "\"exit\"" } else { "\"request\"" })
+        let kept: Vec<Term> = []
+        for t in move std.mem.take(mut h.terms) {
+            if t.addr != addr { kept.push(t) }
+        }
+        h.terms = kept
+        emit(mut h, "block_closed", fields, "", space)
+        view_changed(mut h, space)
+    } else if kind == "title" {
+        emit(mut h, "title_changed", "{\"title\":${f_raw(d, "title")}}", addr, space)
+    } else if kind == "foreground" {
+        emit(mut h, "process_changed", "{\"foreground\":$data,\"ancestors\":[]}", addr, space)
+        let cwd = f_str(d, "cwd")
+        if cwd.len() > 0 && cwd != h.terms[i].cwd {
+            h.terms[i].cwd = cwd.clone()
+            emit(mut h, "pwd_changed", "{\"pwd\":${q("file://${host_name()}$cwd")}}", addr, space)
+        }
+    } else if kind == "size" {
+        emit(mut h, "size_changed", "{\"columns\":${f_raw(d, "cols")},\"rows\":${f_raw(d, "rows")}}", addr, space)
+    } else if kind == "status" {
+        emit(mut h, "program_status_changed", "{\"id\":${q(addr)},\"record\":$data,\"reason\":\"report\"}", addr, space)
+    } else if kind == "labels" {
+        let new_label = if labels is .Some(l) { f_str(l, "rex.label") } else { "" }
+        if new_label.len() > 0 { h.terms[i].label = new_label }
+        h.terms[i].space = label_space(labels)
+        view_changed(mut h, h.terms[i].space.clone())
+    }
+}
+
+fn host_name() -> str needs { C } {
+    let buf = std.bytes.Bytes.zeroed(256)
+    if C.gethostname(mut buf.slice_mut(0, 255)) != 0 { return "localhost" }
+    let d = buf.view_of()
+    let end = d.find_byte(0, d.len(), 0)
+    std.text.from_utf8_lossy(d[0..end])
+}
+
+fn on_core_bytes(mut h: Host) needs { C, Lua } {
+    if !fill(h.events_conn.fd, mut h.events_conn.buf) {
+        h.core_gone = true
+        return
+    }
+    loop {
+        let got = take_line(mut h.events_conn.buf)
+        let .Some(line) = got else { break }
+        let m = cur(line.view_of())
+        let result = m.opt_field("result") catch { std.json.Bad { .. } => .None }
+        if result is .Some(r) {
+            let terms = r.opt_field("terminals") catch { std.json.Bad { .. } => .None }
+            if terms is .Some(tl) {
+                let it = tl
+                loop {
+                    let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                    let .Some(t) = next else { break }
+                    set_term(mut h, f_str(t, "address"), t)
+                }
+                h.terms_ready = true
+            }
+        } else if f_str(m, "method") == "event" {
+            let params = m.opt_field("params") catch { std.json.Bad { .. } => .None }
+            if params is .Some(p) { on_core_event(mut h, p) }
+        }
+    }
+}
+
+pub fn Host.subscribe(mut h: Host) needs { C, Lua } {
+    if h.subscribed { return }
+    h.subscribed = true
+    h.events_conn = Conn.open(h.socket)
+    if h.events_conn.fd < 0 {
+        h.core_gone = true
+        return
+    }
+    let _ = h.events_conn.send("events.subscribe", "{}")
+    let end = now_ms() + 5000
+    while !h.terms_ready && now_ms() < end && !h.core_gone { h.pump(200) }
+}
+
+fn check_limit(mut h: Host) needs { C, Lua } {
+    if h.limit_at > 0 && now_ms() >= h.limit_at {
+        say("Error: ${h.limit_text}\n")
+        if h.lua_pid > 0 { let _ = C.kill(h.lua_pid, 9) }
+        h.shutdown(1)
+    }
+}
+
+fn reap(mut p: Proc) needs { C, Lua } {
+    if p.done { return }
+    let st = Status { value: 0 }
+    if C.waitpid(p.pid, mut st, 1) == p.pid {
+        p.done = true
+        p.status = st.value
+    }
+}
+
+fn read_pipe(mut h: Host, i: u64, err: bool) needs { C, Lua } {
+    let fd = if err { h.procs[i].err_fd } else { h.procs[i].out_fd }
+    let chunk = std.bytes.Bytes.new()
+    if !fill(fd, mut chunk) {
+        let _ = C.close(fd)
+        if err { h.procs[i].err_fd = -1 } else { h.procs[i].out_fd = -1 }
+        return
+    }
+    let cb = if err { h.procs[i].cb_err } else { h.procs[i].cb_out }
+    if cb >= 0 {
+        h.cbq.push(Callback { cb, data: std.text.from_utf8_lossy(chunk.view_of()) })
+    } else if err {
+        h.procs[i].err.push_bytes(chunk.view_of())
+    } else {
+        h.procs[i].out.push_bytes(chunk.view_of())
+    }
+}
+
+// waits up to timeout ms for input from lua, the core or a command; -1 waits until there is some
+pub fn Host.pump(mut h: Host, timeout: i64) needs { C, Lua } {
+    let wait = timeout
+    let now = now_ms()
+    if h.limit_at > 0 {
+        let left = std.num.max(0, h.limit_at - now)
+        wait = if wait < 0 { left } else { std.num.min(wait, left) }
+    }
+    for p in h.procs {
+        if p.done { continue }
+        if p.deadline > 0 {
+            let left = std.num.max(0, p.deadline - now)
+            wait = if wait < 0 { left } else { std.num.min(wait, left) }
+        }
+        if p.kill_at > 0 {
+            let left = std.num.max(0, p.kill_at - now)
+            wait = if wait < 0 { left } else { std.num.min(wait, left) }
+        }
+    }
+    let fds: Vec<PollFd> = []
+    let kinds: Vec<u64> = []
+    let whose: Vec<u64> = []
+    if h.lua_r >= 0 {
+        fds.push(PollFd { fd: h.lua_r, events: 1, revents: 0 })
+        kinds.push(0)
+        whose.push(0)
+    }
+    if h.events_conn.fd >= 0 && !h.core_gone {
+        fds.push(PollFd { fd: h.events_conn.fd, events: 1, revents: 0 })
+        kinds.push(1)
+        whose.push(0)
+    }
+    for i in 0..h.procs.len() {
+        if h.procs[i].out_fd >= 0 {
+            fds.push(PollFd { fd: h.procs[i].out_fd, events: 1, revents: 0 })
+            kinds.push(2)
+            whose.push(i)
+        }
+        if h.procs[i].err_fd >= 0 {
+            fds.push(PollFd { fd: h.procs[i].err_fd, events: 1, revents: 0 })
+            kinds.push(3)
+            whose.push(i)
+        }
+    }
+    let ready = C.poll(mut fds.view_of_mut(), wait.to_i32())
+    if ready > 0 {
+        for i in 0..fds.len() {
+            if fds[i].revents == 0 { continue }
+            if kinds[i] == 0 {
+                if !fill(h.lua_r, mut h.lua_buf) { lua_ended(mut h) }
+            } else if kinds[i] == 1 {
+                on_core_bytes(mut h)
+            } else {
+                read_pipe(mut h, whose[i], kinds[i] == 3)
+            }
+        }
+    }
+    check_limit(mut h)
+    let after = now_ms()
+    for p in mut h.procs {
+        reap(mut p)
+        if p.done { continue }
+        if p.deadline > 0 && after >= p.deadline {
+            p.deadline = 0
+            p.timed_out = true
+            p.kill_at = after + 2000
+            let _ = C.kill(p.pid, 15)
+        } else if p.kill_at > 0 && after >= p.kill_at {
+            p.kill_at = 0
+            let _ = C.kill(p.pid, 9)
+        }
+    }
+}
+
+fn stop_commands(mut h: Host) needs { C, Lua } {
+    for p in mut h.procs {
+        reap(mut p)
+        if !p.detach && !p.done { let _ = C.kill(p.pid, 15) }
+    }
+}
+
+fn lua_ended(mut h: Host) needs { C, Lua } {
+    let st = Status { value: 0 }
+    let code = 1
+    if h.lua_pid > 0 && C.waitpid(h.lua_pid, mut st, 0) == h.lua_pid {
+        code = if (st.value & 127) == 0 { (st.value >> 8) & 255 } else { 1 }
+        if (st.value & 127) != 0 { say("Error: lua stopped with signal ${st.value & 127}\n") }
+    }
+    h.lua_pid = 0
+    h.shutdown(code)
+}
+
+pub fn Host.shutdown(mut h: Host, code: i32) needs { C, Lua } {
+    stop_commands(mut h)
+    lua_stop(mut h)
+    C.exit_now(code)
+}
+
+fn flush_cbs(mut h: Host) needs { C, Lua } {
+    while h.cbq.len() > 0 {
+        let first = h.cbq.remove(0) catch { std.NotFound { .. } => return }
+        let msg = std.bytes.Bytes.new()
+        msg.push_str("{\"cb\":")
+        msg.push_i64(first.cb)
+        msg.push_str(",\"data\":")
+        std.json.push_str(mut msg, first.data)
+        msg.push_str("}\n")
+        write_lua(mut h, msg.view_of())
+        h.serve("cb_done")
+    }
+}
+
+pub fn Host.serve(mut h: Host, until: str) needs { C, Lua } {
+    loop {
+        let line = read_request(mut h)
+        let req = cur(line.view_of())
+        let op = f_str(req, "op")
+        if until.len() > 0 && op == until { return }
+        let got = try dispatch(mut h, op, req)
+        let reply = std.bytes.Bytes.new()
+        match got {
+            .Ok(v) => {
+                flush_cbs(mut h)
+                reply.push_str("{\"ok\":true,\"v\":")
+                reply.push_str(v)
+                reply.push_str("}\n")
+            }
+            .Err(e) => {
+                reply.push_str("{\"ok\":false,\"err\":")
+                std.json.push_str(mut reply, e.text)
+                reply.push_str(if e.raise { ",\"raise\":true}\n" } else { ",\"raise\":false}\n" })
+            }
+        }
+        write_lua(mut h, reply.view_of())
+    }
+}
+
+fn dispatch(mut h: Host, op: str, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    if op == "call" { return op_call(mut h, req)? }
+    if op == "init" { return h.boot.clone() }
+    if op == "done" || op == "stop" {
+        h.shutdown(((f_num(req, "code")) ?? 0.0).to_i32())
+        return "null"
+    }
+    if op == "scope_end" {
+        stop_commands(mut h)
+        return "null"
+    }
+    if op == "next" { return op_next(mut h, req)? }
+    if op == "now" { return num(now_s()) }
+    if op == "on" {
+        h.subscribe()
+        let name = f_str(req, "event")
+        if !h.handlers.contains(name) { h.handlers.push(name) }
+        return "null"
+    }
+    if op == "sleep" {
+        let end = now_ms() + (((f_num(req, "seconds")) ?? 0.0) * 1000.0).to_i64()
+        loop {
+            let left = end - now_ms()
+            if left <= 0 { return "null" }
+            h.pump(left)
+            flush_cbs(mut h)
+        }
+    }
+    if op == "timer" { return op_timer(mut h, req)? }
+    if op == "cancel" {
+        let id = ((f_num(req, "id")) ?? 0.0).to_i64()
+        for t in mut h.timers { if t.id == id { t.active = false } }
+        return "null"
+    }
+    if op == "wait" { return op_wait(mut h, req)? }
+    if op == "consume" {
+        let seq = ((f_num(req, "seq")) ?? 0.0).to_u64()
+        for e in mut h.queue { if e.seq == seq { e.consumed = true } }
+        return "null"
+    }
+    if op == "limit" { return op_limit(mut h, req)? }
+    if op == "time_left" {
+        if h.limit_at == 0 { return "null" }
+        return num(std.num.max(0, h.limit_at - now_ms()).to_f64() / 1000.0)
+    }
+    if op == "servers" {
+        let found = h.core_call("machine.list", "{}")?
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"labels\":[")
+        let list = cur(found).opt_field("machines") catch { std.json.Bad { .. } => .None }
+        let n: u64 = 0
+        if list is .Some(ml) {
+            let it = ml
+            loop {
+                let next = it.next_elem() catch { std.json.Bad { .. } => .None }
+                let .Some(m) = next else { break }
+                let name = f_str(m, "name")
+                if name.len() == 0 { continue }
+                if n > 0 { out.push_str(",") }
+                std.json.push_str(mut out, name)
+                n += 1
+            }
+        }
+        out.push_str("]}")
+        return std.bytes.Bytes.into_str_lossy(move out)
+    }
+    if op.starts_with("fs_") { return op_fs(mut h, op, req)? }
+    if op == "exec" || op == "exec_start" || op.starts_with("proc_") || op == "login_path" { return op_proc(mut h, op, req)? }
+    fail oops("$op is not ported to the blood host")
+}
+
+fn op_limit(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let kind = f_str(req, "kind")
+    if kind.len() == 0 {
+        check_limit(mut h)
+        h.limit_at = 0
+        return "null"
+    }
+    let action = kind == "action"
+    let given = env_of(h, if action { "DACTYL_LUA_ACTION_LIMIT" } else { "DACTYL_LUA_KEY_LIMIT" })
+    let seconds = (std.num.parse_f64(given) catch { std.Malformed { .. } => if action { 30.0 } else { 5.0 } })
+    let what = f_str(req, "what")
+    h.limit_at = now_ms() + (seconds * 1000.0).to_i64()
+    h.limit_text = "timeout: ${if action { "action " } else { "the function bound to " }}$what ran longer than ${num(seconds)} s"
+    "null"
+}
+
+fn op_timer(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let active: u64 = 0
+    for t in h.timers { if t.active { active += 1 } }
+    if active >= 1024 {
+        say("Error: a script can have at most 1024 timers at once\n")
+        h.shutdown(1)
+    }
+    let ms = (((f_num(req, "seconds")) ?? 0.0) * 1000.0).to_i64()
+    let id = ((f_num(req, "id")) ?? 0.0).to_i64()
+    let timer = Timer { id, due: now_ms() + ms, interval: if f_bool(req, "every") { std.num.max(ms, 1) } else { 0 }, active: true }
+    for t in mut h.timers {
+        if t.id == id {
+            t.due = timer.due
+            t.interval = timer.interval
+            t.active = true
+            return "null"
+        }
+    }
+    h.timers.push(timer)
+    "null"
+}
+
+fn matches(e: Event, name: str, fields: str) -> bool {
+    if !e.names.contains(name) { return false }
+    let f = cur(fields)
+    let ev = cur(e.ev)
+    loop {
+        let next = f.next_field() catch { std.json.Bad { .. } => .None }
+        let .Some(field) = next else { break }
+        let key = field.key_str() catch { std.json.Bad { .. } => "" }
+        if f_raw(cur(fields), key) != f_raw(ev, key) { return false }
+    }
+    true
+}
+
+fn op_wait(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    h.subscribe()
+    let name = f_str(req, "event")
+    let timeout = f_num(req, "timeout")
+    let end = if timeout is .Some(t) { now_ms() + (t * 1000.0).to_i64() } else { -1 }
+    let after = ((f_num(req, "after")) ?? 0.0).to_u64()
+    let fields = f_obj(req, "fields")
+    let peek = f_bool(req, "peek")
+    loop {
+        for e in mut h.queue {
+            if e.seq > after && !e.consumed && matches(e, name, fields) {
+                if !peek { e.consumed = true }
+                let out = std.bytes.Bytes.new()
+                out.push_str("{\"ev\":")
+                out.push_str(e.ev)
+                out.push_str(",\"ctx\":")
+                out.push_str(e.ctx)
+                out.push_str(",\"seq\":")
+                out.push_u64(e.seq)
+                out.push_str(",\"left\":")
+                out.push_str(if end >= 0 { num(std.num.max(0, end - now_ms()).to_f64() / 1000.0) } else { "null" })
+                out.push_str("}")
+                return std.bytes.Bytes.into_str_lossy(move out)
+            }
+        }
+        if h.core_gone { fail Failure { text: "dactyl-core went away", raise: true } }
+        let left: i64 = 1000
+        if end >= 0 {
+            left = end - now_ms()
+            if left <= 0 { return "null" }
+        }
+        h.pump(left)
+        flush_cbs(mut h)
+    }
+}
+
+fn op_next(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    if f_bool(req, "scope_end") { stop_commands(mut h) }
+    if f_bool(req, "announce") {
+        let timers: u64 = 0
+        for t in h.timers { if t.active { timers += 1 } }
+        if h.handlers.len() > 0 || timers > 0 {
+            let text = "running: "
+            if h.handlers.len() > 0 { text.push("${h.handlers.len()} event name${if h.handlers.len() == 1 { "" } else { "s" }}") }
+            if h.handlers.len() > 0 && timers > 0 { text.push(", ") }
+            if timers > 0 { text.push("$timers timer${if timers == 1 { "" } else { "s" }}") }
+            say("$text; ctrl-c stops it\n")
+        }
+    }
+    loop {
+        let now = now_ms()
+        if h.deadline > 0 && now >= h.deadline { return "{\"kind\":\"end\",\"code\":0}" }
+        if h.core_gone {
+            say("Error: dactyl-core went away\n")
+            return "{\"kind\":\"end\",\"code\":1}"
+        }
+        let best: Option<u64> = .None
+        let active: u64 = 0
+        let soonest: i64 = 0
+        for i in 0..h.timers.len() {
+            let t = h.timers[i]
+            if !t.active { continue }
+            if active == 0 || t.due < soonest { soonest = t.due }
+            active += 1
+            if t.due <= now {
+                if best is .Some(b) {
+                    let o = h.timers[b]
+                    if t.due < o.due || (t.due == o.due && t.id < o.id) { best = .Some(i) }
+                } else {
+                    best = .Some(i)
+                }
+            }
+        }
+        if best is .Some(b) {
+            if h.timers[b].interval > 0 { h.timers[b].due = now + h.timers[b].interval } else { h.timers[b].active = false }
+            return "{\"kind\":\"timer\",\"id\":${h.timers[b].id}}"
+        }
+        while h.queue.len() > 0 {
+            let e = h.queue.remove(0) catch { std.NotFound { .. } => break }
+            if e.consumed { continue }
+            let out = std.bytes.Bytes.new()
+            out.push_str("{\"kind\":\"event\",\"names\":[")
+            let n: u64 = 0
+            for name in e.names {
+                if !h.handlers.contains(name) { continue }
+                if n > 0 { out.push_str(",") }
+                std.json.push_str(mut out, name)
+                n += 1
+            }
+            if n == 0 { continue }
+            out.push_str("],\"ev\":")
+            out.push_str(e.ev)
+            out.push_str(",\"ctx\":")
+            out.push_str(e.ctx)
+            out.push_str("}")
+            return std.bytes.Bytes.into_str_lossy(move out)
+        }
+        if h.handlers.len() == 0 && active == 0 { return "{\"kind\":\"end\",\"code\":0}" }
+        let wait: i64 = 1000
+        if active > 0 { wait = std.num.min(wait, std.num.max(0, soonest - now)) }
+        if h.deadline > 0 { wait = std.num.min(wait, std.num.max(0, h.deadline - now)) }
+        h.pump(wait)
+        flush_cbs(mut h)
+    }
+}
+
+fn op_call(mut h: Host, req: std.json.Cursor) -> str needs { C, Lua } fails { Failure } {
+    let method = f_str(req, "method")
+    let args = f_obj(req, "args")
+    let dot = method.find(".") catch { std.NotFound { .. } => method.len() }
+    let group = method[0..dot].clone()
+    if method == "server.status" { return h.core_call("server.status", "{}")? }
+    if group == "terminal" || group == "machine" || group == "doc" || group == "file" || group == "templates" || group == "network" || group == "rpc" {
+        let terminal = f_str(cur(args), "terminal")
+        if terminal.starts_with("block:") { args = with_member(args, "terminal", q(terminal[6..])) }
+        return h.core_call(method, args)?
+    }
+    let a = cur(args)
+    if group == "session" {
+        let name = method[dot + 1..].clone()
+        if !session_methods().contains(name) { fail Failure { text: "$method: no such method.", raise: true } }
+        return session_call(mut h, name, a)?
+    }
+    if method == "block.method" { return block_method(mut h, a)? }
+    if method == "target.resolve" { return target_resolve(mut h, a)? }
+    if method == "block.close" && f_has(a, "block_id") {
+        let addr = resolve(mut h, block_ref(a, "block_id"))?
+        let _ = h.core_call("terminal.kill", "{\"terminal\":${q(addr)}}") catch { Failure { .. } => "" }
+        let _ = h.core_call("terminal.rm", "{\"terminal\":${q(addr)}}") catch { Failure { .. } => "" }
+        return "{}"
+    }
+    if method.starts_with("com.superlogical.terminal.") {
+        let inner = "{\"block_id\":${f_raw(a, "block_id")},\"method\":${q(method[26..])},\"args\":${f_obj(a, "args")}}"
+        return block_method(mut h, cur(inner))?
+    }
+    if group == "block" || group == "client" || method == "block_creator.list" || method == "server.plugin_restart" {
+        fail oops("$method is not ported to the blood host")
+    }
+    fail Failure { text: "$method: no such method", raise: true }
+}
