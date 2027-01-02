@@ -12,14 +12,14 @@ export const LAND = "dactyl.welcome.icon";
 export const HEADER = 33;
 
 const NAME = "Welcome";
-// { layout, first }: the layout the top bar last started in
-const RUN = "dactyl.welcome.run";
 // set while the page is open, so that the next start knows it was left in the middle. "alone" when a session was made for it
 const OPEN = "dactyl.welcome.open";
 // the session that was made for the page
 const MADE = "dactyl.welcome.made";
 export const LONGEST = 6000;
 
+// these last as long as the window, also through a switch of layouts, which window.sessionStorage does not
+let started = false;
 let greeted = false;
 
 const mine = () => panes().filter((p) => p.mod === WELCOME);
@@ -115,21 +115,17 @@ async function leftOpen(cx) {
   }
 }
 
-// true for as long as the first start lasts. switching layouts starts the top bar again, with nothing left in memory,
-// so another layout than last time means the window has been open all along
+// true for as long as the first start lasts: switching layouts starts the top bar again
 export function welcomeOnce(cx) {
   if (greeted) return true;
   if (checking()) return false;
-  const before = shared(RUN);
-  const now = shared("layout");
-  const switched = Boolean(before) && before.layout !== now;
-  const first = shared("dactyl.first_run") === true;
-  greeted = first || (switched && before.first);
-  setShared(RUN, { layout: now, first: greeted });
-  if (!first) {
-    if (!switched && shared(OPEN)) cx.spawn(leftOpen);
-    return greeted;
+  const again = started;
+  started = true;
+  if (shared("dactyl.first_run") !== true) {
+    if (!again && shared(OPEN)) cx.spawn(leftOpen);
+    return false;
   }
+  greeted = true;
   setShared("dactyl.first_run", false);
   setShared(OPEN, true);
   playOpening();

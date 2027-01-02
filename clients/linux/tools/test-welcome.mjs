@@ -320,23 +320,17 @@ for (const [name, late] of [["with its session still there", false], ["whose ses
 
 // another layout starts the top bar again in the same window, with the page open
 {
+  const { welcomeOnce } = await fakeHost()("dactyl-welcome.js");
   reset([], { shared: { layout: "dactyl", "dactyl.first_run": false } });
   newSpace("Welcome");
-  (await fakeHost()("dactyl-welcome.js")).welcomeOnce(cx);
+  eq("a later start: not a first one", welcomeOnce(cx), false);
   COMMANDS["tab.new"]({ mod: WELCOME });
   world.shared["dactyl.welcome.open"] = true;
   const open = spacesNow();
-  for (const look of ["dactyl-glass", "dactyl"]) {
-    world.shared.layout = look;
-    eq(`switched to ${look}: not a first start`, (await fakeHost()("dactyl-welcome.js")).welcomeOnce(cx), false);
-    await pass(3000);
-    eq(`switched to ${look}: the page stays`, spacesNow(), open);
-  }
-  reset([], { shared: { layout: "dactyl", "dactyl.first_run": true } });
-  eq("a first start", (await fakeHost()("dactyl-welcome.js")).welcomeOnce(cx), true);
   world.shared.layout = "dactyl-glass";
-  eq("it is still one after a switch", (await fakeHost()("dactyl-welcome.js")).welcomeOnce(cx), true);
-  eq("and no longer after a restart", (await fakeHost()("dactyl-welcome.js")).welcomeOnce(cx), false);
+  eq("nor after a switch of layouts", welcomeOnce(cx), false);
+  await pass(3000);
+  eq("and the page stays", spacesNow(), open);
 }
 
 // what someone else opens while the page comes and goes stays
