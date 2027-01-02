@@ -1121,6 +1121,9 @@ def leaving(say, *, meanwhile=b""):
     page = SimpleNamespace(sel=loop, chrome=SimpleNamespace(handed={}, send=lambda *a: None), hide=lambda on: None, tab=None, tabs=[], at=None, redraw=False, send=lambda *a, **k: None)
     page.devtools = devtools.Devtools(page)
     ours, theirs = socket.socketpair()
+    # a mac's holds 8 KB, and nobody reads while a test writes
+    theirs.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1 << 18)
+    ours.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 18)
     try:
         page.devtools.join(ours)
         say(page.devtools, theirs)
